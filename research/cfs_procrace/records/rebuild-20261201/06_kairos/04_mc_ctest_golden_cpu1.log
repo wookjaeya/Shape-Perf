@@ -1,0 +1,37 @@
+UpdateCTestConfiguration  from :/home/user/work/merge-check/kz-llvm/DartConfiguration.tcl
+UpdateCTestConfiguration  from :/home/user/work/merge-check/kz-llvm/DartConfiguration.tcl
+Test project /home/user/work/merge-check/kz-llvm
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 265
+    Start 265: static_golden_core_cpu1
+
+265: Test command: /home/user/work/merge-check/kz-llvm/tests/static/static_golden "core" "/home/user/work/merge-check/kz-llvm/tools/kz-static/kz-static" "/home/user/Shape-Perf/research/cfs_procrace/kairos/profiles/cfs-v7.0.1" "/home/user/Shape-Perf/research/cfs_procrace/kairos/profiles/cfs-v7.0.1/basis/core-cpu1.kzb" "/home/user/work/procrace/cfs_ref/cFS" "/home/user/Shape-Perf/research/cfs_procrace/kairos/tests/static/data" "/home/user/work/merge-check/kz-llvm/tests/static/work_core"
+265: Working Directory: /home/user/work/merge-check/kz-llvm/tests/static
+265: Test timeout computed to be: 600
+265: core_cpu1: differs from /home/user/Shape-Perf/research/cfs_procrace/kairos/tests/static/data/core_cpu1.golden
+265:   line 35
+265:     golden: binary.sha256 = c10d7dd1ad0b83106d3e0ebdb90a13a617c34ab2ea073f3bd360f0358b04be44  (unset)
+265:     got   : binary.sha256 = b5f11ec9046ab21c4137e9f7e27051b81130dd156581403b413d50cf447ebf74  (unset)
+265:   full output written to core_cpu1.actual
+1/1 Test #265: static_golden_core_cpu1 ..........***Failed    8.80 sec
+
+0% tests passed, 1 tests failed out of 1
+
+Label Time Summary:
+golden         =   8.80 sec*proc (1 test)
+integration    =   8.80 sec*proc (1 test)
+legacy-case    =   8.80 sec*proc (1 test)
+static         =   8.80 sec*proc (1 test)
+
+Total Test time (real) =   8.81 sec
+
+The following tests FAILED:
+	265 - static_golden_core_cpu1 (Failed)
+Errors while running CTest
+Output from these tests are in: /home/user/work/merge-check/kz-llvm/Testing/Temporary/LastTest.log
+Use "--rerun-failed --output-on-failure" to re-run the failed cases verbosely.

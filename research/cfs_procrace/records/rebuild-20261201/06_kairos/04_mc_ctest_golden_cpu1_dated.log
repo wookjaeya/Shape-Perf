@@ -1,0 +1,13 @@
+Test project /home/user/work/merge-check/kz-llvm
+    Start 265: static_golden_core_cpu1
+1/1 Test #265: static_golden_core_cpu1 ..........   Passed    9.84 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Label Time Summary:
+golden         =   9.84 sec*proc (1 test)
+integration    =   9.84 sec*proc (1 test)
+legacy-case    =   9.84 sec*proc (1 test)
+static         =   9.84 sec*proc (1 test)
+
+Total Test time (real) =   9.86 sec

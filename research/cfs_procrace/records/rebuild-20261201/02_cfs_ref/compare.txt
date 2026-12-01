@@ -1,0 +1,11 @@
+# build-native_std/exe: 546 files, against records/rebuild-20261029-records cfs_ref/exe.sha256 (546)
+same: 210
+differ: 336
+  core-cpu1, core-cpu2: the build date (relink_date.txt)
+  coverage-* testrunners: 326; *_UT under ut-coverage (linked with -lgcov): 8  (gcov stamp, different on every build; earlier rebuild records: coverage 267 objects differ between two builds)
+# generated files
+4615470b7c90f7042ba7123a6b2af7b656e2b3cbff612370d123f35fd0367bb9  src/cfe_module_version_table.c
+8f85a83effe22f01c9ea4d6f6af5b7688228d38baaef79f9d51c5cda59715633  native/default_cpu1/cpu1/cfe_build_env_table.c
+005606aa2a39576985e9c6402d705388304550edae16a0cfe12d59b33fb3a38b  compile_commands.json
+ca967bba0d5ee96af3e09ad511b72f8e3a5024a47a6757eecf14eaf278a802b9  native/default_cpu1/compile_commands.json
+# against the earlier record (generated.sha256): module version table and both compile databases the same; cfe_build_env_table.c differs only in BUILDDATE (202612010456 vs 202610290151; with the date replaced its sha256 is 126f8372..., the recorded value)

@@ -1,0 +1,12 @@
+[2026-12-01T04:55:52.718Z] [build_cfs.sh v4 build] clone: git clone https://github.com/nasa/cFS.git (README L91)
+[2026-12-01T04:55:53.863Z] [build_cfs.sh v4 build] pin bundle commit 088b2fa828db9ff7e00733f1908e0eeb59f66ce3 (CONDITIONS.md A2)
+[2026-12-01T04:55:53.880Z] [build_cfs.sh v4 build] git submodule init / git submodule update (README L93-94)
+[2026-12-01T04:56:24.594Z] [build_cfs.sh v4 build] submodule init+update took 30.702281754 s
+[2026-12-01T04:56:25.808Z] [build_cfs.sh v4 build] pinned state verified (bundle commit + 25 submodule commits, no nested gitlinks); Makefile and sample_defs/ present at top level (README L96); nothing copied
+[2026-12-01T04:56:25.811Z] [build_cfs.sh v4 build] chown -R ubuntu: /home/user/work/procrace/cfs_ref (CONDITIONS.md D-1: lets the README L102 normal user write the build tree)
+[2026-12-01T04:56:25.835Z] [build_cfs.sh v4 build] build_04_prep: make native_std.prep (cwd /home/user/work/procrace/cfs_ref/cFS, user ubuntu)
+[2026-12-01T04:56:31.657Z] [build_cfs.sh v4 build] build_04_prep: exit 0, wall 5.806754081 s, compiler/CMake warnings 6, compiler/make errors 0
+[2026-12-01T04:56:31.660Z] [build_cfs.sh v4 build] build_05_install: make native_std.install (cwd /home/user/work/procrace/cfs_ref/cFS, user ubuntu)
+[2026-12-01T05:00:35.135Z] [build_cfs.sh v4 build] build_05_install: exit 0, wall 243.462162048 s, compiler/CMake warnings 0, compiler/make errors 0
+[2026-12-01T05:00:35.250Z] [build_cfs.sh v4 build] done; executable: /home/user/work/procrace/cfs_ref/cFS/build-native_std/exe/cpu1/core-cpu1 (README L111-112)
+[2026-12-01T05:00:37.087Z] [build_cfs.sh v4 record] recorded effective settings of the existing build -> build_07_record_existing.log

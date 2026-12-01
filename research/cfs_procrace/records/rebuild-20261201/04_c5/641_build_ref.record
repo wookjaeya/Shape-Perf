@@ -1,0 +1,17 @@
+# derive_c5.sh build 1 ref 2026-12-01T05:00:02Z user=root at /home/user/work/c5tools/build/641/b/cFE-6.4.1-OSS-release; gcc: gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0; make: GNU Make 4.3
+copy of /home/user/work/c5tools/build/641/pristine: tree sha256 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435 (prepare: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435)
+make config rc=0
+make rc=0
+compiler warnings in the build log: make config 22, make 32 (CB 2.4 counts the make part)
+compile lines (gcc ... -c): 58; with -m32: 58
+compile lines with -DEXCLUDE_CFE_TBL: 0
+compile lines with -fplugin: 0
+core link line: gcc  -o core-linux.bin ../psp/psp.o ../osal/osal.o ../es/es.o ../sb/sb.o ../time/time.o ../evs/evs.o ../fs/fs.o  ../tbl/tbl.o -m32 -Wl,-export-dynamic -lm -lpthread -ldl -lrt
+build/cpu1/exe/core-linux.bin sha256 116d229563877efe9aa4bd910746f7b9407ac081545a3844ab119bb98076be03 647132 B ELF 32-bit LSB pie executable, Intel 80386
+build/cpu1/exe/cf/apps/sample_app.so sha256 590d85d7467b716eac74aee53217c6544c0bdd2e580294babfd918e4bfadbd1f 19480 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/sample_lib.so sha256 bc651bd02b0c6e49ed02e5001655b197f0f1491b93f6ffe6688b1bf0d7888bad 15952 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/ci_lab.so sha256 d6f4f9a30f5052ecde5c89fa590d5f5b2bed787e992cd298805e2b4fca24b1cf 31016 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/to_lab.so sha256 316b15c7bbc03c2195502460a70533c0aa156b34ea80ebeba3ce7ef406f39cf3 24956 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/sch_lab.so sha256 1c878e59ce27e17958cd9bcea5d2801fc57a0de12089cfe1bae0bc5fefc13382 18728 B ELF 32-bit LSB shared object, Intel 80386
+objects: 66 (also hashed after objcopy --strip-debug: 66)
+reference build tree removed after the hashes (it was built only for the byte comparison at the same path)

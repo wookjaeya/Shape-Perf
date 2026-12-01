@@ -1,0 +1,5 @@
+# derive_c5.sh prepare 2 2026-12-01T05:00:17Z: CB 2.1 (DV-1) at /home/user/work/c5tools/build/642/pristine/cFE-6.4.2-OSS-release
+c64ed2aac910e79a641f49279dfdff3b7b49374e54ed56b595d47e16a3f53a4f  cFE-6.4.2-OSS-release.tar.gz
+8f0f2b23d8226256fdb8543bf9fcb560b38434411dc12cb4f7f35b9c19e61d46  osal-4.1.1-release.tar.gz
+tree cFE-6.4.2-OSS-release: 1477 files, sha256 of the sorted sha256 list d3f084145d9a587a50b92c718084109ec1b79ceac6416ce57e4a62e536377858
+link-rules.mak L26: LIBS =  -lm -lpthread -ldl -lrt

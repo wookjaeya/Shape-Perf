@@ -1,6 +1,13 @@
-# cFS Process-Level Race Detection (연구 저장소)
+# cFS 연구 저장소
 
-NASA core Flight System(cFS)에서 앱·태스크 사이의 순서 위반(process-level race)을 탐지하는 연구다. 목표는 학회 논문이다.
+NASA core Flight System(cFS)의 앱·태스크 사이 의존성과 순서 위반(process-level race)을 다루는 연구다. 목표는 학회 논문이다. 연구는 두 단계다.
+
+| 단계 | 위치 | 내용 |
+|---|---|---|
+| 1차 연구 (2026-12-02 결정) | [`research/cfs_resdep/`](research/cfs_resdep/) | 컴파일러 분석(Clang/LLVM IR)과 공통 API 의미 모델로 애플리케이션 간 자원 의존성을 식별한다 |
+| 후속 연구 | `research/cfs_procrace/` | 순서 위반 판정. 1차 연구가 진행되는 동안 고치지 않는다 |
+
+## `research/cfs_procrace/`
 
 | 위치 | 내용 |
 |---|---|

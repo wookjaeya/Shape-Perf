@@ -1,0 +1,6 @@
+# API semantic model, cFS bundle v7.0.1. Work in progress: entries are added below.
+meta: {cfe: c5fb2b4d, osal: d2d877a6, bundle: 088b2fa8}
+resource_types: {}
+apis: {}
+
+codes:

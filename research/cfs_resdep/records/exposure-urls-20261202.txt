@@ -1,0 +1,205 @@
+LOCAL /home/user/Shape-Perf/research/cfs_procrace/Architecture/spec/PI_DECISIONS_RESOLVED_20261201.md
+LOCAL /home/user/Shape-Perf/research/cfs_procrace/plan/first_stage_review_20261201.md
+LOCAL /home/user/work/c5tools/build/641/pristine/cFE-6.4.1-OSS-release/cfe/fsw/cfe-core/src/es/cfe_es_api.c (L560-760) and cfe_es_start.c (L285-312)
+LOCAL /home/user/work/c5tools/build/642/pristine/cFE-6.4.2-OSS-release/cfe/fsw/cfe-core/src/es/cfe_es_api.c and cfe_es_start.c (grep); time/cfe_time_api.c (RegisterSynchCallback, grep); time/cfe_time_tone.c (L1080-1096, grep)
+LOCAL /home/user/work/procrace/cfs_ref/cFS/cfe/modules/core_api/fsw/inc/cfe_version.h (version macros)
+LOCAL /root/.claude/uploads/e983f27d-f015-5a5d-b912-399245630e78/32ad49b6-cFS_Race_________20261201.md
+LOCAL git /home/user/work/procrace/cfs_ref/cFS/apps/cf: log grep #137/#116; ls-tree ba10b0b fsw/src; ba10b0b:fsw/src/cf_cfdp.c (grep cfdp_ldst/cfdp_get_uint32)
+LOCAL git /home/user/work/procrace/cfs_ref/cFS/apps/fm: log grep #76/#77
+LOCAL git /home/user/work/procrace/cfs_ref/cFS/cfe: log/show 95ec2da1, b17cd1e3 (--stat), 6b5f77a6, c7363c8d, c9f9d424; 6b5f77a6:fsw/cfe-core/src/sb/cfe_sb_buf.c (grep) and cfe_sb_api.c (L1105-1205 grep); 792f5e35:cfe/fsw/cfe-core/src/time/cfe_time_api.c (grep); 2661d19f:fsw/cfe-core/src/time/cfe_time_api.c, cfe_time_utils.c (grep), cfe_time_tone.c (NotifyTimeSynchApps); log listings 2017-2019
+LOCAL grep CFE_TIME_RegisterSynchCallback over /home/user/work/procrace/cfs_ref/cFS/apps, libs, cfe/modules
+LOCAL grep only: /home/user/Shape-Perf/research/cfs_procrace/cases/C2.md, C3.md, ledger.md
+WebFetch https://github.com/nasa/CS/issues/20 (3 prompts: metadata/comments, verbatim steps + first comment, body structure)
+WebFetch https://github.com/nasa/CS/issues/20#issuecomment-1180804622
+WebFetch https://github.com/nasa/CS/issues/20#issuecomment-6449554512
+WebFetch https://github.com/nasa/CS/pull/157
+WebFetch https://github.com/nasa/CS/pull/157/files
+WebFetch https://github.com/nasa/SBN/issues/187 (2 prompts)
+WebFetch https://github.com/nasa/cFE/issues/279 (2 prompts)
+curl https://github.com/nasa/CS/issues/20 (FAILED 403 from proxy, no content)
+gh api repos/nasa/CF/issues/11 (HTTP 403, no content returned)
+gh api repos/nasa/CF/issues/184 (HTTP 403, no data)
+gh api repos/nasa/CS/issues/20 (FAILED HTTP 403, no content)
+gh api repos/nasa/CS/issues/20 (HTTP 403, no data; access probe only)
+gh api repos/nasa/PSP/issues/27 (HTTP 403, no content)
+gh api repos/nasa/cFE/issues/1073 (HTTP 403 refused, no content)
+gh api repos/nasa/cFE/issues/198 (HTTP 403, no data)
+gh api repos/nasa/cFE/issues/279 (FAILED HTTP 403, no content)
+gh api repos/nasa/cFE/issues/295 (HTTP 403, no content)
+gh api repos/nasa/cFE/issues/701 (HTTP 403, no content returned)
+https://github.com/nasa/CF/issues/11
+https://github.com/nasa/CF/issues/12
+https://github.com/nasa/CF/issues/131
+https://github.com/nasa/CF/issues/184 (WebFetch, 2 reads)
+https://github.com/nasa/CF/issues/280
+https://github.com/nasa/CF/issues/386
+https://github.com/nasa/CF/issues/71 (2 reads)
+https://github.com/nasa/CF/pull/137 (2 reads)
+https://github.com/nasa/CF/pull/137/files
+https://github.com/nasa/CF/pull/279
+https://github.com/nasa/CF/pull/279/files
+https://github.com/nasa/CF/pull/342 (WebFetch)
+https://github.com/nasa/CF/pull/342/files (WebFetch)
+https://github.com/nasa/CryptoLib/issues/475
+https://github.com/nasa/CryptoLib/pull/476
+https://github.com/nasa/FM/issues/76
+https://github.com/nasa/FM/pull/77
+https://github.com/nasa/FM/pull/77.diff (302 redirect only)
+https://github.com/nasa/FM/pull/77/files
+https://github.com/nasa/HS/issues/148
+https://github.com/nasa/HS/pull/150
+https://github.com/nasa/HS/pull/150/files
+https://github.com/nasa/PSP/commit/59f6d56 (page includes diff of fsw/pc-linux/src/cfe_psp_start.c; only message and file list used)
+https://github.com/nasa/PSP/issues/114
+https://github.com/nasa/PSP/issues/27 (read twice; includes #issuecomment-535259515)
+https://github.com/nasa/PSP/issues/310
+https://github.com/nasa/PSP/pull/463
+https://github.com/nasa/PSP/pull/463/files
+https://github.com/nasa/SBN/commit/3103578b5fb8449d0ef7532bffe2c907f2756bab
+https://github.com/nasa/SBN/commit/330eba0b206d9778ad326a6436529e7575e4ff40
+https://github.com/nasa/SBN/issues/172
+https://github.com/nasa/SBN/issues/174
+https://github.com/nasa/SBN/issues/192
+https://github.com/nasa/SBN/issues/30
+https://github.com/nasa/SBN/pull/179
+https://github.com/nasa/SBN/pull/179/files
+https://github.com/nasa/SBN/pull/193
+https://github.com/nasa/SBN/pull/193/files
+https://github.com/nasa/SC/issues/191
+https://github.com/nasa/SC/issues/192
+https://github.com/nasa/bplib/issues/26
+https://github.com/nasa/bplib/issues/27
+https://github.com/nasa/bplib/issues/274
+https://github.com/nasa/bplib/pull/275
+https://github.com/nasa/cFE/blob/dc3d62b37d2bacd8fe23f66ff7b64025ac7d0751/fsw/cfe-core/src/es/cfe_es_apps.c (only the CFE_ES_RunAppTableScan region requested)
+https://github.com/nasa/cFE/issues/1073 (3 reads: summary, targeted quotes, run/host quotes)
+https://github.com/nasa/cFE/issues/1073#issuecomment-756798097 (2 reads: dump-comment quotes, comment-id list)
+https://github.com/nasa/cFE/issues/1079
+https://github.com/nasa/cFE/issues/1096
+https://github.com/nasa/cFE/issues/1493
+https://github.com/nasa/cFE/issues/1509
+https://github.com/nasa/cFE/issues/175 (2 reads)
+https://github.com/nasa/cFE/issues/1799
+https://github.com/nasa/cFE/issues/1937#issuecomment-914492316
+https://github.com/nasa/cFE/issues/198 (WebFetch, 2 reads)
+https://github.com/nasa/cFE/issues/2107
+https://github.com/nasa/cFE/issues/2427
+https://github.com/nasa/cFE/issues/2433
+https://github.com/nasa/cFE/issues/2523
+https://github.com/nasa/cFE/issues/2538
+https://github.com/nasa/cFE/issues/2550
+https://github.com/nasa/cFE/issues/2655
+https://github.com/nasa/cFE/issues/2663 (WebFetch)
+https://github.com/nasa/cFE/issues/295 (read twice)
+https://github.com/nasa/cFE/issues/301
+https://github.com/nasa/cFE/issues/411
+https://github.com/nasa/cFE/issues/456
+https://github.com/nasa/cFE/issues/46
+https://github.com/nasa/cFE/issues/608
+https://github.com/nasa/cFE/issues/701
+https://github.com/nasa/cFE/issues/71 (3 reads)
+https://github.com/nasa/cFE/issues/71#issuecomment-536673676
+https://github.com/nasa/cFE/issues/72 (WebFetch)
+https://github.com/nasa/cFE/issues/73 (WebFetch)
+https://github.com/nasa/cFE/issues/73 (title, Trac number, context sentence only)
+https://github.com/nasa/cFE/issues/74
+https://github.com/nasa/cFE/issues/75
+https://github.com/nasa/cFE/issues/759#issuecomment-652013619
+https://github.com/nasa/cFE/issues/77 (WebFetch, 2 reads)
+https://github.com/nasa/cFE/issues/950 (read twice)
+https://github.com/nasa/cFE/issues/952
+https://github.com/nasa/cFE/issues/958
+https://github.com/nasa/cFE/pull/1092
+https://github.com/nasa/cFE/pull/1092/files
+https://github.com/nasa/cFE/pull/1109
+https://github.com/nasa/cFE/pull/1777
+https://github.com/nasa/cFE/pull/1777/files (test source diff: sb_task_test.c)
+https://github.com/nasa/cFE/pull/1802
+https://github.com/nasa/cFE/pull/2428/files
+https://github.com/nasa/cFE/pull/2539
+https://github.com/nasa/cFE/pull/2539/files
+https://github.com/nasa/cFE/pull/2551
+https://github.com/nasa/cFE/pull/2551/files
+https://github.com/nasa/cFE/pull/2667
+https://github.com/nasa/cFE/pull/2667/files
+https://github.com/nasa/cFE/pull/2670
+https://github.com/nasa/cFE/pull/2670/files
+https://github.com/nasa/cFE/pull/2820 (WebFetch)
+https://github.com/nasa/cFE/pull/2820/files (WebFetch)
+https://github.com/nasa/cFE/pull/595
+https://github.com/nasa/cFE/pull/598 (read twice)
+https://github.com/nasa/cFE/pull/598/files
+https://github.com/nasa/cFE/pull/653
+https://github.com/nasa/cFE/pull/816
+https://github.com/nasa/cFE/pull/975
+https://github.com/nasa/cFS/issues/249
+https://github.com/nasa/nos3/issues/619
+https://github.com/nasa/nos3/issues/888
+https://github.com/nasa/osal/commit/7ba42a6
+https://github.com/nasa/osal/issues/1027
+https://github.com/nasa/osal/issues/108
+https://github.com/nasa/osal/issues/1164
+https://github.com/nasa/osal/issues/1165
+https://github.com/nasa/osal/issues/1175
+https://github.com/nasa/osal/issues/1176
+https://github.com/nasa/osal/issues/1553
+https://github.com/nasa/osal/issues/1618
+https://github.com/nasa/osal/issues/470
+https://github.com/nasa/osal/issues/471
+https://github.com/nasa/osal/issues/474
+https://github.com/nasa/osal/issues/642
+https://github.com/nasa/osal/issues/762
+https://github.com/nasa/osal/issues/887
+https://github.com/nasa/osal/pull/1028/files
+https://github.com/nasa/osal/pull/1181/files
+https://github.com/nasa/osal/pull/472
+https://github.com/nasa/osal/pull/472/files
+https://github.com/nasa/osal/pull/475/files
+https://github.com/nasa/osal/pull/482
+https://github.com/nasa/osal/pull/676
+https://github.com/nasa/osal/pull/704
+https://github.com/nasa/osal/pull/711
+https://github.com/nasa/osal/pull/711/files
+https://github.com/nasa/osal/pull/750
+https://github.com/nasa/osal/pull/938/files
+https://patch-diff.githubusercontent.com/raw/nasa/FM/pull/77.diff (targeted lines only)
+local (find, names only): osal/src/os/{posix,rtems,vxworks6}/osfilesys.c in the 6.4.1/6.4.2 pristine trees; 642 cfe_es_perf.c
+local (git log -1 only): /home/user/work/procrace/cfs_ref/cFS and cfe, osal, psp, apps/cf, apps/hs, apps/sc, apps/sbn, apps/cs
+local (grep): /home/user/work/c5tools/build/641/pristine/cFE-6.4.1-OSS-release/cfe/fsw/cfe-core/src: time/*.c (OS_IntLock counts), es/cfe_es_perf.c L509, sb/cfe_sb_api.c L1563-1586, es/cfe_es_api.c (WriteToERLog L224-268, SystemLogIndex L1424-1432, GenCounter L1718-1774), tbl/cfe_tbl_api.c L1263 and L1334-1383, tbl/cfe_tbl_task_cmds.c L325-327 and L1053-1061
+local (grep): /home/user/work/procrace/c1_build/{pre,post}/src/cf/fsw/src/cf_cfdp_r.c (OS_mv L787-822); pre/src/bplib (bplib_store mentions, directory listing)
+local (grep): /home/user/work/procrace/cfs_ref/cFS/apps/hs/fsw/src/hs_cmds.c (AMTablePtr lines 567, 782-789)
+local (grep): /home/user/work/procrace/cfs_ref/cFS/apps/sc/fsw/src (SC_BeginAts(AtsIndex, 0) at sc_atsrq.c L71, sc_loads.c L737; NumRtsActive file list)
+local (grep): /home/user/work/procrace/cfs_ref/cFS/cfe/modules/es/fsw/src/cfe_es_task.h L190, L202
+local (grep): /home/user/work/procrace/cfs_ref/cFS/cfe/modules/evs/fsw/src/cfe_evs_utils.c L281, L517-522
+local (grep): /home/user/work/procrace/cfs_ref/cFS/cfe/modules/tbl/fsw/src (ValidationResultId/DumpCtrlId file list; cfe_tbl_internal.h L503)
+local (grep): /home/user/work/procrace/cfs_ref/cFS/osal/src/os/shared/src/osapi-idmap.c (OS_OBJECT_TYPE_OS_TIMECB)
+local (grep): /home/user/work/procrace/cfs_ref/cFS/psp/fsw/modules/eeprom_mmap_file/cfe_psp_eeprom_mmap_file.c L55-64
+local (grep/awk): /home/user/work/procrace/cfs_ref/cFS/cfe/modules/es/fsw/src/cfe_es_api.c (gen counter functions L1764-1877, lock lines)
+local (read L118-139): /home/user/work/procrace/cfs_ref/cFS/osal/src/bsp/generic-linux/src/bsp_start.c
+local git (read-only, -c safe.directory=*): cfe log/show --stat for bf249865, 6932f1fe, 0604676c and their parents; log -1 for a4a48bd, e0d1ce8, bdba608, dc3d62b, 82c1bd4; psp log --grep/-S, show 8f42002 and fc786c0:fsw/pc-linux/src/cfe_psp_start.c (grep)
+local scratch (read only, earlier failed outputs): /tmp/claude-0/-home-user-Shape-Perf/e983f27d-f015-5a5d-b912-399245630e78/scratchpad/survey/s4/raw/CF_11.err, CF_11.json and sibling *.err/*.json
+local: /home/user/Shape-Perf/research/cfs_procrace/Architecture/spec/PI_DECISIONS_RESOLVED_20261201.md
+local: /home/user/Shape-Perf/research/cfs_procrace/Architecture/spec/PI_DECISIONS_RESOLVED_20261201.md; /home/user/Shape-Perf/research/cfs_procrace/cases/C5.md (first 60 lines)
+local: /home/user/Shape-Perf/research/cfs_procrace/cases/ledger.md (lines 1-60)
+local: /home/user/Shape-Perf/research/cfs_procrace/plan/first_stage_review_20261201.md
+local: /home/user/work/c5tools/build/641|642/pristine/cFE-6.4.x-OSS-release: psp/fsw/pc-linux/src/cfe_psp_start.c (grep; lines 424-446), cfe/fsw/cfe-core/src/es/cfe_es_apps.c (grep; 952-1060 filtered), es/cfe_es_task.c (230-252 filtered), es/cfe_es_perf.c, es/cfe_es_start.c, time/cfe_time_tone.c, time/cfe_time_task.c, tbl/cfe_tbl_api.c (grep only)
+local: /home/user/work/c5tools/build/642/pristine/cFE-6.4.2-OSS-release/cfe/fsw/cfe-core/src/es/cfe_es_apps.c (AppCreate, ScanAppTable, CleanUpApp), cfe_es_task.c (ScanAppTable callers), cfe_es_start.c (StartApplications)
+local: /home/user/work/procrace/cfs_ref/cFS/apps/cs/fsw/src/cs_compute.c (CS_ComputeApp, CS_RefreshAppSizeAndAddr) + grep of cs_app_cmds.c, cs_utils.c; git log -3 of apps/cs
+local: /home/user/work/procrace/cfs_ref/cFS/apps/sbn/fsw/src/sbn_app.c (WaitForWakeup, SetupSubPipe), sbn_subs.c (SBN_SendSubsRequests, SBN_CheckSubscriptionPipe), fsw/platform_inc/sbn_platform_cfg.h; git log -3 of apps/sbn
+local: /home/user/work/procrace/cfs_ref/cFS/cfe (v7.0.1): modules/core_api/fsw/inc/cfe_version.h, modules/es/fsw/src/cfe_es_apps.c (grep; 1095-1175 filtered), modules/sb/fsw/src/cfe_sb_api.c (grep), modules/tbl/fsw/src/cfe_tbl_api.c (grep; 820-880, 965-1000 filtered), cfe_tbl_transaction.c (grep; 100-120, 155-172), cfe_tbl_internal.c (grep), modules/time/fsw/src/cfe_time_task.c (grep); psp/fsw (grep -l)
+local: /home/user/work/procrace/cfs_ref/cFS/cfe/modules/sb/fsw/src/cfe_sb_task.c (CFE_SB_SendSubscriptionReport), cfe_sb_api.c (grep), cfe_sb_priv.c (event text, limit/queue-full checks), sb/config/default_cfe_sb_msgids.h, sb/fsw/inc/cfe_sb_eventids.h (grep)
+local: /root/.claude/uploads/e983f27d-f015-5a5d-b912-399245630e78/32ad49b6-cFS_Race_________20261201.md
+local: /root/.claude/uploads/e983f27d-f015-5a5d-b912-399245630e78/32ad49b6-cFS_Race_________20261201.md (survey, full)
+local: earlier workers' HTTP-403 error files in /tmp/claude-0/-home-user-Shape-Perf/e983f27d-f015-5a5d-b912-399245630e78/scratchpad/survey/{e01_03,e04_07,raw}
+local: git (read-only, -c safe.directory) in /home/user/work/procrace/cfs_ref/cFS/cfe: log, grep, show 2661d19f:fsw/cfe-core/src/es/cfe_es_apps.c and 6aaf5a32:fsw/cfe-core/src/es/cfe_es_apps.c (grep only); lookup of the Trac changeset hashes (not found)
+local: grep over /home/user/Shape-Perf/research/cfs_procrace for these issue numbers and function names; context lines from Architecture/07_evaluation.md:624, Architecture/spec/SPEC_FINAL.md:3004, cases/C2.yaml:58-66
+local:/home/user/work/c5tools/build/641/b/cFE-6.4.1-OSS-release/cfe/fsw/cfe-core/src/sb/cfe_sb_api.c (grep hits; lines 1186-1356 selected)
+local:/home/user/work/procrace/cfs_ref/cFS/.gitmodules and git ls-tree HEAD (submodule pins)
+local:/home/user/work/procrace/cfs_ref/cFS/apps/sbn/fsw/src/sbn_app.c (lines 190-265 plus grep hits)
+local:/home/user/work/procrace/cfs_ref/cFS/apps/sbn/fsw/src/sbn_subs.c (grep hits)
+local:/home/user/work/procrace/cfs_ref/cFS/apps/sbn/fsw/tables/sbn_conf_tbl.c (3 grep-hit lines, incidental)
+local:/home/user/work/procrace/cfs_ref/cFS/apps/sbn/modules/protocol/udp/fsw/src/sbn_udp_if.c (lines 300-325) and modules/protocol/tcp/fsw/src/sbn_tcp_if.c (grep hits)
+local:/home/user/work/procrace/cfs_ref/cFS/cfe/modules/es/fsw/src/cfe_es_apps.c (lines 465-495 plus grep hits), cfe_es_api.c and cfe_es_backgroundtask.c (grep hits)
+local:/home/user/work/procrace/cfs_ref/cFS/cfe/modules/sb/fsw/src/cfe_sb_api.c (grep hits) and cfe_sb_priv.c (lines 1160-1290)
+local:/home/user/work/procrace/cfs_ref/cFS/osal/src/os/posix/src/os-impl-tasks.c (lines 680-730 plus grep hits), os-impl-binsem.c (grep hits), os/shared/src/osapi-common.c (lines 357-379), os/portable/os-impl-posix-dl-loader.c (grep hits), bsp/generic-linux/src/bsp_start.c and bsp/shared/src/bsp_default_app_run.c (grep hits)
+local:/home/user/work/procrace/cfs_ref/cFS/psp/fsw/pc-linux/src/cfe_psp_support.c (lines 55-115) and cfe_psp_start.c (lines 490-515)

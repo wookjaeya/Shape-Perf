@@ -198,7 +198,7 @@ Pass 5 의 출력.
 {"provider": "sample_app#3", "consumer": "cs#12",
  "resource": {"type": "table", "key": "SAMPLE_APP.ExampleTable"},
  "match": "must|may",
- "level": "association|semantic|required_candidate|unknown",
+ "level": "association|resource_dependency|required_candidate|unknown",
  "state": "registered",
  "layer": "app-app|core-app|core-core|same-app",
  "checks": {"other_providers": 0, "initial_state_satisfies": false,
@@ -208,8 +208,8 @@ Pass 5 의 출력.
 ```
 
 - `association`: 같은 자원에 닿는다.
-- `semantic`: 제공 쪽 `post` 가 사용 쪽 `pre` 의 상태를 만든다.
-- `required_candidate`: `semantic` 이고, 초기 상태가 전제를 만족하지 않고, 다른 제공자가 없고, 사용 쪽이 실패를 견디지 않는다. `checks` 에 판단 근거를 남긴다.
+- `resource_dependency`: 제공 쪽 `post` 가 사용 쪽 `pre` 의 상태를 만든다. 이 연구가 찾는 관계다(`CHARTER.md` 0.1 절).
+- `required_candidate`: `resource_dependency` 이고, 초기 상태가 전제를 만족하지 않고, 다른 제공자가 없고, 사용 쪽이 실패를 견디지 않는다. `checks` 에 판단 근거를 남긴다.
 - `same-app` 층은 후보 조건(`a_i != a_j`)의 밖이다. 따로 세어 보고만 한다.
 
 ## 4. 실행 문맥

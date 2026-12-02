@@ -9,6 +9,8 @@
 | 공간과 연구 정의 | 됨 | `CHARTER.md`, `docs/design.md` |
 | 개발 대상 구성 고정 | 됨 | `targets/cfs-v7.0.1-native_std-cpu1/target.yaml` |
 | 모듈별 bitcode | 됨 | 번역 단위 303 개를 clang 18 로 다시 컴파일, 실패 0. 모듈 77 개(앱 17, 코어 9, 라이브러리 1, OSAL 4, PSP 10, 생성 소스 3, 테이블 이미지 33). 해시는 `targets/.../modules.sha256` |
+| 다시 만들기 확인 | 됨 | `fetch_target.sh` 로 새로 받아 빌드한 트리에서 만든 bitcode 가 77 모듈 중 76 개에서 바이트까지 같다. 다른 하나(`core-cpu1`)는 빌드 날짜와 빌드 사용자가 든 생성 소스다 |
+| 용어 | 됨 | 찾는 관계의 이름은 Resource Dependency(Implicit Resource Dependency). `CHARTER.md` 0.1 절 |
 
 ## 하는 중
 
@@ -24,5 +26,5 @@
 
 ## PI 확인이 필요한 것
 
-1. 코어 서비스를 "애플리케이션"에 넣는 해석(`CHARTER.md` 7 절 1).
+1. 같은 앱의 서로 다른 task 사이의 관계를 후보 조건에 넣을지(`CHARTER.md` 7 절 2). 지금은 따로 센다.
 2. 정답을 만들 판독자와 독립 평가 구성(`eval/README.md`).

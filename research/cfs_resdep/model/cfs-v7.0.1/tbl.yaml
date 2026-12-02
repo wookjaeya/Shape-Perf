@@ -13,6 +13,8 @@
 #     initial_state             what exists before any application acts: {instances, note, evidence}
 #     non_api_ops               operations on the resource that are not calls of a modelled API by an application
 #                               (clean-up at application removal, ground commands, core start-up)
+#     event_unmet               for a service-state type: the outcome when a state is not set, written once and
+#                               referred to from the API entries with a YAML alias
 #   apis.<f>:
 #     removes                   states the call removes
 #     success                   return codes after which `post` holds
@@ -205,6 +207,75 @@ resource_types:
           - "cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:485-545"
           - "cfe/modules/tbl/fsw/src/cfe_tbl_dump.c:264-324"
 
+  tbl_service:
+    key: "CFE_TBL"
+    key_notes: >-
+      Single instance: state of the Table Services service itself that its API functions read while they run in
+      the task of the caller.
+    key_evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:162-168"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_load.c:426-428"
+    owner_service: CFE_TBL
+    states: [app_id_set, evs_registered]
+    state_ops:
+      app_id_set:
+        meaning: >-
+          the service global holds the application ID of the CFE_TBL task. The events of the Table Services API
+          functions are sent under this ID, whichever task makes the call.
+        created_by: [tbl_task_init]
+        removed_by: []
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_task.c:193-196"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:162-168"
+      evs_registered:
+        meaning: the CFE_TBL task has registered with Event Services, so events sent under its application ID are accepted
+        created_by: [tbl_task_init]
+        removed_by: []
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_task.c:121-124"
+          - "cfe/modules/evs/fsw/src/cfe_evs.c:185-194"
+    initial_state:
+      instances: []
+      note: >-
+        CFE_TBL_EarlyInit clears the service global, so the stored application ID is undefined until the CFE_TBL
+        task has run its initialisation.
+      evidence:
+        - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:56-57"
+    event_unmet: &tbl_event_unmet
+      app_id_set:
+        effect: >-
+          the event is not sent. Event Services finds no application data for an undefined application ID and
+          returns CFE_EVS_APP_ILLEGAL_APP_ID; the calling function does not look at that return value, so the
+          return value of the API call is not affected.
+        tolerated: true
+        evidence:
+          - "cfe/modules/evs/fsw/src/cfe_evs.c:185-189"
+          - "cfe/modules/evs/fsw/src/cfe_evs_utils.c:48-63"
+          - "cfe/modules/es/fsw/src/cfe_es_api.c:1998-2004"
+          - "cfe/modules/resourceid/fsw/src/cfe_resourceid_api.c:123-141"
+      evs_registered:
+        effect: >-
+          the event is not sent. Event Services returns CFE_EVS_APP_NOT_REGISTERED and, once per application ID,
+          sends the event CFE_EVS_ERR_UNREGISTERED_EVS_APP and writes to the system log. The return value of the
+          API call is not affected.
+        tolerated: true
+        evidence:
+          - "cfe/modules/evs/fsw/src/cfe_evs.c:190-194"
+          - "cfe/modules/evs/fsw/src/cfe_evs_utils.c:153-182"
+    non_api_ops:
+      tbl_task_init:
+        what: initialisation of the CFE_TBL task; it stores its application ID in the service global and registers with Event Services
+        actor: CFE_TBL
+        runs_in: service task
+        trigger: start of the CFE_TBL main task (es_core_start in es.yaml)
+        key: CFE_TBL
+        op: update
+        post: [app_id_set, evs_registered]
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_task.c:51-66"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_task.c:111-124"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_task.c:193-196"
+
 # Messages that the service sends on behalf of a table (referred to from side_effects).
 messages:
   tbl_manage_notification:
@@ -288,6 +359,13 @@ apis:
         evidence:
           - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:115-143"
           - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:962-1044"
+      - resource: tbl_service
+        op: use
+        key: {const: CFE_TBL}
+        when: only when the call returns an error (event CFE_TBL_REGISTER_ERR_EID)
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *tbl_event_unmet
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:156-169"]
     side_effects:
       - {kind: event, id: CFE_TBL_REGISTER_ERR_EID, type: ERROR, when: "return value < 0", sent_as: CFE_TBL}
     evidence:
@@ -325,6 +403,14 @@ apis:
       out: {0: CFE_TBL_BAD_TABLE_HANDLE}
       events: [CFE_TBL_SHARE_ERR_EID]
       evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:211-229"]
+    also:
+      - resource: tbl_service
+        op: use
+        key: {const: CFE_TBL}
+        when: only when the call returns an error (event CFE_TBL_SHARE_ERR_EID)
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *tbl_event_unmet
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:211-229"]
     side_effects:
       - {kind: event, id: CFE_TBL_SHARE_ERR_EID, type: ERROR, when: "return value < 0", sent_as: CFE_TBL}
     notes: >-
@@ -363,6 +449,14 @@ apis:
       events: [CFE_TBL_UNREGISTER_ERR_EID]
       syslog: true
       evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:259-276"]
+    also:
+      - resource: tbl_service
+        op: use
+        key: {const: CFE_TBL}
+        when: only when the call returns an error (event CFE_TBL_UNREGISTER_ERR_EID)
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *tbl_event_unmet
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:267-276"]
     side_effects:
       - {kind: event, id: CFE_TBL_UNREGISTER_ERR_EID, type: ERROR, when: "return value < 0", sent_as: CFE_TBL}
     evidence:
@@ -405,6 +499,14 @@ apis:
       evidence:
         - "cfe/modules/tbl/fsw/src/cfe_tbl_load.c:778-783"
         - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:338-345"
+    also:
+      - resource: tbl_service
+        op: use
+        key: {const: CFE_TBL}
+        when: every completed load sends CFE_TBL_LOAD_SUCCESS_INF_EID; the error outcomes send events too
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *tbl_event_unmet
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_load.c:921-947", "cfe/modules/tbl/fsw/src/cfe_tbl_load.c:426-428"]
     side_effects:
       - kind: callback
         fn: {from_api: CFE_TBL_Register, arg: 4}
@@ -468,6 +570,14 @@ apis:
       evidence:
         - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:497-516"
         - "cfe/modules/tbl/fsw/src/cfe_tbl_regrec.c:278-317"
+    also:
+      - resource: tbl_service
+        op: use
+        key: {const: CFE_TBL}
+        when: every performed update sends CFE_TBL_UPDATE_SUCCESS_INF_EID; an error return sends CFE_TBL_UPDATE_ERR_EID
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *tbl_event_unmet
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:398-428"]
     side_effects:
       - kind: notify_accessors
         what: sets the update flag of every access descriptor of the table
@@ -613,6 +723,14 @@ apis:
     unmet_pre_tolerated: false
     caller: {must_be: the owner application, else_returns: CFE_TBL_ERR_NO_ACCESS, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:617-618"]}
     on_bad_handle: {returns: CFE_TBL_ERR_INVALID_HANDLE, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:141-174"]}
+    also:
+      - resource: tbl_service
+        op: use
+        key: {const: CFE_TBL}
+        when: when a pending validation is performed (events CFE_TBL_VALIDATION_INF_EID, CFE_TBL_VALIDATION_ERR_EID)
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *tbl_event_unmet
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:670-700"]
     side_effects:
       - kind: callback
         fn: {from_api: CFE_TBL_Register, arg: 4}
@@ -649,6 +767,14 @@ apis:
         evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:736-777", "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:794-795"]
     unmet_pre_tolerated: false
     on_bad_handle: {returns: CFE_TBL_ERR_INVALID_HANDLE, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:141-174"]}
+    also:
+      - resource: tbl_service
+        op: use
+        key: {const: CFE_TBL}
+        when: when it performs a validation or an update (through CFE_TBL_Validate and CFE_TBL_Update)
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *tbl_event_unmet
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:741-773"]
     side_effects:
       - kind: callback
         fn: {from_api: CFE_TBL_Register, arg: 4}
@@ -780,6 +906,8 @@ apis:
 
 codes:
   CFE_TBL_ERR_INVALID_NAME: {value: -872415230, hex: "0xcc000002", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:894"]}
+  CFE_EVS_APP_ILLEGAL_APP_ID: {value: -1040187389, hex: "0xc2000003", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:267"]}
+  CFE_EVS_APP_NOT_REGISTERED: {value: -1040187390, hex: "0xc2000002", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:258"]}
   CFE_STATUS_INCORRECT_STATE: {value: -939524087, hex: "0xc8000009", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:227"]}
   CFE_TBL_WARN_DUPLICATE: {value: 1275068423, hex: "0x4c000007", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:940"]}
   CFE_TBL_ERR_DUPLICATE_DIFF_SIZE: {value: -872415220, hex: "0xcc00000C", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:977"]}

@@ -1,5 +1,5 @@
 # API semantic model: OSAL objects identified by name (queues, semaphores, mutexes, tasks, timers, time bases).
-# Target: cFS bundle v7.0.1. Every statement is taken from the implementation built in the target;
+# Target: cFS bundle v7.0.1. Every statement is taken from the implementation;
 # `evidence` paths are relative to the bundle root.
 #
 # Format: docs/design.md section 3.6. Fields added to that format (same meaning in every file of this directory):
@@ -58,10 +58,12 @@ resource_types:
         meaning: a queue object with this name exists
         created_by: [OS_QueueCreate, CFE_SB_CreatePipe]
         created_by_notes: CFE_SB_CreatePipe (sb.yaml) creates the queue of a pipe under the pipe name
-        removed_by: [OS_QueueDelete, CFE_SB_DeletePipe]
+        removed_by: [OS_QueueDelete, CFE_SB_DeletePipe, es_app_cleanup]
+        removed_by_notes: es_app_cleanup (es.yaml) deletes the objects that the tasks of a removed application created
         evidence:
           - "osal/src/os/shared/src/osapi-queue.c:84-120"
           - "osal/src/os/shared/src/osapi-queue.c:128-143"
+          - "cfe/modules/es/fsw/src/cfe_es_apps.c:1664-1734"
       queued:
         meaning: at least one message is waiting on the queue
         created_by: [OS_QueuePut]
@@ -73,8 +75,8 @@ resource_types:
       instances: []
       note: >-
         OS_API_Init clears the common object table and the table of this object type, so no object of the type
-        exists before a create call. Objects of the core services and of the platform support code are made
-        later by the same create calls in those modules.
+        exists before a create call. Objects of the core services and of the PSP are made later by the same
+        create calls in those modules.
       evidence:
         - "osal/src/os/shared/src/osapi-idmap.c:119-124"
         - "osal/src/os/shared/src/osapi-queue.c:72-76"
@@ -104,10 +106,12 @@ resource_types:
       created:
         meaning: a binary semaphore object with this name exists
         created_by: [OS_BinSemCreate]
-        removed_by: [OS_BinSemDelete]
+        removed_by: [OS_BinSemDelete, es_app_cleanup]
+        removed_by_notes: es_app_cleanup (es.yaml) deletes the objects that the tasks of a removed application created
         evidence:
           - "osal/src/os/shared/src/osapi-binsem.c:91-118"
           - "osal/src/os/shared/src/osapi-binsem.c:126-141"
+          - "cfe/modules/es/fsw/src/cfe_es_apps.c:1664-1734"
       given:
         meaning: the value of the semaphore is 1, so one take returns without waiting
         created_by: [OS_BinSemGive, OS_BinSemCreate]
@@ -122,8 +126,8 @@ resource_types:
       instances: []
       note: >-
         OS_API_Init clears the common object table and the table of this object type, so no object of the type
-        exists before a create call. Objects of the core services and of the platform support code are made
-        later by the same create calls in those modules.
+        exists before a create call. Objects of the core services and of the PSP are made later by the same
+        create calls in those modules.
       evidence:
         - "osal/src/os/shared/src/osapi-idmap.c:119-124"
         - "osal/src/os/shared/src/osapi-binsem.c:79-83"
@@ -153,10 +157,12 @@ resource_types:
       created:
         meaning: a counting semaphore object with this name exists
         created_by: [OS_CountSemCreate]
-        removed_by: [OS_CountSemDelete]
+        removed_by: [OS_CountSemDelete, es_app_cleanup]
+        removed_by_notes: es_app_cleanup (es.yaml) deletes the objects that the tasks of a removed application created
         evidence:
           - "osal/src/os/shared/src/osapi-countsem.c:83-110"
           - "osal/src/os/shared/src/osapi-countsem.c:118-133"
+          - "cfe/modules/es/fsw/src/cfe_es_apps.c:1664-1734"
       given:
         meaning: the count of the semaphore is above 0, so one take returns without waiting
         created_by: [OS_CountSemGive, OS_CountSemCreate]
@@ -170,8 +176,8 @@ resource_types:
       instances: []
       note: >-
         OS_API_Init clears the common object table and the table of this object type, so no object of the type
-        exists before a create call. Objects of the core services and of the platform support code are made
-        later by the same create calls in those modules.
+        exists before a create call. Objects of the core services and of the PSP are made later by the same
+        create calls in those modules.
       evidence:
         - "osal/src/os/shared/src/osapi-idmap.c:119-124"
         - "osal/src/os/shared/src/osapi-countsem.c:71-75"
@@ -201,10 +207,12 @@ resource_types:
       created:
         meaning: a mutex object with this name exists
         created_by: [OS_MutSemCreate]
-        removed_by: [OS_MutSemDelete]
+        removed_by: [OS_MutSemDelete, es_app_cleanup]
+        removed_by_notes: es_app_cleanup (es.yaml) deletes the objects that the tasks of a removed application created
         evidence:
           - "osal/src/os/shared/src/osapi-mutex.c:88-115"
           - "osal/src/os/shared/src/osapi-mutex.c:123-138"
+          - "cfe/modules/es/fsw/src/cfe_es_apps.c:1664-1734"
       locked:
         meaning: a task holds the mutex
         created_by: [OS_MutSemTake]
@@ -216,8 +224,8 @@ resource_types:
       instances: []
       note: >-
         OS_API_Init clears the common object table and the table of this object type, so no object of the type
-        exists before a create call. Objects of the core services and of the platform support code are made
-        later by the same create calls in those modules.
+        exists before a create call. Objects of the core services and of the PSP are made later by the same
+        create calls in those modules.
       evidence:
         - "osal/src/os/shared/src/osapi-idmap.c:119-124"
         - "osal/src/os/shared/src/osapi-mutex.c:76-80"
@@ -246,18 +254,22 @@ resource_types:
     state_ops:
       created:
         meaning: a task object with this name exists; its entry function has been started in a new thread
-        created_by: [OS_TaskCreate]
-        removed_by: [OS_TaskDelete, osal_task_return]
+        created_by: [OS_TaskCreate, CFE_ES_CreateChildTask, es_core_start, es_startup_entry, es_cmd_start_app, es_app_control]
+        created_by_notes: ES (es.yaml) creates the main task of an application under the application name and a child task under the name given to CFE_ES_CreateChildTask
+        removed_by: [OS_TaskDelete, osal_task_return, CFE_ES_DeleteChildTask, CFE_ES_ExitChildTask, es_app_cleanup]
+        removed_by_notes: es_app_cleanup (es.yaml) deletes every task of a removed application
         evidence:
           - "osal/src/os/shared/src/osapi-task.c:164-211"
           - "osal/src/os/shared/src/osapi-task.c:219-250"
           - "osal/src/os/shared/src/osapi-task.c:258-276"
+          - "cfe/modules/es/fsw/src/cfe_es_apps.c:664-670"
+          - "cfe/modules/es/fsw/src/cfe_es_apps.c:1742-1800"
     initial_state:
       instances: []
       note: >-
         OS_API_Init clears the common object table and the table of this object type, so no object of the type
-        exists before a create call. Objects of the core services and of the platform support code are made
-        later by the same create calls in those modules.
+        exists before a create call. Objects of the core services and of the PSP are made later by the same
+        create calls in those modules.
       evidence:
         - "osal/src/os/shared/src/osapi-idmap.c:119-124"
         - "osal/src/os/shared/src/osapi-task.c:152-156"
@@ -310,8 +322,8 @@ resource_types:
       instances: []
       note: >-
         OS_API_Init clears the common object table and the table of this object type, so no object of the type
-        exists before a create call. Objects of the core services and of the platform support code are made
-        later by the same create calls in those modules.
+        exists before a create call. Objects of the core services and of the PSP are made later by the same
+        create calls in those modules.
       evidence:
         - "osal/src/os/shared/src/osapi-idmap.c:119-124"
         - "osal/src/os/shared/src/osapi-timebase.c:81-85"
@@ -341,10 +353,12 @@ resource_types:
       created:
         meaning: a timer callback object with this name exists and is attached to a time base
         created_by: [OS_TimerCreate, OS_TimerAdd]
-        removed_by: [OS_TimerDelete]
+        removed_by: [OS_TimerDelete, es_app_cleanup]
+        removed_by_notes: es_app_cleanup (es.yaml) deletes the objects that the tasks of a removed application created
         evidence:
           - "osal/src/os/shared/src/osapi-time.c:90-196"
           - "osal/src/os/shared/src/osapi-time.c:376-470"
+          - "cfe/modules/es/fsw/src/cfe_es_apps.c:1664-1734"
       armed:
         meaning: the timer has a start time or an interval, so the handler thread of its time base calls the callback when the time expires
         created_by: [OS_TimerSet]
@@ -356,8 +370,8 @@ resource_types:
       instances: []
       note: >-
         OS_API_Init clears the common object table and the table of this object type, so no object of the type
-        exists before a create call. Objects of the core services and of the platform support code are made
-        later by the same create calls in those modules.
+        exists before a create call. Objects of the core services and of the PSP are made later by the same
+        create calls in those modules.
       evidence:
         - "osal/src/os/shared/src/osapi-idmap.c:119-124"
         - "osal/src/os/shared/src/osapi-time.c:73-77"
@@ -998,7 +1012,7 @@ apis:
           - "osal/src/os/shared/src/osapi-idmap.c:460-464"
     unmet_pre_tolerated: false
     side_effects: []
-    notes: releases the mutex; the shared layer only prints a debug warning when the caller is not the task that took it
+    notes: releases the mutex; only a debug warning is printed when the caller is not the task that took it
     evidence:
       - "osal/src/os/shared/src/osapi-mutex.c:146-175"
       - "osal/src/os/posix/src/os-impl-mutex.c:148-165"
@@ -1108,6 +1122,7 @@ apis:
           called in a loop by the handler thread of this time base to wait for the next tick. With a null
           pointer the time base generates its own tick.
         evidence:
+          - "osal/src/os/shared/src/osapi-timebase.c:100-103"
           - "osal/src/os/shared/src/osapi-timebase.c:130-138"
           - "osal/src/os/shared/src/osapi-timebase.c:395-406"
           - "osal/src/os/posix/src/os-impl-timebase.c:346-355"

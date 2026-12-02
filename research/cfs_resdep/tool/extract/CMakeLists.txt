@@ -1,8 +1,12 @@
 cmake_minimum_required(VERSION 3.20)
 project(resdep_extract CXX)
 
-find_package(LLVM 18 REQUIRED CONFIG)
+# The extractor is written against the LLVM 18 C++ API.
+find_package(LLVM REQUIRED CONFIG HINTS /usr/lib/llvm-18/lib/cmake/llvm)
 message(STATUS "LLVM ${LLVM_PACKAGE_VERSION} from ${LLVM_DIR}")
+if(NOT LLVM_VERSION_MAJOR EQUAL 18)
+  message(FATAL_ERROR "LLVM 18 is required, found ${LLVM_PACKAGE_VERSION}")
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

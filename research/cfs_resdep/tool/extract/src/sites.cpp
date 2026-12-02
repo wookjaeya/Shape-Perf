@@ -1,0 +1,635 @@
+// Output sections: functions, calls, API call sites with their arguments,
+// result tests and guards, parameter flows, globals and run parameters.
+#include "engine.h"
+
+#include "llvm/Analysis/LoopInfo.h"
+#include "llvm/IR/Constants.h"
+#include "llvm/IR/DebugInfoMetadata.h"
+#include "llvm/IR/Dominators.h"
+#include "llvm/IR/InstIterator.h"
+#include "llvm/IR/IntrinsicInst.h"
+
+using namespace llvm;
+
+namespace resdep {
+
+static const Function *calleeOf(const CallBase *CB) {
+  return dyn_cast<Function>(CB->getCalledOperand()->stripPointerCasts());
+}
+
+static const char *predName(CmpInst::Predicate p, bool &uns) {
+  uns = false;
+  switch (p) {
+  case CmpInst::ICMP_EQ: return "eq";
+  case CmpInst::ICMP_NE: return "ne";
+  case CmpInst::ICMP_SLT: return "lt";
+  case CmpInst::ICMP_SLE: return "le";
+  case CmpInst::ICMP_SGT: return "gt";
+  case CmpInst::ICMP_SGE: return "ge";
+  case CmpInst::ICMP_ULT: uns = true; return "lt";
+  case CmpInst::ICMP_ULE: uns = true; return "le";
+  case CmpInst::ICMP_UGT: uns = true; return "gt";
+  case CmpInst::ICMP_UGE: uns = true; return "ge";
+  default: return nullptr;
+  }
+}
+
+static const char *linkageName(const GlobalValue &G) {
+  switch (G.getLinkage()) {
+  case GlobalValue::ExternalLinkage: return "external";
+  case GlobalValue::InternalLinkage: return "internal";
+  case GlobalValue::PrivateLinkage: return "private";
+  case GlobalValue::WeakAnyLinkage:
+  case GlobalValue::WeakODRLinkage:
+  case GlobalValue::ExternalWeakLinkage: return "weak";
+  case GlobalValue::LinkOnceAnyLinkage:
+  case GlobalValue::LinkOnceODRLinkage: return "linkonce";
+  case GlobalValue::CommonLinkage: return "common";
+  case GlobalValue::AvailableExternallyLinkage: return "available_externally";
+  case GlobalValue::AppendingLinkage: return "appending";
+  }
+  return "external";
+}
+
+// ---------------------------------------------------------------- functions, calls
+
+void Engine::emitFunctions(std::string &o) {
+  o += "\"functions\":[";
+  bool first = true;
+  for (const Function &F : M) {
+    if (F.isDeclaration())
+      continue;
+    o += first ? "\n" : ",\n";
+    first = false;
+    o += "{\"name\":";
+    jsonStr(o, F.getName());
+    const DISubprogram *SP = F.getSubprogram();
+    o += ",\"file\":";
+    jsonStr(o, SP ? cleanFile(SP->getFilename()) : "");
+    o += ",\"line\":" + std::to_string(SP ? SP->getLine() : 0);
+    o += ",\"linkage\":";
+    jsonStr(o, linkageName(F));
+    if (SP && SP->getName() != F.getName()) {
+      o += ",\"src_name\":";
+      jsonStr(o, SP->getName());
+    }
+    o += "}";
+  }
+  o += "\n]";
+}
+
+void Engine::emitCalls(std::string &o) {
+  o += "\"calls\":[";
+  bool first = true;
+  KindScope ks(*this, 0);
+  for (const Function &F : M) {
+    if (F.isDeclaration())
+      continue;
+    for (const Instruction &I : instructions(F)) {
+      const auto *CB = dyn_cast<CallBase>(&I);
+      if (!CB || isa<IntrinsicInst>(CB))
+        continue;
+      const Function *G = calleeOf(CB);
+      o += first ? "\n" : ",\n";
+      first = false;
+      o += "{\"caller\":";
+      jsonStr(o, F.getName());
+      o += ",\"callee\":";
+      if (G)
+        jsonStr(o, G->getName());
+      else
+        o += "null";
+      o += ",\"site\":";
+      putSite(o, siteOf(CB));
+      o += G ? ",\"indirect\":false" : ",\"indirect\":true";
+      o += ",\"fn_args\":[";
+      bool f2 = true;
+      for (unsigned i = 0; i < CB->arg_size(); ++i) {
+        const auto *FA = dyn_cast<Function>(CB->getArgOperand(i)->stripPointerCasts());
+        if (!FA)
+          continue;
+        if (!f2)
+          o += ",";
+        f2 = false;
+        o += "{\"index\":" + std::to_string(i) + ",\"fn\":";
+        jsonStr(o, FA->getName());
+        o += "}";
+      }
+      o += "]";
+      if (!G) {
+        o += ",\"target\":";
+        putAV(o, *eval(CB->getCalledOperand(), nullptr, B.maxDepth));
+      }
+      o += "}";
+    }
+  }
+  o += "\n]";
+}
+
+// ---------------------------------------------------------------- result tests
+
+namespace {
+struct Test {
+  std::string op;
+  bool uns = false;
+  AVp rhs;
+  Site site;
+  bool viaPhi = false;
+};
+
+CmpInst::Predicate swapPred(CmpInst::Predicate p) { return CmpInst::getSwappedPredicate(p); }
+} // namespace
+
+static void resultTests(Engine &E, const CallBase *CB, std::vector<Test> &tests, bool &returned) {
+  std::vector<std::pair<const Value *, bool>> work{{CB, false}};
+  std::set<const Value *> seen{CB};
+  const Function *F = CB->getFunction();
+  auto push = [&](const Value *V, bool phi) {
+    if (seen.insert(V).second)
+      work.push_back({V, phi});
+  };
+  while (!work.empty()) {
+    auto [V, viaPhi] = work.back();
+    work.pop_back();
+    for (const User *U : V->users()) {
+      if (const auto *IC = dyn_cast<ICmpInst>(U)) {
+        bool lhs = IC->getOperand(0) == V;
+        bool uns = false;
+        const char *op = predName(lhs ? IC->getPredicate() : swapPred(IC->getPredicate()), uns);
+        if (!op)
+          continue;
+        Test t;
+        t.op = op;
+        t.uns = uns;
+        t.rhs = E.eval(IC->getOperand(lhs ? 1 : 0), nullptr, E.B.guardDepth);
+        t.site = E.siteOf(IC);
+        t.viaPhi = viaPhi;
+        tests.push_back(std::move(t));
+      } else if (isa<CastInst>(U) || isa<FreezeInst>(U)) {
+        push(U, viaPhi);
+      } else if (isa<PHINode>(U)) {
+        push(U, true);
+      } else if (const auto *SW = dyn_cast<SwitchInst>(U)) {
+        if (SW->getCondition() != V)
+          continue;
+        int n = 0;
+        for (const auto &C : SW->cases()) {
+          if (++n > E.B.maxAlts)
+            break;
+          Test t;
+          t.op = "eq";
+          t.rhs = E.intAV(C.getCaseValue()->getValue());
+          t.site = E.siteOf(SW);
+          t.viaPhi = viaPhi;
+          tests.push_back(std::move(t));
+        }
+      } else if (const auto *BI = dyn_cast<BranchInst>(U)) {
+        if (!BI->isConditional() || BI->getCondition() != V)
+          continue;
+        Test t;
+        t.op = "ne";
+        t.rhs = E.intAV(0, 1);
+        t.site = E.siteOf(BI);
+        t.viaPhi = viaPhi;
+        tests.push_back(std::move(t));
+      } else if (isa<ReturnInst>(U)) {
+        returned = true;
+      } else if (const auto *SI = dyn_cast<StoreInst>(U)) {
+        if (SI->getValueOperand() != V)
+          continue;
+        // Kept in memory: follow the reads of the same location in this function.
+        std::set<std::string> keys;
+        for (PV &p : E.evalPtr(SI->getPointerOperand(), nullptr, E.B.guardDepth))
+          if (p.isAddr && p.a.base->kind != PBase::Opaque)
+            keys.insert(E.addrKey(p.a));
+        if (keys.empty())
+          continue;
+        for (const Instruction &I : instructions(*F)) {
+          const auto *LI = dyn_cast<LoadInst>(&I);
+          if (!LI)
+            continue;
+          for (PV &p : E.evalPtr(LI->getPointerOperand(), nullptr, E.B.guardDepth))
+            if (p.isAddr && keys.count(E.addrKey(p.a))) {
+              push(LI, true);
+              break;
+            }
+        }
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- guards
+
+namespace {
+struct Guard {
+  AVp lhs, rhs;
+  std::string op;
+  bool uns = false;
+  bool taken = false;
+  Site site;
+};
+} // namespace
+
+static void condGuard(Engine &E, const Value *C, bool taken, const Instruction *at,
+                      std::vector<Guard> &out) {
+  // not(x) is written as xor x, true
+  while (true) {
+    const auto *BO = dyn_cast<BinaryOperator>(C);
+    if (!BO || BO->getOpcode() != Instruction::Xor)
+      break;
+    const auto *K = dyn_cast<ConstantInt>(BO->getOperand(1));
+    if (!K || !K->isOne() || !BO->getType()->isIntegerTy(1))
+      break;
+    C = BO->getOperand(0);
+    taken = !taken;
+  }
+  Guard g;
+  g.taken = taken;
+  g.site = E.siteOf(at);
+  if (const auto *IC = dyn_cast<ICmpInst>(C)) {
+    const char *op = predName(IC->getPredicate(), g.uns);
+    if (!op)
+      return;
+    g.op = op;
+    g.lhs = E.eval(IC->getOperand(0), nullptr, E.B.guardDepth);
+    g.rhs = E.eval(IC->getOperand(1), nullptr, E.B.guardDepth);
+  } else {
+    g.op = "ne";
+    g.lhs = E.eval(C, nullptr, E.B.guardDepth);
+    g.rhs = E.intAV(0, 1);
+  }
+  out.push_back(std::move(g));
+}
+
+static void guardsFor(Engine &E, const CallBase *CB, DominatorTree &DT, std::vector<Guard> &out) {
+  const BasicBlock *B0 = CB->getParent();
+  std::vector<const BasicBlock *> doms;
+  for (auto *N = DT.getNode(B0); N; N = N->getIDom())
+    doms.push_back(N->getBlock());
+  for (auto it = doms.rbegin(); it != doms.rend(); ++it) {
+    const BasicBlock *D = *it;
+    if (D == B0)
+      continue;
+    const Instruction *T = D->getTerminator();
+    if (const auto *BI = dyn_cast<BranchInst>(T)) {
+      if (!BI->isConditional() || BI->getSuccessor(0) == BI->getSuccessor(1))
+        continue;
+      bool t = DT.dominates(BasicBlockEdge(D, BI->getSuccessor(0)), B0);
+      bool f = DT.dominates(BasicBlockEdge(D, BI->getSuccessor(1)), B0);
+      if (t == f)
+        continue;
+      condGuard(E, BI->getCondition(), t, BI, out);
+    } else if (const auto *SW = dyn_cast<SwitchInst>(T)) {
+      // The successor through which the site is reached, if there is one.
+      const BasicBlock *via = nullptr;
+      for (const BasicBlock *S : successors(D)) {
+        if (S->getUniquePredecessor() == D && DT.dominates(S, B0)) {
+          via = S;
+          break;
+        }
+      }
+      if (!via)
+        continue;
+      bool isDefault = SW->getDefaultDest() == via;
+      std::vector<AVp> vals;
+      bool more = false;
+      for (const auto &C : SW->cases()) {
+        bool toVia = C.getCaseSuccessor() == via;
+        if (isDefault ? toVia : !toVia)
+          continue;
+        if ((int)vals.size() >= E.B.maxAlts) {
+          more = true;
+          break;
+        }
+        vals.push_back(E.intAV(C.getCaseValue()->getValue()));
+      }
+      if (vals.empty())
+        continue;
+      if (more)
+        vals.push_back(E.unknownAV("more alternatives than max_alts", Engine::kMaxAlts));
+      Guard g;
+      g.op = "eq";
+      g.taken = !isDefault;
+      g.site = E.siteOf(SW);
+      g.lhs = E.eval(SW->getCondition(), nullptr, E.B.guardDepth);
+      g.rhs = E.mkPhi(std::move(vals));
+      out.push_back(std::move(g));
+    }
+  }
+}
+
+// ---------------------------------------------------------------- API calls
+
+void Engine::emitApiCalls(std::string &o) {
+  o += "\"api_calls\":[";
+  bool first = true;
+  const Function *curF = nullptr;
+  std::unique_ptr<DominatorTree> DT;
+  std::unique_ptr<LoopInfo> LI;
+  for (const CallBase *CB : apiCalls) {
+    const Function *F = CB->getFunction();
+    if (F != curF) {
+      curF = F;
+      DT = std::make_unique<DominatorTree>(const_cast<Function &>(*F));
+      LI = std::make_unique<LoopInfo>(*DT);
+    }
+    const Function *G = calleeOf(CB);
+    const ApiSpec &spec = apis[G->getName().str()];
+    o += first ? "\n" : ",\n";
+    first = false;
+    o += "{\"id\":";
+    jsonStr(o, apiId[CB]);
+    o += ",\"api\":";
+    jsonStr(o, G->getName());
+    o += ",\"caller\":";
+    jsonStr(o, F->getName());
+    o += ",\"site\":";
+    putSite(o, siteOf(CB));
+    o += ",\"args\":[";
+    {
+      KindScope ks(*this, 0);
+      bool f2 = true;
+      for (const ApiArg &a : spec.args) {
+        if (!f2)
+          o += ",";
+        f2 = false;
+        AVp v;
+        if (a.index < CB->arg_size()) {
+          const Value *arg = CB->getArgOperand(a.index);
+          v = eval(arg, nullptr, B.maxDepth);
+          if (a.role == "key" && arg->getType()->isPointerTy())
+            v = withPointee(v, nullptr, B.maxDepth - 1);
+        } else {
+          v = unknownAV("missing argument");
+        }
+        o += "{\"index\":" + std::to_string(a.index) + ",\"role\":";
+        jsonStr(o, a.role);
+        o += ",\"value\":";
+        std::map<std::string, uint64_t> before = cutCount;
+        putAV(o, *v);
+        ++argCount;
+        for (auto &kv : cutCount)
+          if (kv.second != before[kv.first])
+            ++argsWithCut[kv.first];
+        o += "}";
+      }
+    }
+    o += "]";
+    {
+      KindScope ks(*this, 1);
+      std::vector<Test> tests;
+      bool returned = false;
+      resultTests(*this, CB, tests, returned);
+      o += ",\"result\":{\"used\":";
+      o += CB->use_empty() ? "false" : "true";
+      o += ",\"tests\":[";
+      for (size_t i = 0; i < tests.size(); ++i) {
+        if (i)
+          o += ",";
+        o += "{\"op\":";
+        jsonStr(o, tests[i].op);
+        o += ",\"rhs\":";
+        putAV(o, *tests[i].rhs);
+        o += ",\"site\":";
+        putSite(o, tests[i].site);
+        if (tests[i].uns)
+          o += ",\"unsigned\":true";
+        if (tests[i].viaPhi)
+          o += ",\"phi\":true";
+        o += "}";
+      }
+      o += "],\"returned\":";
+      o += returned ? "true" : "false";
+      o += "}";
+
+      std::vector<Guard> guards;
+      guardsFor(*this, CB, *DT, guards);
+      o += ",\"guards\":[";
+      for (size_t i = 0; i < guards.size(); ++i) {
+        if (i)
+          o += ",";
+        o += "{\"lhs\":";
+        putAV(o, *guards[i].lhs);
+        o += ",\"op\":";
+        jsonStr(o, guards[i].op);
+        o += ",\"rhs\":";
+        putAV(o, *guards[i].rhs);
+        o += guards[i].taken ? ",\"taken\":true" : ",\"taken\":false";
+        o += ",\"site\":";
+        putSite(o, guards[i].site);
+        if (guards[i].uns)
+          o += ",\"unsigned\":true";
+        o += "}";
+      }
+      o += "]";
+    }
+    o += ",\"in_loop\":";
+    o += LI->getLoopFor(CB->getParent()) ? "true" : "false";
+    o += "}";
+  }
+  o += "\n]";
+}
+
+// ---------------------------------------------------------------- parameter flows
+
+// Parameters of the enclosing function that an SSA value is computed from.
+static void paramDeps(const Engine &E, const Value *V, std::set<const Argument *> &out,
+                      std::set<const Value *> &seen) {
+  if (!seen.insert(V).second)
+    return;
+  if (const auto *A = dyn_cast<Argument>(V)) {
+    out.insert(A);
+    return;
+  }
+  if (const auto *G = dyn_cast<GEPOperator>(V)) {
+    paramDeps(E, G->getPointerOperand(), out, seen);
+    return;
+  }
+  const auto *U = dyn_cast<User>(V);
+  if (!U || isa<GlobalValue>(V))
+    return;
+  if (const auto *I = dyn_cast<Instruction>(V)) {
+    switch (I->getOpcode()) {
+    case Instruction::PHI:
+      for (const Use &u : cast<PHINode>(I)->incoming_values())
+        paramDeps(E, u.get(), out, seen);
+      return;
+    case Instruction::Select:
+      paramDeps(E, I->getOperand(1), out, seen);
+      paramDeps(E, I->getOperand(2), out, seen);
+      return;
+    case Instruction::Load:
+      paramDeps(E, cast<LoadInst>(I)->getPointerOperand(), out, seen);
+      return;
+    case Instruction::Call:
+    case Instruction::Invoke: {
+      const auto *CB = cast<CallBase>(I);
+      const Function *G = calleeOf(CB);
+      if (!G || G->isDeclaration() || E.apis.count(G->getName().str()))
+        return;
+      for (const Use &u : CB->args())
+        paramDeps(E, u.get(), out, seen);
+      return;
+    }
+    default:
+      if (isa<CastInst>(I) || isa<BinaryOperator>(I) || isa<FreezeInst>(I))
+        for (const Use &u : I->operands())
+          paramDeps(E, u.get(), out, seen);
+      return;
+    }
+  }
+  if (const auto *CE = dyn_cast<ConstantExpr>(V))
+    if (CE->isCast())
+      paramDeps(E, CE->getOperand(0), out, seen);
+}
+
+void Engine::emitParamFlows(std::string &o) {
+  // (function, parameter) -> set of (API call ordinal, spec argument ordinal)
+  using Target = std::pair<unsigned, unsigned>;
+  std::map<std::pair<const Function *, unsigned>, std::set<Target>> flows;
+  std::vector<std::pair<const Function *, unsigned>> work;
+  auto add = [&](const Argument *A, Target t) {
+    auto key = std::make_pair(A->getParent(), A->getArgNo());
+    if (flows[key].insert(t).second)
+      work.push_back(key);
+  };
+  for (unsigned c = 0; c < apiCalls.size(); ++c) {
+    const CallBase *CB = apiCalls[c];
+    const ApiSpec &spec = apis[calleeOf(CB)->getName().str()];
+    for (unsigned a = 0; a < spec.args.size(); ++a) {
+      if (spec.args[a].index >= CB->arg_size())
+        continue;
+      std::set<const Argument *> deps;
+      std::set<const Value *> seen;
+      paramDeps(*this, CB->getArgOperand(spec.args[a].index), deps, seen);
+      for (const Argument *A : deps)
+        add(A, {c, a});
+    }
+  }
+  while (!work.empty()) {
+    auto key = work.back();
+    work.pop_back();
+    auto cs = callSites.find(key.first);
+    if (cs == callSites.end())
+      continue;
+    std::set<Target> targets = flows[key];
+    for (const CallBase *CB : cs->second) {
+      if (key.second >= CB->arg_size())
+        continue;
+      std::set<const Argument *> deps;
+      std::set<const Value *> seen;
+      paramDeps(*this, CB->getArgOperand(key.second), deps, seen);
+      for (const Argument *A : deps)
+        for (const Target &t : targets)
+          add(A, t);
+    }
+  }
+  o += "\"param_flows\":[";
+  bool first = true;
+  for (const Function &F : M) {
+    if (F.isDeclaration())
+      continue;
+    for (unsigned i = 0; i < F.arg_size(); ++i) {
+      auto it = flows.find({&F, i});
+      if (it == flows.end())
+        continue;
+      for (const Target &t : it->second) {
+        const CallBase *CB = apiCalls[t.first];
+        const ApiArg &a = apis[calleeOf(CB)->getName().str()].args[t.second];
+        o += first ? "\n" : ",\n";
+        first = false;
+        o += "{\"func\":";
+        jsonStr(o, F.getName());
+        o += ",\"param\":" + std::to_string(i) + ",\"to_api_call\":";
+        jsonStr(o, apiId[CB]);
+        o += ",\"to_arg\":" + std::to_string(a.index) + ",\"role\":";
+        jsonStr(o, a.role);
+        o += "}";
+      }
+    }
+  }
+  o += "\n]";
+}
+
+// ---------------------------------------------------------------- globals
+
+void Engine::emitGlobals(std::string &o) {
+  std::map<const GlobalVariable *, std::string> done;
+  auto wanted = [&](const GlobalVariable &GV) {
+    if (GV.getName().starts_with("llvm."))
+      return false;
+    if (globalsSeen.count(&GV))
+      return true;
+    return GV.hasInitializer() && !GV.hasPrivateLinkage();
+  };
+  bool changed = true;
+  while (changed) {
+    changed = false;
+    for (const GlobalVariable &GV : M.globals()) {
+      if (done.count(&GV) || !wanted(GV))
+        continue;
+      std::string s = "{\"name\":";
+      jsonStr(s, GV.getName());
+      s += GV.isConstant() ? ",\"constant\":true" : ",\"constant\":false";
+      s += ",\"linkage\":";
+      jsonStr(s, linkageName(GV));
+      if (GV.getValueType()->isSized())
+        s += ",\"size\":" + std::to_string(DL.getTypeAllocSize(GV.getValueType()));
+      s += ",\"init\":";
+      if (GV.hasInitializer())
+        putAV(s, *renderGlobalInit(&GV));
+      else
+        s += "null";
+      s += "}";
+      done[&GV] = std::move(s);
+      changed = true;
+    }
+  }
+  o += "\"globals\":[";
+  bool first = true;
+  for (const GlobalVariable &GV : M.globals()) {
+    auto it = done.find(&GV);
+    if (it == done.end())
+      continue;
+    o += first ? "\n" : ",\n";
+    first = false;
+    o += it->second;
+  }
+  o += "\n]";
+}
+
+// ---------------------------------------------------------------- parameters
+
+void Engine::emitParams(std::string &o, const std::vector<std::string> &passes) {
+  o += "\"params\":{\"max_depth\":" + std::to_string(B.maxDepth);
+  o += ",\"guard_depth\":" + std::to_string(B.guardDepth);
+  o += ",\"max_alts\":" + std::to_string(B.maxAlts);
+  o += ",\"max_nodes\":" + std::to_string(B.maxNodes);
+  o += ",\"zero_run\":" + std::to_string(B.zeroRun);
+  o += ",\"passes\":[";
+  for (size_t i = 0; i < passes.size(); ++i) {
+    if (i)
+      o += ",";
+    jsonStr(o, passes[i]);
+  }
+  o += "]";
+  auto counts = [&](const char *name, std::map<std::string, uint64_t> &m) {
+    o += std::string(",\"") + name + "\":{";
+    bool first = true;
+    for (const std::string *b : {&kMaxDepth, &kGuardDepth, &kMaxAlts, &kMaxNodes}) {
+      if (!first)
+        o += ",";
+      first = false;
+      jsonStr(o, *b);
+      o += ":" + std::to_string(m[*b]);
+    }
+    o += "}";
+  };
+  counts("bound_hits", cutCount);
+  o += ",\"api_args\":" + std::to_string(argCount);
+  counts("api_args_cut", argsWithCut);
+  o += "}";
+}
+
+} // namespace resdep

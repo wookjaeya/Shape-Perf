@@ -108,7 +108,7 @@ public:
   AVp renderPVs(const PVs &pvs, Frame *fr, int rem);
   AVp addrAV(const Addr &A, Frame *fr, int rem);
   AVp loadAV(const Addr &A, llvm::Type *Ty, Frame *fr, int rem);
-  AVp withPointee(const AVp &a);
+  AVp withPointee(const AVp &a, Frame *fr, int rem);
   AVp constAV(const llvm::Constant *C, int rem);
   AVp intAV(uint64_t v, unsigned bits) const;
   AVp intAV(const llvm::APInt &v) const;
@@ -125,6 +125,7 @@ public:
 
   // --- writers (index.cpp)
   Rel relation(const WEvent &E, const Addr &R, int64_t rsize) const;
+  bool extentAmbiguous(const WEvent &E) const;
   bool stringAt(const llvm::GlobalVariable *GV, int64_t off, std::string &out) const;
 
   // --- initializers (globals.cpp)
@@ -163,6 +164,8 @@ public:
   // rendering side effects
   std::set<const llvm::GlobalVariable *> globalsSeen;
   std::map<std::string, uint64_t> cutCount; // bound name -> emitted truncation marks
+  std::map<std::string, uint64_t> argsWithCut; // bound name -> API arguments carrying a mark
+  uint64_t argCount = 0;
   bool counting = false;
 
   static const std::string kMaxDepth, kGuardDepth, kMaxAlts, kMaxNodes;

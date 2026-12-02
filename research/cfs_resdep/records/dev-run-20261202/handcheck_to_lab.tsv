@@ -1,0 +1,38 @@
+macro	table_line	msgid	tool_publisher_actors	tool_receive_dependency_from	source_publisher_site	verdict	note
+TO_LAB_HK_TLM_MID	60	0x880	TO_LAB	-	to_lab:to_lab_app.c:145	맞음	TO_LAB 이 스스로 보내고 받는다. 같은 행위자라 same_actor.jsonl 에만 센다
+TO_LAB_DATA_TYPES_MID	61	0x881	TO_LAB	-	to_lab:to_lab_cmds.c:112	맞음	TO_LAB 이 스스로 보내고 받는다. 같은 행위자
+CI_LAB_HK_TLM_MID	62	0x884	CI_LAB	CI_LAB	ci_lab:ci_lab_app.c:194	맞음	발행 행위자가 소스 지점의 모듈과 같다
+CFE_ES_HK_TLM_MID	65	0x800	CFE_ES	CFE_ES	es:cfe_es_task.c:346	맞음	발행 행위자가 소스 지점의 모듈과 같다
+CFE_EVS_HK_TLM_MID	66	0x801	CFE_EVS	CFE_EVS	evs:cfe_evs_task.c:66	맞음	발행 행위자가 소스 지점의 모듈과 같다
+CFE_SB_HK_TLM_MID	67	0x803	CFE_SB	CFE_SB	sb:cfe_sb_task.c:164	맞음	발행 행위자가 소스 지점의 모듈과 같다
+CFE_TBL_HK_TLM_MID	68	0x804	None	-	tbl:cfe_tbl_task.c:199	빠짐	송신 사건은 키(2052)까지 풀렸으나 행위자가 없다. CFE_TBL 명령 처리기는 처리기 표를 거친 간접 호출로만 불린다. 변형 실행(follow_resolved_indirect_calls=true)에서는 맞다
+CFE_TIME_HK_TLM_MID	69	0x805	CFE_TIME	CFE_TIME	time:cfe_time_utils.c:320	맞음	발행 행위자가 소스 지점의 모듈과 같다
+CFE_TIME_DIAG_TLM_MID	70	0x806	CFE_TIME	CFE_TIME	time:cfe_time_utils.c:327	맞음	발행 행위자가 소스 지점의 모듈과 같다
+CFE_SB_STATS_TLM_MID	71	0x80a	CFE_SB	CFE_SB	sb:cfe_sb_init.c:77	맞음	발행 행위자가 소스 지점의 모듈과 같다
+CFE_TBL_REG_TLM_MID	72	0x80c	None	-	tbl:cfe_tbl_task.c:203	빠짐	CFE_TBL_HK_TLM_MID 와 같은 까닭(키 2060)
+CFE_EVS_LONG_EVENT_MSG_MID	73	0x808	CFE_EVS	CFE_EVS	evs:cfe_evs_utils.c:453	일부 맞음	CFE_EVS 는 찾았다. CFE_EVS_SendEvent 를 부르는 모든 앱도 자기 task 에서 이 메시지를 보낸다(cfe_evs_utils.c:453). EVS 는 모델에 없고, 코어 서비스 코드 안으로의 호출은 따라가지 않는다
+CFE_ES_APP_TLM_MID	74	0x80b	CFE_ES	CFE_ES	es:cfe_es_task.c:353	맞음	발행 행위자가 소스 지점의 모듈과 같다
+CFE_ES_MEMSTATS_TLM_MID	75	0x810	CFE_ES	CFE_ES	es:cfe_es_task.c:360	맞음	발행 행위자가 소스 지점의 모듈과 같다
+SAMPLE_APP_HK_TLM_MID	78	0x883	SAMPLE_APP	SAMPLE_APP	sample_app:sample_app.c:134	맞음	발행 행위자가 소스 지점의 모듈과 같다
+CF_HK_TLM_MID	79	0x8b0	CF	CF	cf:cf_app.c:219	맞음	발행 행위자가 소스 지점의 모듈과 같다
+CF_EOT_TLM_MID	80	0x8b3	CF	CF	cf:cf_cfdp.c:2211	맞음	CFE_SB_AllocateMessageBuffer 가 준 버퍼(cf_cfdp.c:2205-2228). 반환 버퍼 규칙을 더한 뒤 풀렸다
+CF_CH0_TX_MID	81	0x8c2	CF	CF	-	맞음	손으로 확인: cf_cfdp_sbintf.c:119 가 구성 테이블의 chan[].mid_output(cf_def_config.c:44)을 쓴다. 기준선에는 지점이 없다
+CF_CH1_TX_MID	82	0x8c3	CF	CF	-	맞음	손으로 확인: CF_CH0_TX_MID 와 같다
+MD_HK_TLM_MID	83	0x890	MD	MD	md:md_app.c:201	맞음	발행 행위자가 소스 지점의 모듈과 같다
+HS_HK_TLM_MID	84	0x8ad	HS	HS	hs:hs_app.c:367	맞음	발행 행위자가 소스 지점의 모듈과 같다
+HK_HK_TLM_MID	85	0x89b	HK	HK	hk:hk_app.c:139	맞음	발행 행위자가 소스 지점의 모듈과 같다
+MM_HK_TLM_MID	86	0x887	MM	MM	mm:mm_app.c:167	맞음	발행 행위자가 소스 지점의 모듈과 같다
+SC_HK_TLM_MID	87	0x8aa	SC	SC	sc:sc_app.c:170	맞음	발행 행위자가 소스 지점의 모듈과 같다
+FM_HK_TLM_MID	88	0x88a	FM	FM	fm:fm_app.c:174	맞음	발행 행위자가 소스 지점의 모듈과 같다
+FM_FILE_INFO_TLM_MID	89	0x88b	FM	FM	fm:fm_child.c:884	맞음	발행 행위자가 소스 지점의 모듈과 같다
+FM_DIR_LIST_TLM_MID	90	0x88c	FM	FM	fm:fm_child.c:1284	맞음	발행 행위자가 소스 지점의 모듈과 같다
+FM_OPEN_FILES_TLM_MID	91	0x88d	FM	FM	fm:fm_cmds.c:595	맞음	발행 행위자가 소스 지점의 모듈과 같다
+FM_MONITOR_TLM_MID	92	0x88e	FM	FM	fm:fm_cmds.c:879	맞음	발행 행위자가 소스 지점의 모듈과 같다
+DS_HK_TLM_MID	93	0x8b8	DS	DS	ds:ds_cmds.c:1468	맞음	발행 행위자가 소스 지점의 모듈과 같다
+LC_HK_TLM_MID	94	0x8a7	LC	LC	lc:lc_app.c:277	맞음	발행 행위자가 소스 지점의 모듈과 같다
+CS_HK_TLM_MID	95	0x8a4	CS	CS	cs:cs_init.c:45	맞음	발행 행위자가 소스 지점의 모듈과 같다
+SBN_HK_TLM_MID	97	0x8fb	SBN	SBN	-	맞음	손으로 확인: ID 를 정적 변수에 담았다가 CFE_MSG_Init 에 넘긴다(sbn_cmds.c:284-301). 기준선에는 지점이 없다
+SBN_HKNET_TLM_MID	98	0x8fc	SBN	SBN	-	맞음	손으로 확인: ID 를 정적 변수에 담았다가 CFE_MSG_Init 에 넘긴다(sbn_cmds.c:284-301). 기준선에는 지점이 없다
+SBN_HKPEER_TLM_MID	99	0x8fd	SBN	SBN	-	맞음	손으로 확인: ID 를 정적 변수에 담았다가 CFE_MSG_Init 에 넘긴다(sbn_cmds.c:284-301). 기준선에는 지점이 없다
+SBN_HKMYSUBS_TLM_MID	100	0x8fe	SBN	SBN	-	맞음	손으로 확인: ID 를 정적 변수에 담았다가 CFE_MSG_Init 에 넘긴다(sbn_cmds.c:284-301). 기준선에는 지점이 없다
+SBN_HKPEERSUBS_TLM_MID	101	0x8ff	SBN	SBN	-	맞음	손으로 확인: ID 를 정적 변수에 담았다가 CFE_MSG_Init 에 넘긴다(sbn_cmds.c:284-301). 기준선에는 지점이 없다

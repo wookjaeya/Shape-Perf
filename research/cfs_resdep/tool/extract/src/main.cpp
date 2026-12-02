@@ -9,7 +9,9 @@
 #include "llvm/IRReader/IRReader.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Support/JSON.h"
+#include "llvm/Support/FileSystem.h"
 #include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/Path.h"
 #include "llvm/Support/SHA256.h"
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/raw_ostream.h"
@@ -68,6 +70,8 @@ static bool loadApis(const std::string &path, std::map<std::string, ApiSpec> &ap
         ApiArg arg;
         arg.index = *idx;
         arg.role = role->str();
+        if (auto via = a->getString("via"))
+          arg.via = via->str();
         s.args.push_back(arg);
       }
     }
@@ -190,6 +194,13 @@ int main(int argc, char **argv) {
          ",\n" + flows + "\n}\n";
 
   std::error_code EC;
+  // Module names may contain '/' (tables/<name>): create the directory.
+  StringRef outDir = sys::path::parent_path(outPath);
+  if (!outDir.empty())
+    if ((EC = sys::fs::create_directories(outDir))) {
+      errs() << "cannot create " << outDir << ": " << EC.message() << "\n";
+      return 1;
+    }
   raw_fd_ostream os(outPath, EC);
   if (EC) {
     errs() << "cannot write " << outPath << ": " << EC.message() << "\n";

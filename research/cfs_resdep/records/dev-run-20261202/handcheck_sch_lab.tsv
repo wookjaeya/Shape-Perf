@@ -1,0 +1,24 @@
+macro	table_line	msgid	sch_lab_sends	subscriber_actors	dep_subscribe_to_send	dep_send_to_receive	source_subscriber_module	verdict	note
+CFE_ES_SEND_HK_MID	59	0x1808	yes	CFE_ES	CFE_ES:res	CFE_ES:res	es	맞음	HK 요청 사슬: 구독 행위자가 소스 구독 지점의 모듈과 같다
+CFE_EVS_SEND_HK_MID	60	0x1809	yes	CFE_EVS	CFE_EVS:res	CFE_EVS:res	evs	맞음	HK 요청 사슬: 구독 행위자가 소스 구독 지점의 모듈과 같다
+CFE_TIME_SEND_HK_MID	61	0x180d	yes	CFE_TIME	CFE_TIME:res	CFE_TIME:res	time	맞음	HK 요청 사슬: 구독 행위자가 소스 구독 지점의 모듈과 같다
+CFE_SB_SEND_HK_MID	62	0x180b	yes	CFE_SB	CFE_SB:res	CFE_SB:res	sb	맞음	HK 요청 사슬: 구독 행위자가 소스 구독 지점의 모듈과 같다
+CFE_TBL_SEND_HK_MID	63	0x180c	yes	CFE_TBL	CFE_TBL:res	CFE_TBL:res	tbl	맞음	HK 요청 사슬: 구독 행위자가 소스 구독 지점의 모듈과 같다
+CI_LAB_SEND_HK_MID	64	0x1885	yes	CI_LAB	CI_LAB:res	CI_LAB:res	ci_lab	맞음	구독 행위자가 소스 구독 지점의 모듈과 같다
+TO_LAB_SEND_HK_MID	65	0x1881	yes	TO_LAB	TO_LAB:res	TO_LAB:res	to_lab	맞음	구독 행위자가 소스 구독 지점의 모듈과 같다
+SAMPLE_APP_SEND_HK_MID	66	0x1883	yes	SAMPLE_APP	SAMPLE_APP:res	SAMPLE_APP:res	sample_app	맞음	구독 행위자가 소스 구독 지점의 모듈과 같다
+CF_SEND_HK_MID	67	0x18b4	yes	CF	CF:res	CF:res	-	맞음	손으로 확인: cf_app.c:235-243 이 MID_VALUES[i](CF_CMD_MID, CF_SEND_HK_MID, CF_WAKE_UP_MID)를 구독한다
+CF_WAKE_UP_MID	68	0x18b5	yes	CF	CF:res	CF:res	-	맞음	손으로 확인: cf_app.c:235-243 이 MID_VALUES[i](CF_CMD_MID, CF_SEND_HK_MID, CF_WAKE_UP_MID)를 구독한다
+MD_SEND_HK_MID	69	0x1891	yes	MD	MD:res	MD:res	md	맞음	구독 행위자가 소스 구독 지점의 모듈과 같다
+HS_SEND_HK_MID	70	0x18af	yes	HS	HS:res	HS:res	hs	맞음	구독 행위자가 소스 구독 지점의 모듈과 같다
+SC_SEND_HK_MID	71	0x18aa	yes	SC	SC:res	SC:res	sc	맞음	구독 행위자가 소스 구독 지점의 모듈과 같다
+SC_WAKEUP_MID	72	0x18ab	yes	SC	SC:res	SC:res	sc	맞음	구독 행위자가 소스 구독 지점의 모듈과 같다
+FM_SEND_HK_MID	73	0x188d	yes	FM	FM:res	FM:res	fm	맞음	구독 행위자가 소스 구독 지점의 모듈과 같다
+DS_SEND_HK_MID	74	0x18bc	yes	DS	DS:res	DS:res	ds	맞음	구독 행위자가 소스 구독 지점의 모듈과 같다
+LC_SEND_HK_MID	75	0x18a5	yes	LC	LC:res	LC:res	lc	맞음	구독 행위자가 소스 구독 지점의 모듈과 같다
+CS_SEND_HK_MID	76	0x18a0	yes	CS	CS:res	CS:res	cs	맞음	구독 행위자가 소스 구독 지점의 모듈과 같다
+CS_BACKGROUND_CYCLE_MID	77	0x18a1	yes	CS	CS:res	CS:res	cs	맞음	구독 행위자가 소스 구독 지점의 모듈과 같다
+MM_SEND_HK_MID	78	0x1889	yes	MM	MM:res	MM:res	mm	맞음	구독 행위자가 소스 구독 지점의 모듈과 같다
+HK_SEND_HK_MID	79	0x189b	yes	HK	HK:res	HK:res	hk	맞음	구독 행위자가 소스 구독 지점의 모듈과 같다
+SBN_CMD_MID	81	0x18fa	yes	SBN	SBN:res	SBN:res	sbn	맞음	구독 행위자가 소스 구독 지점의 모듈과 같다
+SBN_CMD_MID	82	0x18fa	yes	SBN	SBN:res	SBN:res	sbn	맞음	구독 행위자가 소스 구독 지점의 모듈과 같다

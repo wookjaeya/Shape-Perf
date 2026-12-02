@@ -47,6 +47,7 @@ struct Frame {
 struct ApiArg {
   unsigned index = 0;
   std::string role;
+  std::string via; // optional, from the model: "location" means the pointer itself is the key
 };
 struct ApiSpec {
   std::vector<ApiArg> args;
@@ -166,6 +167,14 @@ public:
   std::map<std::string, uint64_t> cutCount; // bound name -> emitted truncation marks
   std::map<std::string, uint64_t> argsWithCut; // bound name -> API arguments carrying a mark
   uint64_t argCount = 0;
+  // Parameters found as leaves of emitted API argument values.
+  struct AvFlow {
+    const llvm::Argument *param;
+    unsigned call; // index in apiCalls
+    unsigned arg;  // index in the API's argument list
+  };
+  std::vector<AvFlow> avFlows;
+  static void paramLeaves(const AV &a, std::set<std::pair<std::string, unsigned>> &out);
   bool counting = false;
 
   static const std::string kMaxDepth, kGuardDepth, kMaxAlts, kMaxNodes;

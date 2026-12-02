@@ -163,7 +163,8 @@
   "args": [
    {
     "index": 0,
-    "role": "key"
+    "role": "key",
+    "via": "location"
    },
    {
     "index": 1,
@@ -313,7 +314,8 @@
   "args": [
    {
     "index": 0,
-    "role": "key"
+    "role": "key",
+    "via": "location"
    },
    {
     "index": 1,
@@ -327,7 +329,8 @@
   "args": [
    {
     "index": 0,
-    "role": "key"
+    "role": "key",
+    "via": "location"
    },
    {
     "index": 1,

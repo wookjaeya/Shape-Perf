@@ -311,8 +311,8 @@ AVp Engine::initAt(const GlobalVariable *GV, const Addr &A, Type *readTy, int re
   };
   if (constPath(A))
     return one(pathOff(A));
-  if (Init->isNullValue())
-    return one(0);
+  if (Init->isNullValue()) // every element reads zero
+    return readTy ? one(0) : strAV("");
   // Variable indices: every element the path can select.
   std::vector<const Step *> vars;
   int64_t fixed = 0;
@@ -349,6 +349,21 @@ AVp Engine::initAt(const GlobalVariable *GV, const Addr &A, Type *readTy, int re
   return mkPhi(std::move(alts));
 }
 
+// The steps of R below W, when the path of W is a prefix of the path of R
+// (W designates an object that contains R).
+static bool stepsBelow(const Addr &W, const Addr &R, std::vector<Step> &rest) {
+  const std::vector<Step> &wp = W.path;
+  if (W.base->key != R.base->key || wp.size() > R.path.size())
+    return false;
+  for (size_t i = 0; i < wp.size(); ++i) {
+    const Step &a = wp[i], &b = R.path[i];
+    if (a.kind != b.kind || a.n != b.n)
+      return false;
+  }
+  rest.assign(R.path.begin() + wp.size(), R.path.end());
+  return true;
+}
+
 void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, int rem,
                          std::vector<Src> &out, std::string &cut) {
   const PBase &b = *A.base;
@@ -362,14 +377,25 @@ void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, 
   if (it == windex.end())
     return;
   bool skipped = false, tooMany = false;
+  // One writer can reach the location through several pointer alternatives:
+  // it is listed once, without a scope when one alternative hits exactly.
+  std::map<std::pair<const Instruction *, unsigned>, size_t> listed;
   for (const WEvent &E : it->second) {
     Rel r = relation(E, A, rsize);
     if (r == Rel::None)
       continue;
+    auto lk = std::make_pair(E.inst, E.arg);
+    auto li = listed.find(lk);
+    if (li != listed.end()) {
+      if (r == Rel::Exact)
+        out[li->second].scope = nullptr;
+      continue;
+    }
     if ((int)out.size() >= B.maxAlts) {
       tooMany = true;
       break;
     }
+    listed[lk] = out.size();
     Src s;
     s.scope = r == Rel::Enclosing ? (extentAmbiguous(E) ? "maybe_enclosing" : "enclosing")
                                   : r == Rel::Part ? "part" : nullptr;
@@ -391,6 +417,7 @@ void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, 
     }
     if (rem <= 0) {
       skipped = true;
+      listed.erase(lk);
       continue;
     }
     switch (E.kind) {
@@ -445,6 +472,23 @@ void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, 
         }
         if (!alts.empty())
           v = mkPhi(std::move(alts));
+      } else if (readTy && constPath(E.dst) && r != Rel::Part) {
+        // A variable index below the copied object: the same steps taken in
+        // the source, when the source is seen as an object of the same type.
+        std::vector<Step> rest;
+        if (stepsBelow(E.dst, A, rest)) {
+          std::vector<AVp> alts;
+          for (PV &p : evalPtr(E.val, fr, rem - 1)) {
+            if (!p.isAddr || (p.a.curTy && p.a.curTy != E.dst.curTy))
+              continue;
+            Addr S = p.a;
+            S.path.insert(S.path.end(), rest.begin(), rest.end());
+            S.curTy = A.curTy;
+            alts.push_back(loadAV(S, readTy, fr, rem - 1));
+          }
+          if (!alts.empty())
+            v = mkPhi(std::move(alts));
+        }
       }
       if (!v)
         v = withPointee(eval(E.val, fr, rem - 1), fr, rem - 1);
@@ -452,6 +496,7 @@ void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, 
       break;
     }
     default:
+      listed.erase(lk);
       continue;
     }
     out.push_back(std::move(s));
@@ -510,11 +555,16 @@ static void fitFrom(Engine &E, AV &n, unsigned baseSize) {
 
 AVp Engine::loadAV(const Addr &A, Type *Ty, Frame *fr, int rem) {
   const PBase &b = *A.base;
-  if (b.kind == PBase::Global && b.gv->isConstant() && b.gv->hasDefinitiveInitializer() &&
-      constPath(A) && Ty) {
-    if (Constant *C = ConstantFoldLoadFromConst(const_cast<Constant *>(b.gv->getInitializer()), Ty,
-                                                APInt(64, pathOff(A), true), DL))
-      return constAV(C, rem);
+  if (b.kind == PBase::Global && b.gv->isConstant() && b.gv->hasDefinitiveInitializer() && Ty) {
+    if (constPath(A)) {
+      if (Constant *C = ConstantFoldLoadFromConst(const_cast<Constant *>(b.gv->getInitializer()),
+                                                  Ty, APInt(64, pathOff(A), true), DL))
+        return constAV(C, rem);
+    } else {
+      // A constant global has no writer: a variable index reads one of the
+      // elements of the initializer.
+      return initAt(b.gv, A, Ty, rem);
+    }
   }
   std::string ipKey = addrKey(A) + "|" + typeTag(Ty);
   std::string key = ipKey + "|" + std::to_string(memoTag(rem));
@@ -547,13 +597,47 @@ AVp Engine::loadAV(const Addr &A, Type *Ty, Frame *fr, int rem) {
   return n;
 }
 
+// The compiler folds the address of a first member into the address of its
+// aggregate (&G.Name is @G). Walk down the members at offset 0 to a char
+// array; the path keeps the zero steps (they are not emitted).
+static bool descendToChars(const DataLayout &DL, Addr &A) {
+  Type *t = A.curTy;
+  std::vector<Step> steps;
+  for (int i = 0; i < 32 && t; ++i) {
+    if (charLike(t)) {
+      A.path.insert(A.path.end(), steps.begin(), steps.end());
+      A.curTy = t;
+      return true;
+    }
+    Step s;
+    if (auto *ST = dyn_cast<StructType>(t)) {
+      if (ST->isOpaque() || ST->getNumElements() == 0)
+        return false;
+      s.kind = Step::Field;
+      t = ST->getElementType(0);
+    } else if (auto *AT = dyn_cast<ArrayType>(t)) {
+      s.kind = Step::Index;
+      s.stride = DL.getTypeAllocSize(AT->getElementType());
+      s.count = AT->getNumElements();
+      t = AT->getElementType();
+    } else {
+      return false;
+    }
+    steps.push_back(s);
+  }
+  return false;
+}
+
 // For a pointer that is read as a string or buffer: add the writers of the
 // bytes it points at.
 AVp Engine::withPointee(const AVp &a, Frame *fr, int rem) {
-  if (a->k == AV::AddrK && !a->hasFrom && charLike(a->addr->curTy)) {
+  if (a->k == AV::AddrK && !a->hasFrom) {
+    Addr A = *a->addr;
+    if (!charLike(A.curTy) && !descendToChars(DL, A))
+      return a;
     auto n = std::make_shared<AV>(*a);
     n->keyCache.clear();
-    const Addr &A = *a->addr;
+    n->addr = std::make_shared<Addr>(A);
     int64_t rsize = A.curTy && A.curTy->isSized() ? (int64_t)DL.getTypeAllocSize(A.curTy) : -1;
     n->hasFrom = true;
     n->pf.clear();

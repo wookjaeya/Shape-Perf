@@ -34,6 +34,40 @@
 #     resource                  resource type keyed by this argument when it is not the `resource` of the entry
 #     runs_in                   for role fn: caller task | service task | new task | timer context
 #     runs_in_detail
+# Sub-fields (same meaning wherever they occur):
+#   key forms                   {arg: i, normalize} or {arg: i, via}: argument i; {const: K}: a fixed key;
+#                               {caller: true}: the application of the calling task; {script_field: i}: field i of a
+#                               startup-script entry; {through_link: l, of_arg: i}: every key that link l connects
+#                               to the resource of argument i; {core_entry_field: F}: field F of each core object
+#                               table entry that has a TaskMain
+#   outcome mappings            on_unmet_pre.<state>, on_present.<state>, caller, on_error, on_bad_handle and
+#                               event_unmet.<state> use: returns, out {argument index: value written}, events,
+#                               counters, syslog, effect (what happens instead), blocks (the call waits instead of
+#                               returning), tolerated; caller also has must_be (who may call) and else_returns
+#   side_effects[]              kind: transmit | event | callback | queue_put | delivery_loss | sequence_count |
+#                               notify_accessors | release_previous | wake_waiter | wake_waiters | file_read |
+#                               file_stat | cds_write. Further: id, type, sent_as (event ID, event type, the service
+#                               the event is sent as); message (a name in `messages`), msgid ({macro: M} or
+#                               {from_api: F, arg: i}); fn {from_api: F, arg: i} (the function given to an earlier
+#                               call); path {arg: i} (file name argument); on_missing (outcome when the file does not
+#                               exist); deferred (true when a non_api_op carries the effect out later); when; runs_in
+#   messages.<m>                what, msgid, sent_by, runs_in, api (the call that sends it), requires (resource
+#                               state needed for it to be sent), when, on_transmit_error
+#   links.<l>                   to (the other resource type); made_by and removed_by: {API or non_api_op: {pipe_arg,
+#                               key_arg, all_keys, all_pipes_of_application}}; also[].makes_link and
+#                               also[].removes_link name the link that the call creates or removes
+#   non_api_ops.<op>            what, actor (the service that performs it), runs_in, runs_in_detail, trigger,
+#                               trigger_message {msgid, command_code}, script_fields, key, op, pre, pre_absent,
+#                               on_present, post, post_if, removes, also, fn, side_effects, order (processing
+#                               order), steps (what it does, in order), calls (non_api_ops it runs), notes
+#   handle.scope                how many handles stand for one resource, and who holds them
+#   initial_state.instances     [{key, states, evidence}]: resources that exist before any application acts
+#   removal_condition           when a removal named in removed_by takes effect
+#   *_notes                     free text that qualifies the field of the same stem (args_notes, success_notes, ...)
+#   codes.<c>                   value, hex, alias_of (another code name with the same value)
+# A key argument has `normalize` when the argument is the name or ID itself. It has `via` and no `normalize` when
+# the key is reached through a handle or a memory location: the key is then the key of the resource addressed by
+# the call that produced the handle (api_out) or bound the location (op bind).
 # In `normalize`, {value} is the resolved argument and {app} is the name of the application that owns the calling task.
 meta: {cfe: c5fb2b4d, osal: d2d877a6, bundle: 088b2fa8}
 
@@ -107,7 +141,7 @@ resource_types:
         actor: CFE_ES
         runs_in: the start-up context that executes CFE_ES_Main (not a task of an application)
         trigger: core start-up, once, before any startup-script entry is read
-        key: Name field of each core object table entry that has a TaskMain
+        key: {core_entry_field: Name}
         op: create
         post: [registered]
         fn: {what: TaskMain field of the entry, runs_in: new task, runs_in_detail: main task of that core application}
@@ -117,7 +151,7 @@ resource_types:
           is RUNNING before it starts the next one, and stops the system when that does not happen within
           CFE_PLATFORM_CORE_MAX_STARTUP_MSEC. The order of the table is build configuration.
         also:
-          - {resource: osal_task, op: create, key: the application name, post: [created]}
+          - {resource: osal_task, op: create, key: {core_entry_field: Name}, post: [created]}
         evidence:
           - "cfe/modules/es/fsw/src/cfe_es_start.c:741-850"
           - "cfe/modules/es/fsw/src/cfe_es_apps.c:649-725"
@@ -883,7 +917,7 @@ apis:
     success_notes: every return value that is not negative leaves a valid handle in argument 0
     on_unmet_pre: {}
     unmet_pre_tolerated: false
-    caller: {must_be: a task of an ES application, else_returns: CFE_ES_ERR_RESOURCEID_NOT_VALID, evidence: ["cfe/modules/es/fsw/src/cfe_es_api.c:1575-1590"]}
+    caller: {must_be: a task of an ES application, else_returns: CFE_ES_ERR_RESOURCEID_NOT_VALID, evidence: ["cfe/modules/es/fsw/src/cfe_es_api.c:1575-1590", "cfe/modules/es/fsw/src/cfe_es_api.c:750-760"]}
     on_error:
       when: "return value < 0"
       out: {0: CFE_ES_CDS_BAD_HANDLE}

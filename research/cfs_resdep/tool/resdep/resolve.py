@@ -1,0 +1,247 @@
+"""Pass 4: identity resolution. Combines the facts of all modules with the mission
+configuration and writes events.jsonl (design.md 3.7)."""
+
+import os
+import time
+
+from . import VERSION
+from .config import APP, CORE, IDENT, build_config
+from .contexts import Contexts
+from .facts import FactsSet, clean_file
+from .model import Model
+from .params import make as make_params
+from .startup import ENTRY_TYPES, load_modules_json, parse_startup
+from .util import sha256_file, write_json, write_jsonl
+from .values import CATEGORIES, Evaluator, Vals
+
+LAYER_OF_ROLE = {APP: "user-app", CORE: "core-service"}
+
+
+def _loc(site):
+    site = site or {}
+    return {"file": clean_file(site.get("file")), "line": site.get("line")}
+
+
+def _reasons_text(reasons):
+    return "; ".join(f"{c}: {d}" for c, d in reasons) if reasons else None
+
+
+class Pass4:
+    def __init__(self, model, facts, config, contexts, params):
+        self.model = model
+        self.facts = facts
+        self.config = config
+        self.ctx = contexts
+        self.params = params
+        self.ev = Evaluator(facts, config, contexts, model, params)
+        self.events = []
+        self.unresolved = []
+        self.apis_not_in_model = {}
+        self.non_api_skipped = []
+
+    def actor_kind(self, actor):
+        return self.config.actor_kind(actor) if actor else None
+
+    def emit(self, base, effect, vals, extra):
+        alts = vals.list()
+        res = vals.resolution()
+        keys = [a.value for a in alts]
+        partial = _reasons_text(vals.reasons) if alts else None
+        if not alts:
+            ev = dict(base)
+            ev["id"] = base["id"]
+            ev["resource"] = {"type": effect.resource, "key": None, "resolution": "unknown", "source": None,
+                              "alts": [], "why_unknown": _reasons_text(vals.reasons) or "no key value",
+                              "reasons": [{"category": c, "detail": d} for c, d in vals.reasons]}
+            ev.update(extra)
+            self.events.append(ev)
+            self.unresolved.append({"event": ev["id"], "api": base.get("api"), "non_api_op": base.get("non_api_op"),
+                                    "module": base.get("module"), "function": base.get("function"),
+                                    "effect": base.get("effect"), "type": effect.resource,
+                                    "reasons": [{"category": c, "detail": d} for c, d in vals.reasons] or
+                                    [{"category": "unsupported pattern", "detail": "no key value"}]})
+            return
+        for j, a in enumerate(alts):
+            ev = dict(base)
+            ev["id"] = base["id"] + (f"/k{j}" if len(alts) > 1 else "")
+            ev["resource"] = {"type": effect.resource, "key": a.value, "resolution": res, "source": a.source,
+                              "alts": keys if len(keys) > 1 else [], "why_unknown": None}
+            if partial:
+                ev["resource"]["unresolved_parts"] = partial
+            if vals.counts:
+                ev["resource"]["counts"] = dict(vals.counts)
+            ev.update(extra)
+            self.events.append(ev)
+
+    def api_events(self):
+        follow = set(self.params["follow_module_roles"])
+        for mname, m in sorted(self.facts.modules.items()):
+            role = self.config.module_role.get(mname)
+            for call in m.api_calls.values():
+                if not self.model.api(call["api"]):
+                    self.apis_not_in_model[call["api"]] = self.apis_not_in_model.get(call["api"], 0) + 1
+                    continue
+                for actor, tasks, reason in self.ctx.attributions(mname, call["caller"]):
+                    if actor:
+                        app = actor
+                    elif role == CORE:
+                        app = self.config.module_owner.get(mname)
+                    else:
+                        app = None
+                    cid = call["id"] + (f"@{actor}" if actor and role in follow else "")
+                    for effect in self.model.effects(call["api"]):
+                        vals = self.ev.effect_keys(m, call, effect, actor)
+                        base = {
+                            "id": cid + (f"+also{effect.index - 1}" if effect.index else ""),
+                            "call": call["id"], "app": app, "actor": actor,
+                            "actor_kind": self.actor_kind(actor),
+                            "layer": LAYER_OF_ROLE.get(role, "library"), "module": mname,
+                            "function": call["caller"], "tasks": tasks, "context_reason": reason,
+                        }
+                        extra = {
+                            "op": effect.op, "api": call["api"], "effect": effect.label,
+                            "when": effect.when, "cond": call.get("guards") or [],
+                            "in_loop": bool(call.get("in_loop")), "result": call.get("result"),
+                            "loc": _loc(call.get("site")),
+                        }
+                        self.emit(base, effect, vals, extra)
+
+    def non_api_events(self):
+        """Events of the model's non-API operations whose key is a field of a startup-script entry
+        or a constant (machine-readable keys only)."""
+        for name, (rtype, op) in sorted(self.model.non_api_ops.items()):
+            effects = self.model.non_api_effects(name)
+            kinds = {e.key["kind"] for e in effects}
+            actor = op.get("actor") if isinstance(op.get("actor"), str) and IDENT.match(op.get("actor")) else None
+            if not kinds & {"script_field", "const", "core_entry_field"}:
+                self.non_api_skipped.append({"non_api_op": name, "why": "key is not machine-readable"})
+                continue
+            if actor is None:
+                self.non_api_skipped.append({"non_api_op": name, "why": f"actor {op.get('actor')!r}"})
+                continue
+            runs_in = str(op.get("runs_in") or "")
+            if "start-up" in runs_in:
+                tasks = [f"{actor}:startup"]
+            elif runs_in == "service task":
+                tasks = [f"{actor}:main"]
+            else:
+                tasks = []
+            trigger = str(op.get("trigger") or "")
+            types = [t for t in ENTRY_TYPES if t in trigger]
+            if "script_field" in kinds:
+                entries = [e for e in self.config.entries if e["valid"] and e.get("module")
+                           and (not types or e["type"] in types)]
+            elif "core_entry_field" in kinds:
+                # core object table entries with a TaskMain (config: CFE_<X>_ModuleEntry initializers)
+                entries = [{"core": c} for _n, c in sorted(self.config.cores.items())]
+            else:
+                entries = [None]
+            for e in entries:
+                for effect in effects:
+                    kf = effect.key
+                    v = Vals()
+                    if kf["kind"] == "script_field":
+                        tok = e["tokens"][kf["index"]] if e and kf["index"] < len(e["tokens"]) else None
+                        if tok:
+                            from .values import Alt
+                            v.add(Alt(tok, False, f"startup script line {e['line']}"))
+                        else:
+                            v.why("unsupported pattern", f"startup entry has no field {kf['index']}")
+                    elif kf["kind"] == "const":
+                        from .values import Alt
+                        v.add(Alt(str(kf["value"]), False, "constant of the model"))
+                    elif kf["kind"] == "core_entry_field" and e and "core" in e:
+                        from .values import Alt
+                        if kf.get("field") == "Name":
+                            v.add(Alt(e["core"].name, False, f"core object table entry {e['core'].name}"))
+                        else:
+                            v.why("unsupported pattern", f"core object table field {kf.get('field')}")
+                    else:
+                        self.non_api_skipped.append({"non_api_op": name, "effect": effect.label,
+                                                     "why": "key is not machine-readable"})
+                        continue
+                    if e and "core" in e:
+                        eid = f"core:{e['core'].name}:{name}"
+                    else:
+                        eid = f"startup:{e['line']}:{name}" if e else f"model:{name}"
+                    base = {"id": eid + (f"+also{effect.index - 1}" if effect.index else ""),
+                            "call": None, "app": actor, "actor": actor, "actor_kind": self.actor_kind(actor),
+                            "layer": "core-service", "module": None, "function": None, "tasks": tasks,
+                            "context_reason": None if tasks else "context of the operation not named by the model"}
+                    extra = {"op": effect.op, "api": None, "non_api_op": name, "effect": effect.label,
+                             "when": effect.when, "cond": [], "in_loop": False, "result": None,
+                             "loc": ({"file": "startup script", "line": e["line"]} if e and "line" in e
+                                     else {"file": "core object table", "line": None,
+                                           "entry": (e["core"].origin or {}).get("global")} if e else None)}
+                    self.emit(base, effect, v, extra)
+
+    def run(self):
+        self.api_events()
+        self.non_api_events()
+        return self
+
+
+def run_resolve(model_dir, facts_dir, modules_path, startup_path, outdir, params_override=None):
+    t0 = time.time()
+    params = make_params(params_override)
+    model = Model.load(model_dir)
+    facts = FactsSet.load(facts_dir)
+    modules_json = load_modules_json(modules_path)
+    entries = parse_startup(startup_path)
+    config = build_config(entries, modules_json, facts, model, params)
+    ctx = Contexts(facts, config, model, params).build()
+    p4 = Pass4(model, facts, config, ctx, params).run()
+
+    os.makedirs(outdir, exist_ok=True)
+    write_jsonl(os.path.join(outdir, "events.jsonl"), p4.events)
+
+    by_reason, by_detail = {c: 0 for c in CATEGORIES}, {}
+    for u in p4.unresolved:
+        for r in u["reasons"][:1]:
+            by_reason[r["category"]] = by_reason.get(r["category"], 0) + 1
+        for r in u["reasons"]:
+            d = by_detail.setdefault(r["category"], {})
+            d[r["detail"]] = d.get(r["detail"], 0) + 1
+    partial = {}
+    for e in p4.events:
+        if e["resource"].get("unresolved_parts"):
+            for part in e["resource"]["unresolved_parts"].split("; "):
+                cat = part.split(":", 1)[0]
+                partial[cat] = partial.get(cat, 0) + 1
+    unresolved = {
+        "unresolved_keys": len(p4.unresolved),
+        "by_reason": by_reason,
+        "by_reason_detail": {c: dict(sorted(d.items(), key=lambda kv: -kv[1])) for c, d in by_detail.items()},
+        "partially_resolved_parts": partial,
+        "keys": p4.unresolved,
+        "apis_not_in_model": dict(sorted(p4.apis_not_in_model.items())),
+        "non_api_ops_skipped": p4.non_api_skipped,
+        "configuration_problems": config.problems,
+        "context_problems": ctx.problems,
+        "table_image_problems": p4.ev.image_problems,
+    }
+    write_json(os.path.join(outdir, "unresolved.json"), unresolved)
+    write_json(os.path.join(outdir, "contexts.json"), {"configuration": config.to_json(), "contexts": ctx.summary()})
+
+    total, per_module = facts.bound_hits()
+    run = {
+        "pass": 4, "tool": {"name": "resdep", "version": VERSION},
+        "inputs": {
+            "model": {"dir": os.path.abspath(model_dir), "files": {f: sha256_file(os.path.join(model_dir, f))
+                                                                  for f in model.files}},
+            "facts": {"dir": os.path.abspath(facts_dir), "modules": len(facts.modules), "tables": len(facts.tables)},
+            "modules_json": {"path": os.path.abspath(modules_path), "sha256": sha256_file(modules_path)},
+            "startup": {"path": os.path.abspath(startup_path), "sha256": sha256_file(startup_path)},
+        },
+        "params": params,
+        "bound_hits": {"pass4": p4.ev.stats["pass4_bound_hits"], "extractor_total": total,
+                       "extractor_per_module": per_module},
+        "extractor_params": facts.extractor_params(),
+        "stats": dict(p4.ev.stats, contexts=ctx.stats, events=len(p4.events),
+                      unresolved_keys=len(p4.unresolved), table_images=sum(len(v) for v in p4.ev.images.values())),
+        "seconds": round(time.time() - t0, 2),
+    }
+    write_json(os.path.join(outdir, "run.json"), run)
+    res = {"events": len(p4.events), "unresolved_keys": len(p4.unresolved), "apps": len(config.apps),
+           "core_services": len(config.cores), "roots": len(ctx.roots), "outdir": outdir}
+    return res

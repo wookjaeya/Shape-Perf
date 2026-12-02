@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Derive a provisional API list for resdep-extract from the cFE/OSAL headers.
 
-This is not the API semantic model (model/<version>/*.yaml). It only lets the
+This is not the API model (model/<version>/*.yaml). It only lets the
 extractor be exercised on the whole target before the model exists. Roles are
 assigned from the prototypes by the rules in role_of(); the output keeps the
 prototype text so that every role can be checked against the header.
@@ -48,7 +48,9 @@ def role_of(func: str, ptype: str) -> str:
 
     fn  : function pointer types
     key : names and paths (const char *), IDs and handles passed by value,
-          arrays of handles, message buffers passed by single pointer
+          arrays of handles; message buffers passed by single pointer are
+          "key:location" (the buffer address is the key, as `via: location`
+          in the model)
     out : pointers to non-const objects (the API writes through them)
     val : everything else
     """
@@ -61,7 +63,7 @@ def role_of(func: str, ptype: str) -> str:
     if re.match(r"^const char \*", t):
         return "key"
     if MSG_TYPES.search(t) and t.count("*") == 1:
-        return "key"
+        return "key:location"
     if t.startswith("const "):
         return "key" if ID_TYPES.search(t) else "val"
     if t.startswith("void *") and t.count("*") == 1 and func == "OS_TimerAdd":
@@ -96,7 +98,11 @@ def main() -> int:
                 args = []
                 for i, p in enumerate(params):
                     ptype = re.sub(r"\b[A-Za-z_][A-Za-z_0-9]*(\[\])?$", lambda mm: mm.group(1) or "", p).strip()
-                    args.append({"index": i, "role": role_of(name, ptype)})
+                    role, _, via = role_of(name, ptype).partition(":")
+                    arg = {"index": i, "role": role}
+                    if via:
+                        arg["via"] = via
+                    args.append(arg)
                 apis[name] = {
                     "args": args,
                     "proto": "(" + ", ".join(params) + ")",

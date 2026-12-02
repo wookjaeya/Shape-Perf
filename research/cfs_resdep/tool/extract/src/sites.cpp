@@ -321,13 +321,31 @@ static void guardsFor(Engine &E, const CallBase *CB, DominatorTree &DT, std::vec
 
 // ---------------------------------------------------------------- API calls
 
+// Parameter leaves of a value tree, including location bases, writers and
+// format arguments.
+void Engine::paramLeaves(const AV &a, std::set<std::pair<std::string, unsigned>> &out) {
+  if (a.k == AV::Param)
+    out.insert({a.s, a.index});
+  for (const AVp &k : a.kids)
+    paramLeaves(*k, out);
+  if (a.baseAV)
+    paramLeaves(*a.baseAV, out);
+  for (const Src &s : a.from) {
+    if (s.value)
+      paramLeaves(*s.value, out);
+    for (const AVp &x : s.args)
+      paramLeaves(*x, out);
+  }
+}
+
 void Engine::emitApiCalls(std::string &o) {
   o += "\"api_calls\":[";
   bool first = true;
   const Function *curF = nullptr;
   std::unique_ptr<DominatorTree> DT;
   std::unique_ptr<LoopInfo> LI;
-  for (const CallBase *CB : apiCalls) {
+  for (unsigned cIdx = 0; cIdx < apiCalls.size(); ++cIdx) {
+    const CallBase *CB = apiCalls[cIdx];
     const Function *F = CB->getFunction();
     if (F != curF) {
       curF = F;
@@ -350,7 +368,8 @@ void Engine::emitApiCalls(std::string &o) {
     {
       KindScope ks(*this, 0);
       bool f2 = true;
-      for (const ApiArg &a : spec.args) {
+      for (unsigned aIdx = 0; aIdx < spec.args.size(); ++aIdx) {
+        const ApiArg &a = spec.args[aIdx];
         if (!f2)
           o += ",";
         f2 = false;
@@ -358,11 +377,21 @@ void Engine::emitApiCalls(std::string &o) {
         if (a.index < CB->arg_size()) {
           const Value *arg = CB->getArgOperand(a.index);
           v = eval(arg, nullptr, B.maxDepth);
-          if (a.role == "key" && arg->getType()->isPointerTy())
+          // A key pointer names a string or buffer: add the writers of the
+          // bytes, unless the pointer itself is the key (via: location).
+          if (a.role == "key" && a.via != "location" && arg->getType()->isPointerTy())
             v = withPointee(v, nullptr, B.maxDepth - 1);
         } else {
           v = unknownAV("missing argument");
         }
+        // Parameters still present in the value (also inside writers and
+        // format arguments) flow into this argument.
+        std::set<std::pair<std::string, unsigned>> leaves;
+        paramLeaves(*v, leaves);
+        for (const auto &pl : leaves)
+          if (const Function *PF = M.getFunction(pl.first))
+            if (pl.second < PF->arg_size())
+              avFlows.push_back({PF->getArg(pl.second), cIdx, aIdx});
         o += "{\"index\":" + std::to_string(a.index) + ",\"role\":";
         jsonStr(o, a.role);
         o += ",\"value\":";
@@ -494,6 +523,8 @@ void Engine::emitParamFlows(std::string &o) {
     if (flows[key].insert(t).second)
       work.push_back(key);
   };
+  for (const AvFlow &f : avFlows)
+    add(f.param, {f.call, f.arg});
   for (unsigned c = 0; c < apiCalls.size(); ++c) {
     const CallBase *CB = apiCalls[c];
     const ApiSpec &spec = apis[calleeOf(CB)->getName().str()];
@@ -554,14 +585,38 @@ void Engine::emitParamFlows(std::string &o) {
 
 // ---------------------------------------------------------------- globals
 
+// True when an initializer holds a pointer to a function or to another global
+// (a string, an object), at any depth.
+static bool holdsPointer(const Constant *C, int depth = 0) {
+  if (depth > 16 || C->isNullValue())
+    return false;
+  if (C->getType()->isPointerTy())
+    return isa<GlobalValue>(C->stripPointerCasts()) || isa<ConstantExpr>(C);
+  if (isa<ConstantData>(C))
+    return false; // integers, floats, packed strings of bytes
+  for (const Use &U : C->operands())
+    if (const auto *K = dyn_cast<Constant>(U.get()))
+      if (holdsPointer(K, depth + 1))
+        return true;
+  return false;
+}
+
 void Engine::emitGlobals(std::string &o) {
   std::map<const GlobalVariable *, std::string> done;
+  // Named by an emitted value, or a non-private global whose initializer is
+  // not all zero and is an aggregate (table images, object tables, strings)
+  // or holds a function pointer or the address of a string or object.
   auto wanted = [&](const GlobalVariable &GV) {
     if (GV.getName().starts_with("llvm."))
       return false;
     if (globalsSeen.count(&GV))
       return true;
-    return GV.hasInitializer() && !GV.hasPrivateLinkage();
+    if (!GV.hasInitializer() || GV.hasPrivateLinkage())
+      return false;
+    const Constant *C = GV.getInitializer();
+    if (C->isNullValue())
+      return false;
+    return GV.getValueType()->isAggregateType() || holdsPointer(C);
   };
   bool changed = true;
   while (changed) {

@@ -633,12 +633,41 @@ PVs Engine::computePtr(const Value *V, Frame *fr, int rem) {
     return callPtr(CB, fr, rem);
 
   if (auto *PN = dyn_cast<PHINode>(V)) {
+    // A pointer that a loop advances by whole elements (p = phi(init, p + k)) designates
+    // some element of the sequence init points into: the step becomes a variable index.
+    std::vector<const GEPOperator *> steps;
     PVs out;
     for (const Use &U : PN->incoming_values()) {
+      const auto *G = dyn_cast<GEPOperator>(U.get()->stripPointerCasts());
+      if (G && G->getNumIndices() == 1 && G->getPointerOperand()->stripPointerCasts() == PN) {
+        steps.push_back(G);
+        continue;
+      }
       PVs r = evalPtr(U.get(), fr, rem);
       out.insert(out.end(), r.begin(), r.end());
     }
-    return out;
+    if (steps.empty())
+      return out;
+    PVs stepped;
+    for (PV &p : out) {
+      if (!p.isAddr) {
+        stepped.push_back(p);
+        continue;
+      }
+      for (const GEPOperator *G : steps) {
+        Type *ety = G->getSourceElementType();
+        Addr A = p.a;
+        if (ety->isSized() && ptrIndex(*this, A, DL.getTypeAllocSize(ety), nullptr)) {
+          PV q;
+          q.isAddr = true;
+          q.a = std::move(A);
+          stepped.push_back(std::move(q));
+        } else {
+          stepped.push_back(addrPV(opaqueBase("pointer arithmetic"), nullptr));
+        }
+      }
+    }
+    return stepped;
   }
   if (auto *SI = dyn_cast<SelectInst>(V)) {
     PVs out = evalPtr(SI->getTrueValue(), fr, rem);

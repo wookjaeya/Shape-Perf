@@ -315,8 +315,14 @@ Rel Engine::relation(const WEvent &E, const Addr &R, int64_t rsize) const {
                                      : -1);
   if (constPath(W) && constPath(R)) {
     int64_t wo = pathOff(W), ro = pathOff(R);
-    if (wo == ro)
-      return Rel::Exact;
+    if (wo == ro) {
+      // Only a write of known size is compared with the read: the size of a
+      // string producer is an upper bound, and an API out argument or an
+      // escaped address writes at the address it was given.
+      if (E.kind == WEvent::Fmt || E.size < 0 || rsize < 0 || E.size == rsize)
+        return Rel::Exact;
+      return E.size > rsize ? Rel::Enclosing : Rel::Part;
+    }
     if (wo < ro)
       return (wsize < 0 || ro < wo + wsize) ? Rel::Enclosing : Rel::None;
     return (rsize < 0 || wo < ro + rsize) ? Rel::Part : Rel::None;

@@ -285,15 +285,17 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(a.read(), b.read())
 
     def test_depth_bound_is_recorded_and_counted(self):
-        # b_wrapper_queue needs one step from the parameter to its caller.
-        full = build_facts("b_wrapper_queue.c", "bound", tag="-full")
-        self.assertEqual(sum(full["params"]["bound_hits"].values()), 0)
-        cut = build_facts("b_wrapper_queue.c", "bound", ["--max-depth", "1", "--guard-depth", "0"], tag="-cut")
+        # i_wrapper_chain needs three steps from the parameter to the caller.
+        full = build_facts("i_wrapper_chain.c", "bound", tag="-full")
+        self.assertEqual(full["params"]["bound_hits"]["max_depth"], 0)
+        cut = build_facts("i_wrapper_chain.c", "bound", ["--max-depth", "2", "--guard-depth", "0"], tag="-cut")
         check_facts(cut, "bound")
-        self.assertEqual(cut["params"]["max_depth"], 1)
+        self.assertEqual(cut["params"]["max_depth"], 2)
         self.assertEqual(cut["params"]["guard_depth"], 0)
-        full_keys = [a["value"] for c in full["api_calls"] for a in c["args"] if a["role"] == "key"]
-        self.assertIn({"k": "str", "v": "CONTROL_QUEUE"}, full_keys)
+        key = [a["value"] for c in cut["api_calls"] for a in c["args"] if a["role"] == "key"]
+        self.assertEqual(key, [{"k": "param", "func": "Level1", "index": 0, "cut": "max_depth"}])
+        self.assertEqual(cut["params"]["bound_hits"]["max_depth"], 1)
+        self.assertEqual(cut["params"]["api_args_cut"]["max_depth"], 1)
 
     def test_alternative_bound_is_counted(self):
         d = build_facts("b_wrapper_queue.c", "alts", ["--max-alts", "1"], tag="-1")

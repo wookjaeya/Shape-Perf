@@ -1,0 +1,47 @@
+"""Named analysis parameters of passes 4-5. Every run records the values it used (run.json)
+and how often each bound was hit."""
+
+import copy
+
+DEFAULTS = {
+    # Core services: constant initializer of each global whose name matches this pattern.
+    "core_entry_global": r"^CFE_[A-Z0-9_]+_ModuleEntry$",
+    # Positions of the fields in Target_ObjectTable_t (the facts give struct fields by position).
+    "core_entry_fields": {"Name": 0, "TaskMain": 2},
+    "core_entry_evidence": "cfe/cmake/target/inc/target_objtab.h:47-55",
+    # Table images: the global that CFE_TBL_FILEDEF defines, and the positions of its fields.
+    "table_filedef_global": "CFE_TBL_FileDef",
+    "table_filedef_fields": {"ObjectName": 0, "TableName": 1, "Description": 2, "TgtFilename": 3, "ObjectSize": 4},
+    "table_filedef_evidence": "cfe/modules/core_api/fsw/inc/cfe_tbl_filedef.h:58-113,149-150",
+    # Out arguments (model 'what') that point to the contents of the resource of the call's key.
+    "content_out_whats": ["table_address"],
+    # Arguments (model 'what') that name the file a table is loaded from; when several images share a
+    # table name, the image whose TgtFilename is the loaded file is the default one.
+    "load_source_whats": ["source"],
+    # Roles of modules whose functions are followed when an execution context calls them.
+    "follow_module_roles": ["lib", "core-lib", "support"],
+    # Follow indirect calls whose targets the extractor resolved (design.md 4: they are not followed).
+    "follow_resolved_indirect_calls": False,
+    # Bound on the alternatives of one key (phi, snprintf products, arithmetic).
+    "max_alts": 64,
+    # Bound on nested resolution steps across calls (parameters to their callers, handles to the calls that
+    # produced them, locations to their bind calls, table contents to the table's key).
+    "max_depth": 12,
+    # Alternatives with value 0 or "" (zero initializers, cleared buffers) are not keys of a resource.
+    "drop_zero_alternatives": True,
+    # Writers that the extractor marks scope maybe_enclosing (an API out argument or an escaping address that
+    # is the folded address of the first member of an enclosing object; its extent is unknown) are dropped
+    # from a read that an API call wrote exactly through an out argument ("drop_when_exact_api_out"), or
+    # kept ("keep"). Every drop is counted (run.json stats.weak_sources_dropped).
+    "weak_sources": "drop_when_exact_api_out",
+}
+
+
+def make(override=None):
+    p = copy.deepcopy(DEFAULTS)
+    for k, v in (override or {}).items():
+        if k not in p:
+            from .util import ResdepError
+            raise ResdepError(f"unknown parameter {k!r} (known: {', '.join(sorted(p))})")
+        p[k] = v
+    return p

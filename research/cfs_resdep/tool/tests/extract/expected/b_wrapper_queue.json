@@ -1,0 +1,27 @@
+{
+ "fixture": "b_wrapper_queue.c",
+ "module": "wrap",
+ "checks": [
+  {"note": "all callers of the static wrapper are in the module: the parameter is replaced by the argument",
+   "section": "api_calls", "where": {"api": "OS_QueueCreate", "caller": "CreateResource"},
+   "match": {"site": {"file": "fixtures/b_wrapper_queue.c", "line": 10},
+             "args": [{"index": 0, "role": "out", "value": {"k": "addr", "loc": {"base": "@QueueId", "path": []}}},
+                      {"index": 1, "role": "key", "value": {"k": "str", "v": "CONTROL_QUEUE"}},
+                      {"index": 2, "value": {"k": "int", "v": 10}},
+                      {"index": 3, "value": {"k": "int", "v": 64}},
+                      {"index": 4, "value": {"k": "int", "v": 0}}],
+             "result": {"used": true, "returned": true}}},
+  {"note": "an external wrapper keeps its parameter as an alternative",
+   "section": "api_calls", "where": {"api": "OS_QueueCreate", "caller": "CreateSharedResource"},
+   "match": {"args": {"$contains": [
+               {"index": 1, "value": {"k": "phi", "alts": {"$contains": [{"k": "str", "v": "TELEMETRY_QUEUE"},
+                                                                          {"k": "param", "func": "CreateSharedResource", "index": 0}]}}},
+               {"index": 2, "value": {"k": "phi", "alts": {"$contains": [{"k": "int", "v": 4},
+                                                                          {"k": "param", "func": "CreateSharedResource", "index": 1}]}}}]}}},
+  {"section": "param_flows", "contains": [
+     {"func": "CreateResource", "param": 0, "to_arg": 1, "role": "key"},
+     {"func": "CreateSharedResource", "param": 0, "to_arg": 1, "role": "key"},
+     {"func": "CreateSharedResource", "param": 1, "to_arg": 2, "role": "val"}]},
+  {"top": {"params": {"bound_hits": {"max_depth": 0, "max_alts": 0}}}}
+ ]
+}

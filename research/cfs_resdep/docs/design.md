@@ -210,8 +210,26 @@ Pass 5 의 출력.
 - `association`: 같은 자원에 닿는다.
 - `resource_dependency`: 제공 쪽 `post` 가 사용 쪽 `pre` 의 상태를 만든다. 이 연구가 찾는 관계다(`CHARTER.md` 0.1 절).
 - `required_candidate`: `resource_dependency` 이고, 초기 상태가 전제를 만족하지 않고, 다른 제공자가 없고, 사용 쪽이 실패를 견디지 않는다. `checks` 에 판단 근거를 남긴다.
+- 모델이 어떤 상태를 다른 자원 유형의 인스턴스마다 있다고 적으면(`resource_types.<t>.scoped_by`), 제공 쪽과 사용 쪽 호출이 둘 다 그 유형의 키를 가지고 그것이 다를 때 짝짓지 않는다. 예: 구독은 파이프 하나의 수신 대상이라, 다른 앱의 구독은 이 앱 파이프의 수신을 충족하지 않는다. 송신은 파이프를 가리키지 않으므로 이 제약을 받지 않는다.
+- 모델의 키가 상수인 유형(서비스 하나의 상태)에서 전제·결과로 이어지지 않는 쌍은 모든 호출자 쌍이므로 association 으로 쓰지 않고 센다(`singleton_associations`).
 - `same-app` 층은 후보 조건(`a_i != a_j`)의 밖이다. 같은 행위자 안의 task 사이는 고전적인 경쟁 조건이라 이 연구의 결과에 넣지 않는다(`CHARTER.md` 7 절 2). 범위를 보여 주는 부산물로만 센다.
 - 행위자는 그 동작을 실행하는 task 의 소유자(앱 또는 서비스)다. 코드가 든 모듈로 정하지 않는다.
+
+### 3.9 v0 구현이 더한 것
+
+첫 통합 실행(2026-12-02)에서 맞춘 계약이다. 자세한 것은 각 구성 요소의 README 에 있다.
+
+- API 목록(3.2): 인자에 모델의 `via` 를 싣는다. `via: location` 인 키는 주소 자체가 키라서 추출기가 그 바이트의 쓰기를 모으지 않는다.
+- facts(3.3): `tool`, `params`(한계값, `bound_hits`, `api_args_cut`) 절. 간접 호출의 `target`. 이름에 `/` 가 든 모듈은 `facts/tables/<name>.json`.
+- AV(3.4): 초기값의 `struct`, `array`, `zeros`. `int` 의 `s`(부호 있는 값), `load` 의 `bits`, 한계에 닿은 값의 `cut`. 비교도 `binop`.
+- LOC(3.4): 끝의 0 오프셋 단계(`{field:0}`, `{index:0}`)는 적지 않는다(IR 이 `&G.첫필드` 를 `@G` 로 접는다). 바이트 거리는 `{offset:n}`. 루프에서 원소 단위로 나아가는 포인터는 `{index:"*"}` 다.
+- SRC(3.4): `fn`(쓴 라이브러리 함수), `scope`(`enclosing`, `maybe_enclosing`, `part`), `{passed_to, arg, site}`(주소가 정의 없는 함수로 넘어감).
+- GUARD(3.5): `unsigned`. switch 는 `eq` 와 경우 값의 `phi`. 비교가 아닌 조건은 `lhs != 0`.
+- 모델(3.6): `on_unmet_pre` 는 상태마다 `{returns, events, tolerated, ...}`. 키 꼴 `{arg, normalize|via}`, `{const}`, `{caller: true}`, `{script_field: i}`, `{core_entry_field: F}`, `{through_link: l, of_arg: i}`. `links`(파이프-메시지 ID 구독 연결), `non_api_ops`(API 가 아닌 동작: 기동, 명령, 정리), `codes`, `value_wrappers`.
+- 사건(3.7): `call`, `actor`, `actor_kind`, `function`, `context_reason`, `effect`(`api` 또는 `also[i]`), `when`, `result`, `non_api_op`. id 는 `<call>`, 키 대안마다 `/k<j>`, 라이브러리 코드를 부른 행위자마다 `@<ACTOR>`, `also` 효과마다 `+also<i>`, 모델 동작은 `startup:<줄>:<op>`, `core:<이름>:<op>`, `model:<op>`. `resource` 에 `reasons`, `unresolved_parts`, `counts`.
+- 관계(3.8): `provider_actor`, `consumer_actor`, `provider_op`, `consumer_op`, `removals`, `candidate_providers`(unknown 행). `checks` 에 `other_provider_actors`, `unmet_pre_tolerated`, `consumer_tests_unmet_codes`, `provider_starts_consumer`, `removed_by_non_api_ops`, `not_required_because`. 층 `other`(구성에 없는 행위자), unknown 행은 층 `null`.
+- 필수 후보의 두 검사: 사용 쪽이 결과를 그 상태가 없을 때의 반환 코드와 비교하면(`consumer_tests_unmet_codes`) 그 결과를 따로 다루는 것이라 후보로 올리지 않는다. 제공 동작이 사용 쪽 행위자의 주 task 를 띄우는 동작이면(`provider_starts_consumer`: 모델의 `fn.runs_in: new task` 이고 키가 그 행위자) 순서가 구조로 정해져 있어 후보로 올리지 않는다.
+- 출력 파일: `unresolved.json`, `contexts.json`, `run.json`(매개변수, 입력 sha256, 한계에 닿은 수), `same_actor.jsonl`, `unprovided.jsonl`, `infer_run.json`, `report.md`, `report.json`.
 
 ## 4. 실행 문맥
 
@@ -237,6 +255,10 @@ Pass 5 의 출력.
 - 메시지 ID: IR 에 접힌 정수 값으로 맞춘다.
 - 핸들·ID: `api_out` 으로 그 값을 써 준 API 호출의 자원을 물려받는다.
 - 풀지 못한 키는 `resolution: unknown` 과 까닭을 남긴다. 버리지 않는다.
+- 연결로 닿는 키: 수신은 파이프로 받는다. 그 파이프에 구독된 메시지 ID 들(모델 `links.subscription`)이 수신의 키 대안이 된다.
+- 약한 쓰기: 추출기가 `maybe_enclosing` 으로 적은 쓰기는, 같은 위치를 API 의 out 인자가 정확히 쓴 것이 있으면 뺀다(매개변수 `weak_sources`, 뺀 수를 센다).
+- 한 호출 지점이 돌려준 버퍼(예: `CFE_SB_AllocateMessageBuffer`)는 그 지점을 위치로 삼아 `CFE_MSG_Init` 의 묶음과 잇는다.
+- 이름 주소의 경로가 테이블 행에서 끝나면 첫 멤버로 내려간다(3.9 의 0 오프셋 규칙).
 
 ## 6. 기준선
 

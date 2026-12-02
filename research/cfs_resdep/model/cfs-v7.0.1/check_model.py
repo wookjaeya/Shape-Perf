@@ -9,6 +9,8 @@ Checks (standard library + PyYAML only):
   - every state named in pre / post / removes / pre_absent / on_unmet_pre is declared for its resource type
   - every evidence string is "path:line[-line]", the file exists and the lines are inside it
   - every API entry cites a .c range that contains the definition of the function
+  - every status code, event ID, macro or counter named in a mapping with evidence appears in the lines cited by
+    that mapping or by an enclosing one
   - every status code named in the file has an entry in `codes` whose value equals the header value
 With --fix-codes the `codes:` block (the last top-level section of each file) is rewritten from the headers.
 """
@@ -135,6 +137,59 @@ def used_codes(text, table):
         if tok in table and tok not in seen:
             seen.append(tok)
     return seen
+
+
+NAMED_TOKEN = re.compile(r"\b((?:CFE|OS)_[A-Z0-9_]+(?![A-Za-z0-9_])|[A-Z][A-Za-z]+Counter\b)")
+NAMED_SKIP = re.compile(r"^(CFE_SUCCESS|OS_SUCCESS|CFE_PLATFORM_\w+|CFE_MISSION_\w+|CFE_[A-Z]+)$")
+
+
+def own_scalars(node):
+    """Strings of a mapping, including nested values that carry no evidence of their own."""
+    out = []
+    for k, v in node.items():
+        if k in ("evidence", "key_evidence"):
+            continue
+        items = v if isinstance(v, list) else [v]
+        for x in items:
+            if isinstance(x, str):
+                out.append(x)
+            elif isinstance(x, dict) and "evidence" not in x and "key_evidence" not in x:
+                out.extend(own_scalars(x))
+    return out
+
+
+def check_named_in_evidence(tree, doc, f, errors):
+    """Every status code, event ID, macro or counter named in a mapping with evidence must appear in the
+    lines cited by that mapping or by a mapping that encloses it."""
+    def cited_text(evs):
+        parts = []
+        for ev in evs:
+            m = EVID.match(ev) if isinstance(ev, str) else None
+            lines = tree.lines(m.group(1)) if m else None
+            if lines is not None:
+                a, b = int(m.group(2)), int(m.group(3) or m.group(2))
+                parts.append("\n".join(lines[a - 1:b]))
+        return "\n".join(parts)
+
+    def visit(node, path, outer):
+        if isinstance(node, dict):
+            evs = list(node.get("evidence") or []) + list(node.get("key_evidence") or [])
+            text = outer
+            if evs and isinstance(node.get("evidence") or [], list):
+                text = outer + "\n" + cited_text(evs)
+                for s in own_scalars(node):
+                    for tok in sorted(set(NAMED_TOKEN.findall(s))):
+                        if not NAMED_SKIP.match(tok) and tok not in text:
+                            errors.append("%s%s: %s is not in the cited lines" % (f, path, tok))
+            for k, v in node.items():
+                visit(v, "%s/%s" % (path, k), text)
+        elif isinstance(node, list):
+            for i, v in enumerate(node):
+                visit(v, "%s[%d]" % (path, i), outer)
+
+    for section, body in doc.items():
+        if section != "codes":
+            visit(body, "/" + section, "")
 
 
 def main():
@@ -310,6 +365,7 @@ def main():
                 errors.append("%s: codes.%s is not defined in the headers" % (f, cname))
             elif c.get("value") != table[cname][0]:
                 errors.append("%s: codes.%s value %r differs from header value %r" % (f, cname, c.get("value"), table[cname][0]))
+        check_named_in_evidence(tree, doc, f, errors)
         stats[f] = {"apis": len(apis), "resource_types": len(doc.get("resource_types") or {}),
                     "evidence_strings": n_ev, "codes": len(codes)}
 

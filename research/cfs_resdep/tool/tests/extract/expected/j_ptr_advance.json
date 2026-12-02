@@ -1,0 +1,98 @@
+{
+ "fixture": "j_ptr_advance.c",
+ "module": "j",
+ "checks": [
+  {
+   "note": "the message ID is read from every row of the table: Config[*].MessageID",
+   "section": "api_calls",
+   "where": {
+    "api": "CFE_MSG_Init"
+   },
+   "match": {
+    "in_loop": true,
+    "args": {
+     "$contains": [
+      {
+       "index": 0,
+       "value": {
+        "k": "addr",
+        "loc": {
+         "base": "@G",
+         "path": [
+          {
+           "field": 0
+          },
+          {
+           "index": "*"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "index": 1,
+       "value": {
+        "k": "load",
+        "loc": {
+         "base": {
+          "k": "load",
+          "loc": {
+           "base": "local:Init:TableAddr",
+           "path": []
+          },
+          "from": {
+           "$contains": [
+            {
+             "api_out": "j#1",
+             "arg": 0
+            }
+           ]
+          }
+         },
+         "path": [
+          {
+           "field": 1
+          },
+          {
+           "index": "*"
+          }
+         ]
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "note": "the buffer that is sent is one of the same array elements",
+   "section": "api_calls",
+   "where": {
+    "api": "CFE_SB_TransmitMsg"
+   },
+   "match": {
+    "args": {
+     "$contains": [
+      {
+       "index": 0,
+       "value": {
+        "k": "addr",
+        "loc": {
+         "base": "@G",
+         "path": [
+          {
+           "field": 0
+          },
+          {
+           "index": "*"
+          }
+         ]
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,15 @@
+{
+ "fixture": "h_retry_lookup.c",
+ "module": "h",
+ "checks": [
+  {"note": "lookup inside the retry loop; the status decides whether to retry",
+   "section": "api_calls", "where": {"api": "OS_QueueGetIdByName"},
+   "match": {"in_loop": true,
+             "args": [{"index": 0, "role": "out", "value": {"k": "param", "func": "WaitForQueue", "index": 0}},
+                      {"index": 1, "role": "key", "value": {"k": "str", "v": "CONTROL_QUEUE"}}],
+             "result": {"used": true, "returned": true,
+                        "tests": {"$contains": [{"op": "ne", "rhs": {"k": "int", "v": 0}, "site": {"line": 14}},
+                                                {"op": "ne", "rhs": {"k": "int", "v": 0}, "site": {"line": 19}}]}}}},
+  {"section": "param_flows", "contains": [{"func": "WaitForQueue", "param": 0, "to_api_call": "h#1", "to_arg": 0, "role": "out"}]}
+ ]
+}

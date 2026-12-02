@@ -1,0 +1,1014 @@
+"""Evaluation of abstract values (design.md 3.4) to concrete resource keys (pass 4)."""
+
+import itertools
+import re
+
+from .util import canon
+
+CAT_PARAM = "parameter with unknown callers"
+CAT_EXTERNAL = "external input"
+CAT_RUNTIME = "run-time value"
+CAT_UNSUPPORTED = "unsupported pattern"
+CAT_BOUND = "bound hit"
+CAT_CONTEXT = "no execution context"
+CATEGORIES = (CAT_PARAM, CAT_EXTERNAL, CAT_RUNTIME, CAT_UNSUPPORTED, CAT_BOUND, CAT_CONTEXT)
+
+APPENDING = ("strcat", "strncat")
+EXTRACTOR_BOUNDS = ("max_alts", "max_nodes", "max_depth", "guard_depth")
+RUNTIME_WHY = ("loop-carried value", "cyclic value", "indirect call")
+
+
+class Alt:
+    __slots__ = ("value", "may", "source")
+
+    def __init__(self, value, may=False, source="constant"):
+        self.value = value
+        self.may = may
+        self.source = source
+
+    def __repr__(self):
+        return f"Alt({self.value!r}, may={self.may}, {self.source!r})"
+
+
+class Vals:
+    """Alternatives of a value, and the reasons why parts of it are not resolved."""
+
+    def __init__(self):
+        self.alts = {}
+        self.reasons = []
+        self.counts = {}
+
+    def add(self, alt):
+        k = (type(alt.value).__name__, alt.value)
+        old = self.alts.get(k)
+        if old is None:
+            self.alts[k] = alt
+        else:
+            old.may = old.may and alt.may
+
+    def why(self, cat, detail):
+        r = (cat, detail)
+        if r not in self.reasons:
+            self.reasons.append(r)
+
+    def count(self, name, n=1):
+        self.counts[name] = self.counts.get(name, 0) + n
+
+    def merge(self, other, may=False, source=None):
+        for a in other.alts.values():
+            self.add(Alt(a.value, a.may or may, source or a.source))
+        for r in other.reasons:
+            self.why(*r)
+        for k, n in other.counts.items():
+            self.count(k, n)
+        return self
+
+    def list(self):
+        return list(self.alts.values())
+
+    def resolution(self):
+        if not self.alts:
+            return "unknown"
+        if len(self.alts) == 1 and not self.list()[0].may and not self.reasons:
+            return "must"
+        return "may"
+
+
+class Env:
+    __slots__ = ("module", "func", "actor", "depth", "bindings")
+
+    def __init__(self, module, func=None, actor=None, depth=0, bindings=None):
+        self.module = module
+        self.func = func
+        self.actor = actor
+        self.depth = depth
+        self.bindings = bindings
+
+    def deeper(self, module=None, func=None):
+        return Env(module or self.module, func or self.func, self.actor, self.depth + 1, self.bindings)
+
+
+# ---------------------------------------------------------------------- C format strings
+
+_CONV = re.compile(r"%([-+ #0]*)(\d+)?(?:\.(\d+))?(hh|h|ll|l|j|z|t|L)?([diouxXcs%])")
+
+
+def c_format(fmt, values):
+    """printf-style formatting of resolved arguments; None when a conversion is not supported."""
+    out, pos, vi = [], 0, 0
+    for m in _CONV.finditer(fmt):
+        out.append(fmt[pos:m.start()])
+        pos = m.end()
+        flags, width, prec, _len, conv = m.groups()
+        if conv == "%":
+            out.append("%")
+            continue
+        if vi >= len(values):
+            return None
+        val = values[vi]
+        vi += 1
+        spec = "%" + (flags or "") + (width or "") + (("." + prec) if prec is not None else "")
+        try:
+            if conv == "s":
+                out.append((spec + "s") % (val if isinstance(val, str) else str(val)))
+            elif conv == "c":
+                if not isinstance(val, int):
+                    return None
+                out.append((spec + "c") % chr(val & 0xFF))
+            else:
+                if not isinstance(val, int):
+                    return None
+                out.append((spec + ("d" if conv in "iu" else conv)) % val)
+        except (TypeError, ValueError, OverflowError):
+            return None
+    if "%" in fmt[pos:]:
+        return None
+    out.append(fmt[pos:])
+    return "".join(out)
+
+
+# ---------------------------------------------------------------------- aggregate initializers
+
+def is_zero(av):
+    if not isinstance(av, dict):
+        return av in (0, "", None)
+    k = av.get("k")
+    if k == "zeros":
+        return True
+    if k == "int":
+        return av.get("v") == 0
+    if k == "str":
+        return av.get("v") == ""
+    if k == "struct":
+        return all(is_zero(f) for f in av.get("fields") or [])
+    if k == "array":
+        return all(is_zero(e) for e in av.get("elems") or [])
+    return False
+
+
+def _elements(arr):
+    """Yield (element, repeat count) of an array initializer; runs of zeros carry their length."""
+    for e in arr.get("elems") or []:
+        if isinstance(e, dict) and e.get("k") == "zeros":
+            yield e, int(e.get("n", 1) or 1)
+        else:
+            yield e, 1
+
+
+def _element_at(arr, idx):
+    pos = 0
+    for e, n in _elements(arr):
+        if pos <= idx < pos + n:
+            return e
+        pos += n
+    return {"k": "zeros", "n": 1}
+
+
+def read_path(init, path, bits=None):
+    """Values at `path` inside an initializer. Returns (values, skipped zero rows, problems).
+
+    With `bits` (the width of the load), an aggregate at the end of the path is read at its first
+    member, repeatedly: a load from the start of an aggregate reads its first member."""
+    values, problems = [], []
+    skipped = [0]
+
+    def leaf(node):
+        k = node.get("k") if isinstance(node, dict) else None
+        # a struct with one member, or an array with one element, has the value of that member
+        while k in ("struct", "array"):
+            inner = node.get("fields") if k == "struct" else node.get("elems")
+            if not inner or len(inner) != 1 or (k == "array" and node.get("len", 1) != 1):
+                break
+            node = inner[0]
+            k = node.get("k") if isinstance(node, dict) else None
+        while bits and k in ("struct", "array"):
+            inner = node.get("fields") if k == "struct" else node.get("elems")
+            if not inner:
+                break
+            node = inner[0]
+            k = node.get("k") if isinstance(node, dict) else None
+        # Without `bits` (the address of a name): the extractor leaves out trailing steps to a first
+        # member ({field: 0}, {index: 0}), so a name that is the first member of a row ends the path at the
+        # row; descend to it. An array of integers (bytes) is a value of its own.
+        while not bits and k in ("struct", "array"):
+            inner = node.get("fields") if k == "struct" else node.get("elems")
+            if not inner or (k == "array" and isinstance(inner[0], dict) and inner[0].get("k") == "int"):
+                break
+            node = inner[0]
+            k = node.get("k") if isinstance(node, dict) else None
+        if bits and k == "int" and node.get("bits") and node.get("bits") != bits:
+            problems.append(f"load of {bits} bits from a {node.get('bits')}-bit member")
+            return
+        if k in ("int", "str"):
+            values.append(node.get("v"))
+        elif k == "zeros":
+            values.append(0)
+        elif k == "fn":
+            values.append(node.get("v"))
+        else:
+            problems.append(f"value at the path is {k!r}, not a scalar")
+
+    def rec(node, i, first):
+        if i == len(path):
+            leaf(node)
+            return
+        if not isinstance(node, dict):
+            problems.append("no initializer at the path")
+            return
+        el = path[i]
+        k = node.get("k")
+        if k == "zeros":
+            # the rest of the path lies inside a zero block
+            if any(isinstance(p, dict) and p.get("index") == "*" for p in path[i:]):
+                skipped[0] += 1
+            else:
+                values.append(0)
+            return
+        if "field" in el:
+            if k == "struct":
+                fields = node.get("fields") or []
+                f = el["field"]
+                rec(fields[f] if isinstance(f, int) and 0 <= f < len(fields) else {"k": "zeros", "n": 1},
+                    i + 1, False)
+            elif k == "array" and first:
+                rec(_element_at(node, 0), i, False)
+            else:
+                problems.append(f"field {el['field']} of a {k!r} value")
+        elif "index" in el:
+            idx = el["index"]
+            if k == "array":
+                if idx == "*":
+                    for e, n in _elements(node):
+                        if is_zero(e):
+                            skipped[0] += n
+                        else:
+                            rec(e, i + 1, False)
+                elif isinstance(idx, int):
+                    rec(_element_at(node, idx), i + 1, False)
+                else:
+                    problems.append(f"index {idx!r}")
+            elif first and idx in (0, "*"):
+                rec(node, i + 1, False)
+            else:
+                problems.append(f"index {idx!r} of a {k!r} value")
+        else:
+            problems.append(f"path element {el!r}")
+
+    rec(init, 0, True)
+    return values, skipped[0], problems
+
+
+def combine_paths(p1, p2):
+    """Path of `ptr[..]...` where ptr = address of p1: a leading index of p2 moves along p1's last index."""
+    p1, p2 = list(p1 or []), list(p2 or [])
+    if p2 and isinstance(p2[0], dict) and "index" in p2[0]:
+        if p1 and isinstance(p1[-1], dict) and "index" in p1[-1] and p1[-1]["index"] == 0:
+            return p1[:-1] + p2
+        if p2[0]["index"] == 0:
+            return p1 + p2[1:]
+    return p1 + p2
+
+
+def loc_id(loc):
+    """Identity of a location: the address of a first member is the address of its container."""
+    base = loc.get("base") if isinstance(loc, dict) else None
+    path = list((loc or {}).get("path") or [])
+    while path and isinstance(path[-1], dict) and (path[-1].get("field") == 0 or path[-1].get("index") == 0):
+        path.pop()
+    return canon({"base": base if isinstance(base, str) else canon(base), "path": path})
+
+
+def fmt_value(v):
+    return str(v)
+
+
+BINOPS = {
+    "add": lambda a, b: a + b, "sub": lambda a, b: a - b, "mul": lambda a, b: a * b,
+    "and": lambda a, b: a & b, "or": lambda a, b: a | b, "xor": lambda a, b: a ^ b,
+    "shl": lambda a, b: a << b, "lshr": lambda a, b: a >> b, "ashr": lambda a, b: a >> b,
+    "shr": lambda a, b: a >> b,
+    "udiv": lambda a, b: a // b if b else None, "sdiv": lambda a, b: int(a / b) if b else None,
+    "urem": lambda a, b: a % b if b else None, "srem": lambda a, b: a % b if b else None,
+}
+
+
+class Evaluator:
+    def __init__(self, facts, config, contexts, model, params):
+        self.facts = facts
+        self.config = config
+        self.ctx = contexts
+        self.model = model
+        self.params = params
+        self.stats = {"pass4_bound_hits": {"max_alts": 0, "max_depth": 0}, "extractor_cuts_seen": 0,
+                      "closed_world_parameters": 0, "table_rows_skipped": 0, "zero_alternatives_dropped": 0}
+        self.key_cache = {}
+        self.bind_cache = {}
+        self.load_cache = {}
+        self.images = self._image_index()
+        self.root_functions = {(r.module, r.function) for r in contexts.roots}
+
+    # ------------------------------------------------------------------ table images
+
+    def _image_index(self):
+        idx = {}
+        self.image_problems = []
+        g = self.params["table_filedef_global"]
+        pos = self.params["table_filedef_fields"]
+        for tname, tm in sorted(self.facts.tables.items()):
+            fd = tm.globals.get(g)
+            init = fd.get("init") if fd else None
+            if not (isinstance(init, dict) and init.get("k") == "struct"):
+                self.image_problems.append({"module": tname, "problem": f"no {g} initializer"})
+                continue
+            fields = init.get("fields") or []
+
+            def fld(name):
+                p = pos.get(name)
+                f = fields[p] if isinstance(p, int) and 0 <= p < len(fields) else None
+                return f.get("v") if isinstance(f, dict) and f.get("k") in ("str", "int") else None
+
+            table_name = fld("TableName")
+            obj = fld("ObjectName")
+            if not table_name or not obj:
+                self.image_problems.append({"module": tname, "problem": "FileDef without TableName or ObjectName"})
+                continue
+            idx.setdefault(table_name, []).append({
+                "module": tname, "object": obj, "file": fld("TgtFilename"), "description": fld("Description"),
+                "object_size": fld("ObjectSize")})
+        return idx
+
+    # ------------------------------------------------------------------ helpers
+
+    def _cap(self, v):
+        mx = self.params["max_alts"]
+        if len(v.alts) > mx:
+            keep = list(v.alts.items())[:mx]
+            v.alts = dict(keep)
+            v.why(CAT_BOUND, f"pass 4 max_alts={mx}")
+            self.stats["pass4_bound_hits"]["max_alts"] += 1
+        return v
+
+    def _too_deep(self, env, v):
+        if env.depth > self.params["max_depth"]:
+            v.why(CAT_BOUND, f"pass 4 max_depth={self.params['max_depth']}")
+            self.stats["pass4_bound_hits"]["max_depth"] += 1
+            return True
+        return False
+
+    def _cut(self, av, v):
+        if isinstance(av, dict) and av.get("cut"):
+            self.stats["extractor_cuts_seen"] += 1
+            v.why(CAT_BOUND, f"extractor {av['cut']}")
+
+    def _unknown(self, av, v):
+        why = str(av.get("why") or "unknown")
+        if any(b in why for b in EXTRACTOR_BOUNDS):
+            v.why(CAT_BOUND, f"extractor: {why}")
+        elif why in RUNTIME_WHY:
+            v.why(CAT_RUNTIME, why)
+        else:
+            v.why(CAT_UNSUPPORTED, why)
+
+    def _global(self, name, module):
+        g = module.globals.get(name) if module else None
+        if g and g.get("init") is not None:
+            return g
+        for m in self.facts.modules.values():
+            gg = m.globals.get(name)
+            if gg and gg.get("init") is not None:
+                return gg
+        return g
+
+    def call_sites(self, func, env):
+        """Direct call sites of func in other modules (when it is external). Call sites in its own
+        module are folded into the value by the extractor; they count here only when the facts
+        record their arguments."""
+        m = env.module
+        sites = [(m, c) for c in m.calls_to.get(func, []) if c.get("args") is not None]
+        if m.is_external(func):
+            restrict = env.actor is not None and self.config.module_role.get(m.name) in \
+                set(self.params["follow_module_roles"])
+            for om in self.facts.modules.values():
+                if om is m or func in om.functions:
+                    continue
+                for c in om.calls_to.get(func, []):
+                    if restrict:
+                        actors = {a for a, _t, _r in self.ctx.attributions(om.name, c["caller"])}
+                        if env.actor not in actors:
+                            continue
+                    sites.append((om, c))
+        return sites
+
+    def _param_avs(self, av, env, v):
+        """[(argument AV, env of the caller)] for a parameter, or reasons in v."""
+        func, index = av.get("func"), av.get("index")
+        if env.bindings and (func, index) in env.bindings:
+            return env.bindings[(func, index)]
+        sites = self.call_sites(func, env)
+        with_args, without = [], 0
+        for cm, c in sites:
+            args = c.get("args")
+            if args is None:
+                without += 1
+                continue
+            for a in args:
+                if a.get("index") == index:
+                    with_args.append((a.get("value"), Env(cm, c["caller"], env.actor, env.depth + 1, env.bindings)))
+        if without:
+            v.why(CAT_PARAM, f"parameter {index} of {func}: {without} call site(s) without recorded arguments")
+        if not sites and not av.get("cut"):
+            if func in self.ctx.global_address_taken:
+                v.why(CAT_PARAM, f"parameter {index} of {func}, which is called through a pointer")
+            elif (env.module.name, func) in self.root_functions:
+                v.why(CAT_PARAM, f"parameter {index} of the entry function {func}")
+            else:
+                # no caller in the configuration: the alternative is empty
+                self.stats["closed_world_parameters"] += 1
+                v.count("closed_world_parameter")
+        return with_args
+
+    # ------------------------------------------------------------------ values
+
+    def value(self, av, env):
+        v = Vals()
+        if self._too_deep(env, v):
+            return v
+        if not isinstance(av, dict):
+            v.why(CAT_UNSUPPORTED, "argument value missing")
+            return v
+        self._cut(av, v)
+        k = av.get("k")
+        if k in ("int", "str"):
+            v.add(Alt(av.get("v"), False, "constant"))
+        elif k == "fn":
+            v.add(Alt(av.get("v"), False, "function"))
+        elif k == "zeros":
+            v.add(Alt(0, False, "zero initializer"))
+        elif k == "phi":
+            for alt in av.get("alts") or []:
+                v.merge(self.value(alt, env))
+        elif k == "load":
+            self._load(av, env, v)
+        elif k == "addr":
+            self._addr(av, env, v)
+        elif k == "param":
+            for a, cenv in self._param_avs(av, env, v):
+                v.merge(self.value(a, cenv), source=None)
+        elif k == "ret":
+            callee = av.get("callee")
+            if callee in self.model.value_wrappers:
+                v.why(CAT_RUNTIME, f"return of value wrapper {callee} (its argument is not in the facts)")
+            elif av.get("api_call"):
+                v.why(CAT_RUNTIME, f"return status of {callee}")
+            else:
+                v.why(CAT_RUNTIME, f"return value of {callee}")
+        elif k == "binop":
+            self._binop(av, env, v)
+        elif k == "unknown":
+            self._unknown(av, v)
+        elif k in ("struct", "array"):
+            v.why(CAT_UNSUPPORTED, "aggregate value used as a key")
+        else:
+            v.why(CAT_UNSUPPORTED, f"value kind {k!r}")
+        return self._cap(v)
+
+    def _src_value(self, s, env, v):
+        if not isinstance(s, dict):
+            v.why(CAT_UNSUPPORTED, "source entry is not an object")
+        elif "init" in s:
+            v.merge(self.value(s["init"], env))
+        elif "store" in s:
+            v.merge(self.value(s["store"], env))
+        elif "copy_from" in s:
+            v.merge(self.value(s["copy_from"], env))
+        elif "fmt" in s:
+            self._fmt(s, env, v)
+        elif "passed_to" in s:
+            v.why(CAT_RUNTIME, f"buffer written by {s.get('passed_to')}")
+        elif "api_out" in s:
+            call = env.module.api_calls.get(s["api_out"])
+            api = call["api"] if call else "?"
+            spec = self.model.api(api) or {}
+            if spec.get("op") == "receive":
+                v.why(CAT_EXTERNAL, f"value written by {api} ({s['api_out']})")
+            else:
+                v.why(CAT_RUNTIME, f"value written by {api} ({s['api_out']}) out argument {s.get('arg')}")
+        else:
+            v.why(CAT_UNSUPPORTED, f"source {sorted(s)}")
+
+    def _strong(self, srcs, v):
+        """Sources of a read without the weak ones: when an API call wrote this exact location through an
+        out argument, writes whose extent the extractor could not bound (scope maybe_enclosing, a write
+        through the folded address of the first member of an enclosing object) are dropped
+        (parameter weak_sources)."""
+        if self.params.get("weak_sources") != "drop_when_exact_api_out":
+            return srcs
+        if not any(isinstance(s, dict) and "api_out" in s and not s.get("scope") for s in srcs):
+            return srcs
+        out = [s for s in srcs if not (isinstance(s, dict) and s.get("scope") == "maybe_enclosing")]
+        if len(out) != len(srcs):
+            n = len(srcs) - len(out)
+            v.count("weak_sources_dropped", n)
+            self.stats["weak_sources_dropped"] = self.stats.get("weak_sources_dropped", 0) + n
+        return out
+
+    def _load(self, av, env, v):
+        loc = av.get("loc") or {}
+        base, path = loc.get("base"), loc.get("path") or []
+        srcs = self._strong(av.get("from") or [], v)
+        bits = av.get("bits")
+        if isinstance(base, dict):
+            self._pointer_read(base, path, env, v, bits)
+        for s in srcs:
+            self._src_value(s, env, v)
+        if not srcs and not isinstance(base, dict):
+            if isinstance(base, str) and base.startswith("@"):
+                self._global_init(base[1:], path, env, v, bits)
+            else:
+                v.why(CAT_UNSUPPORTED, "no writer of the location recorded")
+
+    def _addr(self, av, env, v):
+        loc = av.get("loc") or {}
+        base, path = loc.get("base"), loc.get("path") or []
+        srcs = self._strong(av.get("from") or [], v)
+        for s in srcs:
+            self._src_value(s, env, v)
+        if isinstance(base, dict):
+            self._pointer_read(base, path, env, v)
+        elif srcs:
+            pass
+        elif isinstance(base, str) and base.startswith("@"):
+            self._global_init(base[1:], path, env, v)
+        else:
+            v.why(CAT_UNSUPPORTED, "contents of a local buffer not recorded")
+
+    def _global_init(self, name, path, env, v, bits=None):
+        g = self._global(name, env.module)
+        if not g or g.get("init") is None:
+            v.why(CAT_UNSUPPORTED, f"no initializer of {name} in the facts")
+            return
+        vals, skipped, problems = read_path(g["init"], path, bits)
+        for p in problems:
+            v.why(CAT_UNSUPPORTED, f"initializer of {name}: {p}")
+        if skipped:
+            v.count("zero_rows_skipped", skipped)
+        for x in vals:
+            v.add(Alt(x, False, f"initializer of {name}"))
+
+    def _fmt(self, s, env, v):
+        if not isinstance(s.get("fmt"), str):
+            v.why(CAT_UNSUPPORTED, f"format string of {s.get('fn') or 'a formatting call'} is not constant")
+            return
+        if s.get("fn") in APPENDING:
+            v.why(CAT_UNSUPPORTED, f"string appended with {s.get('fn')}")
+            return
+        args = [self.value(a, env) for a in s.get("args") or []]
+        for a in args:
+            for r in a.reasons:
+                v.why(*r)
+        if any(not a.alts for a in args):
+            return
+        mx = self.params["max_alts"]
+        lists = [a.list() for a in args]
+        n = 0
+        for combo in itertools.product(*lists):
+            n += 1
+            if n > mx:
+                v.why(CAT_BOUND, f"pass 4 max_alts={mx}")
+                self.stats["pass4_bound_hits"]["max_alts"] += 1
+                break
+            text = c_format(s.get("fmt", ""), [a.value for a in combo])
+            if text is None:
+                v.why(CAT_UNSUPPORTED, f"format {s.get('fmt')!r}")
+                return
+            v.add(Alt(text, any(a.may for a in combo), f"{s.get('fn') or 'formatted'} {s.get('fmt')!r}"))
+
+    def _binop(self, av, env, v):
+        lhs = self.value(av.get("lhs"), env)
+        rhs = self.value(av.get("rhs"), env)
+        op = av.get("op")
+        f = BINOPS.get(op)
+        for r in lhs.reasons + rhs.reasons:
+            v.why(*r)
+        if f is None:
+            v.why(CAT_UNSUPPORTED, f"arithmetic {op!r}")
+            return
+        if not lhs.alts or not rhs.alts:
+            v.why(CAT_RUNTIME, f"arithmetic ({op}) on a value that is not constant")
+            return
+        mx, n = self.params["max_alts"], 0
+        for a, b in itertools.product(lhs.list(), rhs.list()):
+            n += 1
+            if n > mx:
+                v.why(CAT_BOUND, f"pass 4 max_alts={mx}")
+                self.stats["pass4_bound_hits"]["max_alts"] += 1
+                break
+            if isinstance(a.value, int) and isinstance(b.value, int):
+                r = f(a.value, b.value)
+                if r is not None:
+                    v.add(Alt(r, a.may or b.may, "arithmetic on constants"))
+            else:
+                v.why(CAT_UNSUPPORTED, f"arithmetic ({op}) on a non-integer value")
+
+    # ------------------------------------------------------------------ reading through pointers
+
+    def _pointer_read(self, ptr, path, env, v, bits=None):
+        if self._too_deep(env, v):
+            return
+        if not isinstance(ptr, dict):
+            v.why(CAT_UNSUPPORTED, "pointer value missing")
+            return
+        self._cut(ptr, v)
+        k = ptr.get("k")
+        if k == "addr":
+            loc = ptr.get("loc") or {}
+            base = loc.get("base")
+            if isinstance(base, str) and base.startswith("@"):
+                self._global_init(base[1:], combine_paths(loc.get("path"), path), env, v, bits)
+            else:
+                v.why(CAT_UNSUPPORTED, "read through the address of a local or computed location")
+        elif k == "load":
+            srcs = self._strong(ptr.get("from") or [], v)
+            if not srcs:
+                v.why(CAT_UNSUPPORTED, "pointer without a recorded writer")
+            for s in srcs:
+                if "api_out" in s:
+                    self._content_read(s, path, env, v, bits)
+                elif "passed_to" in s:
+                    v.why(CAT_RUNTIME, f"pointer written by {s.get('passed_to')}")
+                else:
+                    inner = s.get("init", s.get("store", s.get("copy_from")))
+                    if inner is None:
+                        v.why(CAT_UNSUPPORTED, f"pointer source {sorted(s)}")
+                    elif is_zero(inner):
+                        continue  # null pointer before the pointer is set
+                    else:
+                        self._pointer_read(inner, path, env, v, bits)
+        elif k == "phi":
+            for a in ptr.get("alts") or []:
+                self._pointer_read(a, path, env, v, bits)
+        elif k == "param":
+            for a, cenv in self._param_avs(ptr, env, v):
+                self._pointer_read(a, path, cenv, v, bits)
+        elif k == "ret":
+            v.why(CAT_RUNTIME, f"read through a pointer returned by {ptr.get('callee')}")
+        elif k == "unknown":
+            self._unknown(ptr, v)
+        else:
+            v.why(CAT_UNSUPPORTED, f"read through a pointer of kind {k!r}")
+
+    def _content_read(self, src, path, env, v, bits=None):
+        call = env.module.api_calls.get(src.get("api_out"))
+        if call is None:
+            v.why(CAT_UNSUPPORTED, f"api_out {src.get('api_out')} not in the facts of {env.module.name}")
+            return
+        spec = self.model.args_by_index(call["api"]).get(src.get("arg")) or {}
+        entry = self.model.api(call["api"]) or {}
+        if spec.get("what") in self.params["content_out_whats"]:
+            effect = self.model.effects(call["api"])[0]
+            keys = self.effect_keys(env.module, call, effect, env.actor, env.depth + 1)
+            for r in keys.reasons:
+                v.why(r[0], f"table of {call['id']}: {r[1]}")
+            for kalt in keys.list():
+                images = self.images.get(kalt.value)
+                if not images:
+                    v.why(CAT_UNSUPPORTED, f"no default table image named {kalt.value}")
+                    continue
+                if len(images) > 1:
+                    files = self._loaded_files(env.module, kalt.value, env.actor)
+                    chosen = [i for i in images if i["file"] in files]
+                    if chosen:
+                        images = chosen
+                        v.count("table_image_chosen_by_load_file")
+                    else:
+                        v.count("table_images_not_narrowed")
+                for img in images:
+                    tm = self.facts.tables.get(img["module"])
+                    g = tm.globals.get(img["object"]) if tm else None
+                    if not g or g.get("init") is None:
+                        v.why(CAT_UNSUPPORTED, f"object {img['object']} of image {img['module']} not in the facts")
+                        continue
+                    vals, skipped, problems = read_path(g["init"], path, bits)
+                    for p in problems:
+                        v.why(CAT_UNSUPPORTED, f"default table image {kalt.value}: {p}")
+                    if skipped:
+                        v.count("zero_rows_skipped", skipped)
+                        self.stats["table_rows_skipped"] += skipped
+                    for x in vals:
+                        v.add(Alt(x, True, f"default table image {kalt.value}"))
+        elif entry.get("op") == "receive":
+            v.why(CAT_EXTERNAL, f"contents of a message received by {call['api']} ({call['id']})")
+        else:
+            v.why(CAT_RUNTIME, f"contents behind a pointer written by {call['api']} ({call['id']})")
+
+    def _loaded_files(self, module, table_key, actor):
+        """Base names of the constant file names that calls in `module` load into the table `table_key`
+        (arguments whose model 'what' is in load_source_whats)."""
+        ck = (module.name, table_key, actor)
+        if ck in self.load_cache:
+            return self.load_cache[ck]
+        self.load_cache[ck] = set()
+        files = set()
+        whats = set(self.params["load_source_whats"])
+        for call in module.api_calls.values():
+            idx = [i for i, a in self.model.args_by_index(call["api"]).items() if a.get("what") in whats]
+            if not idx:
+                continue
+            effect = self.model.effects(call["api"])[0]
+            k = self.effect_keys(module, call, effect, actor, 1)
+            if table_key not in [a.value for a in k.list()]:
+                continue
+            for a in call.get("args") or []:
+                if a.get("index") in idx:
+                    for alt in self.value(a.get("value"), Env(module, call["caller"], actor, 1)).list():
+                        if isinstance(alt.value, str) and alt.value:
+                            files.add(alt.value.rsplit("/", 1)[-1])
+        self.load_cache[ck] = files
+        return files
+
+    # ------------------------------------------------------------------ handles
+
+    def handle_producers(self, av, env, v):
+        """[(module, api call)] that wrote the handle value av; reasons go to v."""
+        out = []
+        if self._too_deep(env, v):
+            return out
+        if not isinstance(av, dict):
+            v.why(CAT_UNSUPPORTED, "handle value missing")
+            return out
+        self._cut(av, v)
+        k = av.get("k")
+        if k == "load":
+            srcs = self._strong(av.get("from") or [], v)
+            if not srcs:
+                v.why(CAT_UNSUPPORTED, "handle location without a recorded writer")
+            for s in srcs:
+                if "api_out" in s:
+                    call = env.module.api_calls.get(s["api_out"])
+                    if call is None:
+                        v.why(CAT_UNSUPPORTED, f"api_out {s['api_out']} not in the facts")
+                    else:
+                        out.append((env.module, call, s.get("arg")))
+                elif "store" in s or "copy_from" in s:
+                    inner = s.get("store", s.get("copy_from"))
+                    if is_zero(inner):
+                        v.count("handle_zero_value_ignored")
+                    else:
+                        out += self.handle_producers(inner, env, v)
+                elif "init" in s:
+                    v.count("handle_initial_value_ignored")
+                elif "passed_to" in s:
+                    v.why(CAT_RUNTIME, f"handle written by {s.get('passed_to')}")
+                else:
+                    v.why(CAT_UNSUPPORTED, f"handle source {sorted(s)}")
+        elif k == "phi":
+            for a in av.get("alts") or []:
+                out += self.handle_producers(a, env, v)
+        elif k == "param":
+            for a, cenv in self._param_avs(av, env, v):
+                out += self.handle_producers(a, cenv, v)
+        elif k == "ret":
+            v.why(CAT_RUNTIME, f"handle returned by {av.get('callee')}")
+        elif k in ("int", "zeros"):
+            v.why(CAT_UNSUPPORTED, "constant used as a handle")
+        elif k == "unknown":
+            self._unknown(av, v)
+        else:
+            v.why(CAT_UNSUPPORTED, f"handle value of kind {k!r}")
+        return out
+
+    def handle_keys(self, av, env, rtype):
+        v = Vals()
+        prods = self.handle_producers(av, env, v)
+        seen = set()
+        uniq = []
+        for pm, pc, arg in prods:
+            if (pm.name, pc["id"]) not in seen:
+                seen.add((pm.name, pc["id"]))
+                uniq.append((pm, pc, arg))
+        for pm, pc, arg in uniq:
+            effects = [e for e in self.model.effects(pc["api"]) if e.resource == rtype]
+            if not effects:
+                types = sorted({e.resource for e in self.model.effects(pc["api"])})
+                v.why(CAT_UNSUPPORTED, f"handle from {pc['api']} ({pc['id']}) refers to {types}, not {rtype}")
+                continue
+            keys = self.effect_keys(pm, pc, effects[0], env.actor, env.depth + 1)
+            v.merge(keys, may=len(uniq) > 1, source=f"handle from {pc['id']} ({pc['api']})")
+        return v
+
+    # ------------------------------------------------------------------ locations
+
+    def loc_ids(self, av, env, v):
+        out = []
+        if self._too_deep(env, v):
+            return out
+        if not isinstance(av, dict):
+            v.why(CAT_UNSUPPORTED, "location value missing")
+            return out
+        k = av.get("k")
+        if k == "addr":
+            out.append(loc_id(av.get("loc") or {}))
+        elif k == "phi":
+            for a in av.get("alts") or []:
+                out += self.loc_ids(a, env, v)
+        elif k == "load":
+            out.append(canon(av))
+            for s in av.get("from") or []:
+                inner = s.get("store", s.get("init", s.get("copy_from"))) if isinstance(s, dict) else None
+                if isinstance(inner, dict) and inner.get("k") in ("addr", "phi", "load") and not is_zero(inner):
+                    out += self.loc_ids(inner, env, v)
+        elif k == "param":
+            for a, cenv in self._param_avs(av, env, v):
+                out += self.loc_ids(a, cenv, v)
+        elif k == "ret" and isinstance(av.get("site"), dict):
+            # a buffer returned by one call site (e.g. an allocated message buffer): the call site is the
+            # identity of the buffer within the module
+            out.append(canon({"ret": av.get("callee"), "site": av.get("site")}))
+        else:
+            v.why(CAT_UNSUPPORTED, f"location of kind {k!r}")
+        return out
+
+    def _binds(self, module):
+        if module.name in self.bind_cache:
+            return self.bind_cache[module.name]
+        idx = {}
+        for call in module.api_calls.values():
+            b = self.model.binds(call["api"])
+            if not b:
+                continue
+            loc_arg, _key_arg = b
+            av = next((a.get("value") for a in call.get("args") or [] if a.get("index") == loc_arg), None)
+            scratch = Vals()
+            for lid in set(self.loc_ids(av, Env(module, call["caller"]), scratch)):
+                idx.setdefault(lid, []).append(call)
+        self.bind_cache[module.name] = idx
+        return idx
+
+    def location_keys(self, av, env, rtype):
+        v = Vals()
+        ids = list(dict.fromkeys(self.loc_ids(av, env, v)))
+        found = []
+        for lid in ids:
+            for call in self._binds(env.module).get(lid, []):
+                if call not in found:
+                    found.append(call)
+        if not found:
+            if ids:
+                v.why(CAT_UNSUPPORTED, "no bind call on the location")
+            return v
+        for call in found:
+            effects = [e for e in self.model.effects(call["api"]) if e.resource == rtype]
+            loc_arg, key_arg = self.model.binds(call["api"])
+            spec = self.model.args_by_index(call["api"]).get(key_arg) or {}
+            kav = next((a.get("value") for a in call.get("args") or [] if a.get("index") == key_arg), None)
+            raw = self.value(kav, Env(env.module, call["caller"], env.actor, env.depth + 1, env.bindings))
+            keys = self.normalize(raw, spec.get("normalize") or "{value}", env.actor)
+            if not effects and rtype != (self.model.api(call["api"]) or {}).get("resource"):
+                v.why(CAT_UNSUPPORTED, f"bind {call['api']} is not on {rtype}")
+                continue
+            v.merge(keys, may=len(found) > 1, source=f"bound by {call['id']} ({call['api']})")
+        return v
+
+    # ------------------------------------------------------------------ keys
+
+    def normalize(self, raw, template, actor):
+        v = Vals()
+        for r in raw.reasons:
+            v.why(*r)
+        for k, n in raw.counts.items():
+            v.count(k, n)
+        for a in raw.list():
+            if self.params["drop_zero_alternatives"] and a.value in (0, ""):
+                v.count("zero_alternatives_dropped")
+                self.stats["zero_alternatives_dropped"] += 1
+                continue
+            if "{app}" in template and not actor:
+                v.why(CAT_CONTEXT, "the key names the calling application, which is not known")
+                continue
+            text = template.replace("{app}", actor or "").replace("{value}", fmt_value(a.value))
+            v.add(Alt(text, a.may, a.source))
+        return v
+
+    # ------------------------------------------------------------------ links
+
+    def _link_spec(self, name):
+        """(from type, link spec) of a link declared under resource_types.<t>.links."""
+        for rtype, rt in self.model.resource_types.items():
+            links = rt.get("links") if isinstance(rt, dict) else None
+            if isinstance(links, dict) and isinstance(links.get(name), dict):
+                return rtype, links[name]
+        return None, None
+
+    @staticmethod
+    def _arg_effect(effects, rtype, index):
+        return next((e for e in effects if e.resource == rtype and e.key.get("kind") == "arg"
+                     and e.key.get("index") == index), None)
+
+    def link_index(self, name):
+        """{from key: {to key: [call ids]}} over every API call that makes link `name`
+        (model: links.<name>.made_by {API: {pipe_arg, key_arg}})."""
+        cache = getattr(self, "_link_cache", None)
+        if cache is None:
+            cache = self._link_cache = {}
+        if name in cache:
+            return cache[name]
+        from_type, spec = self._link_spec(name)
+        idx = {}
+        stats = {"calls": 0, "calls_unresolved": 0}
+        cache[name] = (idx, stats, from_type, spec)
+        if spec is None:
+            return cache[name]
+        to_type = spec.get("to")
+        for api, mb in (spec.get("made_by") or {}).items():
+            if not isinstance(mb, dict) or "pipe_arg" not in mb or "key_arg" not in mb:
+                continue
+            effs = self.model.effects(api)
+            pe = self._arg_effect(effs, from_type, mb["pipe_arg"])
+            ke = self._arg_effect(effs, to_type, mb["key_arg"])
+            if pe is None or ke is None:
+                continue
+            for mname, m in sorted(self.facts.modules.items()):
+                for c in m.api_calls.values():
+                    if c["api"] != api:
+                        continue
+                    stats["calls"] += 1
+                    actors = sorted({a for a, _t, _r in self.ctx.attributions(mname, c["caller"])},
+                                    key=lambda a: a or "") or [None]
+                    linked = False
+                    for actor in actors:
+                        pv = self.effect_keys(m, c, pe, actor)
+                        kv = self.effect_keys(m, c, ke, actor)
+                        for p in pv.list():
+                            for k in kv.list():
+                                linked = True
+                                ids = idx.setdefault(p.value, {}).setdefault(k.value, [])
+                                if c["id"] not in ids:
+                                    ids.append(c["id"])
+                    if not linked:
+                        stats["calls_unresolved"] += 1
+        return cache[name]
+
+    def link_keys(self, module, call, kf, actor, depth=0):
+        """Keys of the `to` type that link kf['link'] connects to the resource of argument kf['of_arg']:
+        the message IDs subscribed to the pipe a receive or delete names."""
+        v = Vals()
+        idx, _stats, from_type, spec = self.link_index(kf.get("link"))
+        if spec is None:
+            v.why(CAT_UNSUPPORTED, f"link {kf.get('link')} is not declared in the model")
+            return v
+        pe = self._arg_effect(self.model.effects(call["api"]), from_type, kf.get("of_arg"))
+        if pe is None:
+            v.why(CAT_UNSUPPORTED, f"argument {kf.get('of_arg')} of {call['api']} does not key {from_type}")
+            return v
+        pv = self.effect_keys(module, call, pe, actor, depth)
+        for r in pv.reasons:
+            v.why(*r)
+        for p in pv.list():
+            linked = idx.get(p.value) or {}
+            if not linked:
+                v.why(CAT_UNSUPPORTED, f"no call links {from_type} {p.value!r} ({kf.get('link')})")
+                continue
+            for k, ids in sorted(linked.items(), key=lambda kv: str(kv[0])):
+                src = f"link {kf.get('link')} of {from_type} {p.value} by {','.join(sorted(set(ids))[:4])}"
+                v.add(Alt(k, True if (len(linked) > 1 or p.may) else False, src))
+        return v
+
+    def effect_keys(self, module, call, effect, actor, depth=0):
+        ck = (module.name, call["id"], effect.name, effect.index, actor)
+        if ck in self.key_cache:
+            cached = self.key_cache[ck]
+            if cached is None:
+                v = Vals()
+                v.why(CAT_UNSUPPORTED, f"cyclic key resolution at {call['id']}")
+                return v
+            return cached
+        self.key_cache[ck] = None
+        env = Env(module, call["caller"], actor, depth)
+        kf = effect.key
+        v = Vals()
+        if kf["kind"] == "arg":
+            av = next((a.get("value") for a in call.get("args") or [] if a.get("index") == kf["index"]), None)
+            if av is None:
+                v.why(CAT_UNSUPPORTED, f"argument {kf['index']} of {call['api']} not in the facts")
+            elif kf.get("via") == "handle":
+                v = self.handle_keys(av, env, effect.resource)
+            elif kf.get("via") == "location":
+                v = self.location_keys(av, env, effect.resource)
+            else:
+                v = self.normalize(self.value(av, env), kf.get("normalize") or "{value}", actor)
+        elif kf["kind"] == "const":
+            v.add(Alt(fmt_value(kf["value"]), False, "constant of the model"))
+        elif kf["kind"] == "caller":
+            if actor:
+                v.add(Alt(actor, False, "calling application"))
+            else:
+                v.why(CAT_CONTEXT, "the key is the calling application, which is not known")
+        elif kf["kind"] == "link":
+            v = self.link_keys(module, call, kf, actor, depth)
+        else:
+            v.why(CAT_UNSUPPORTED, f"key form {kf['kind']} is not machine-readable")
+        if depth and any(c == CAT_BOUND and d.startswith("pass 4 max_depth") for c, d in v.reasons):
+            del self.key_cache[ck]  # cut by the depth of this request; resolve again from a shallower one
+        else:
+            self.key_cache[ck] = v
+        return v

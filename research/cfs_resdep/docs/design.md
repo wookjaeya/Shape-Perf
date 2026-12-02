@@ -82,27 +82,46 @@ events.jsonl, relations.jsonl, report
 - `globals` 에는 추상 값이 가리킨 전역과, 상수 초기값이 문자열·정수·함수 포인터를 담은 전역을 적는다.
 - `param_flows` 는 함수의 매개변수가 API 의 `key` 인자로 흘러가는 경우다. 호출하는 쪽에서 실제 값을 풀 때 쓴다.
 
-### 3.4 추상 값 `AV`
+### 3.4 추상 값 `AV` 와 위치 `LOC`
 
 ```
-{"k":"int","v":2176,"bits":32}
-{"k":"str","v":"SAMPLE_APP.ExampleTable"}
-{"k":"fn","v":"CS_RecomputeAppChildTask"}
-{"k":"global","name":"CS_AppData","path":[...],"init":AV|null,"constant":false}
-{"k":"param","func":"F","index":1}
-{"k":"ret","callee":"G","site":{...}}
-{"k":"out","call":"cs#7","arg":0}
-{"k":"fmt","fmt":"%s.%s","args":[AV,AV]}
-{"k":"field","base":AV,"path":[...]}
-{"k":"phi","alts":[AV,...]}
-{"k":"unknown","why":"indirect call"}
+AV :=
+  {"k":"int","v":2176,"bits":32}
+  {"k":"str","v":"SAMPLE_APP.ExampleTable"}        상수 바이트열(NUL 앞까지)
+  {"k":"fn","v":"CS_RecomputeAppChildTask"}
+  {"k":"addr","loc":LOC}                            어떤 위치를 가리키는 포인터
+  {"k":"load","loc":LOC,"from":[SRC,...]}           어떤 위치에서 읽은 값과, 그 위치에 쓴 것들
+  {"k":"param","func":"F","index":1}
+  {"k":"ret","callee":"G","site":{...}}             접지 못한 호출의 반환값
+  {"k":"binop","op":"or","lhs":AV,"rhs":AV}         접지 못한 산술
+  {"k":"phi","alts":[AV,...]}                       여러 값 가운데 하나
+  {"k":"unknown","why":"indirect call"}
+
+LOC := {"base": "@Global" | "local:<함수>:<이름>" | AV, "path": [ {"field":n} | {"index":n} | {"index":"*"} ]}
+
+SRC :=
+  {"init":AV}                                       전역의 초기값
+  {"store":AV,"site":{...}}                         일반 저장
+  {"api_out":"cs#7","arg":0}                        API 호출이 out 포인터로 써 준 값(핸들, ID, 테이블 주소)
+  {"fmt":"%s.%s","args":[AV,...],"site":{...}}      snprintf, strncpy 류로 버퍼에 만든 문자열
+  {"copy_from":AV,"site":{...}}                     memcpy, 구조체 대입
 ```
 
-- `out`: 다른 API 호출이 out 포인터로 써 준 값(핸들, ID). 같은 저장 위치를 거쳐 이어진다.
-- `fmt`: `snprintf` 류로 버퍼에 만든 문자열.
-- `field`: 포인터 값에서 필드를 읽은 값(예: 테이블 주소에서 읽은 이름).
-- `phi`: 여러 값 가운데 하나.
+- `LOC.base` 가 `AV` 이면 포인터 값을 거친 접근이다. 예: 테이블 주소를 담은 전역에서 포인터를 읽고, 그 포인터의 `[*].Name` 을 읽는다.
+- 전역과 그 필드의 `from` 은 모듈 전체에서 모은다(흐름을 가리지 않는다). 지역 변수의 `from` 은 그 함수 안에서 모은다.
+- `index` 가 상수가 아니면 `"*"` 로 적는다.
 - `unknown` 에는 까닭을 적는다. 추적 한계에 닿은 것도 까닭으로 적는다.
+
+두 가지 전형:
+
+```
+CFE_TBL_GetAddress(&G.TblPtr, G.TblHandle);  name = G.TblPtr[i].Name;  CFE_TBL_Share(&h, name);
+  → Share 의 key = {"k":"addr","loc":{"base":{"k":"load","loc":{"base":"@G","path":[{"field":2}]},
+                    "from":[{"api_out":"m#4","arg":0}]},"path":[{"index":"*"},{"field":1}]}}
+
+CFE_MSG_Init(&G.Msg, MsgId, Size);  ...  CFE_SB_TransmitMsg(&G.Msg, true);
+  → 두 호출의 arg 0 이 같은 {"k":"addr","loc":{"base":"@G","path":[{"field":5}]}} 이다
+```
 
 ### 3.5 `GUARD`
 
@@ -112,9 +131,9 @@ events.jsonl, relations.jsonl, report
 {"lhs": AV, "op": "eq|ne|lt|le|gt|ge", "rhs": AV, "taken": true, "site": {...}}
 ```
 
-`lhs` 가 앞선 API 호출의 결과이면 `{"k":"ret","callee":"CFE_TBL_Register",...}` 꼴이 되어 "그 호출이 성공한 경로"를 나타낸다.
+`lhs` 가 앞선 API 호출의 결과이면 `{"k":"ret","callee":"CFE_TBL_Register",...}` 꼴이 되어 "그 호출이 성공한 경로"를 나타낸다. 결과를 지역 변수에 담았다가 검사해도 같은 꼴로 적는다.
 
-### 3.6 API 의미 모델 `model/*.yaml`
+### 3.6 API 의미 모델 `model/<버전>/*.yaml`
 
 ```yaml
 meta:
@@ -149,7 +168,9 @@ apis:
 
 - 항목마다 `evidence` 에 대상 버전 소스의 파일과 줄을 적는다. 근거 없는 항목은 넣지 않는다.
 - `pre` / `post` 는 자원 상태의 이름이다. 상태를 없애는 동작은 `removes: [registered]` 로 적는다.
-- 핸들이나 ID 로 자원을 가리키는 API 는 `role: key, via: handle` 로 적는다. 그 값은 `out` 추상 값을 따라 이름으로 되돌린다.
+- 핸들이나 ID 로 자원을 가리키는 API 는 `role: key, via: handle` 로 적는다. 그 값은 `api_out` 을 따라 그것을 만든 호출의 자원으로 되돌린다.
+- 메시지 버퍼처럼 위치로 이어지는 자원은 `via: location` 으로 적는다(`CFE_MSG_Init` 이 그 위치에 메시지 ID 를 묶는다).
+- 모델은 대상 버전마다 디렉터리 하나(`model/<버전>/`)이고, 그 안에 서비스마다 파일 하나다.
 
 ### 3.7 `events.jsonl`
 
@@ -204,7 +225,7 @@ Pass 5 의 출력.
 - 테이블 이름: `CFE_TBL_Register` 의 이름은 호출한 앱의 이름을 붙여 `APP.Name` 으로 만든다. 앱 이름은 Startup Script 에서 온다.
 - 테이블에 담긴 값: 앱이 테이블 주소에서 읽은 필드는, 그 테이블의 기본 이미지(`CFE_TBL_FileDef` 의 테이블 이름이 같은 것)의 초기값으로 푼다. 이렇게 푼 값은 `source` 에 "기본 테이블 이미지"라고 적고 `resolution` 을 `may` 로 둔다. 실행 중에 다른 테이블이 적재될 수 있기 때문이다.
 - 메시지 ID: IR 에 접힌 정수 값으로 맞춘다.
-- 핸들·ID: `out` 추상 값을 만든 API 호출의 자원을 물려받는다.
+- 핸들·ID: `api_out` 으로 그 값을 써 준 API 호출의 자원을 물려받는다.
 - 풀지 못한 키는 `resolution: unknown` 과 까닭을 남긴다. 버리지 않는다.
 
 ## 6. 기준선

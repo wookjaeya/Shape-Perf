@@ -1,0 +1,206 @@
+{
+ "fixture": "l_copy_guard.c",
+ "module": "l",
+ "checks": [
+  {
+   "note": "a store under a guard operand has a record: its dominating guards (the loop bound with the counter's name, the configuration guard) and that it runs whenever they hold",
+   "section": "stores",
+   "where": {
+    "in": "CopyEnabled"
+   },
+   "match": {
+    "sure": true,
+    "site": {
+     "line": 34
+    },
+    "guards": [
+     {
+      "op": "lt",
+      "taken": true,
+      "lvar": "CopyEnabled:iv1:0:1",
+      "rhs": {
+       "k": "int",
+       "v": 4
+      },
+      "gap": {
+       "$absent": true
+      }
+     },
+     {
+      "op": "eq",
+      "taken": true,
+      "lhs": {
+       "k": "load",
+       "loc": {
+        "path": [
+         {
+          "index": "*",
+          "var": "CopyEnabled:iv1:0:1"
+         },
+         {
+          "field": 1
+         }
+        ]
+       }
+      },
+      "rhs": {
+       "k": "int",
+       "v": 1
+      }
+     }
+    ]
+   }
+  },
+  {
+   "note": "a loop with a break: the store is not known to run for a row whose guards hold",
+   "section": "stores",
+   "where": {
+    "in": "CopyUntil"
+   },
+   "match": {
+    "sure": false
+   }
+  },
+  {
+   "note": "a store behind `a || b`: no dominating branch, and not known to run",
+   "section": "stores",
+   "where": {
+    "in": "CopyEither"
+   },
+   "match": {
+    "sure": false,
+    "guards": [
+     {
+      "op": "lt",
+      "lvar": "CopyEither:iv1:0:1"
+     }
+    ]
+   }
+  },
+  {
+   "note": "an early return on an API result between two dominators of the store: the branches are listed as gap guards",
+   "section": "stores",
+   "where": {
+    "in": "CopyAfterInit"
+   },
+   "match": {
+    "sure": true,
+    "guards": [
+     {
+      "op": "lt",
+      "lvar": "CopyAfterInit:iv4:0:1"
+     },
+     {
+      "gap": true,
+      "lhs": {
+       "k": "ret",
+       "callee": "CFE_TBL_Register"
+      }
+     },
+     {
+      "gap": true,
+      "lhs": {
+       "k": "ret",
+       "callee": "CFE_TBL_Register"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "note": "a direct call to a function of the module has the guards of the call site; the stores inside them carry sid and in",
+   "section": "calls",
+   "where": {
+    "caller": "Use",
+    "callee": "ShareRow"
+   },
+   "match": {
+    "guards": [
+     {
+      "op": "lt",
+      "lvar": "Use:iv1:0:1"
+     },
+     {
+      "op": "ne",
+      "lhs": {
+       "k": "load",
+       "from": {
+        "$contains": [
+         {
+          "sid": 0,
+          "in": "CopyEnabled",
+          "dst": [
+           {
+            "field": 2
+           },
+           {
+            "index": "*",
+            "var": "CopyEnabled:iv1:0:1",
+            "n": 4
+           }
+          ]
+         }
+        ]
+       }
+      }
+     },
+     {
+      "op": "ne",
+      "lhs": {
+       "k": "load",
+       "from": {
+        "$contains": [
+         {
+          "sid": 1,
+          "in": "CopyUntil"
+         }
+        ]
+       }
+      }
+     },
+     {
+      "op": "ne",
+      "lhs": {
+       "k": "load",
+       "from": {
+        "$contains": [
+         {
+          "sid": 2,
+          "in": "CopyEither"
+         }
+        ]
+       }
+      }
+     },
+     {
+      "op": "ne",
+      "lhs": {
+       "k": "load",
+       "from": {
+        "$contains": [
+         {
+          "sid": 3,
+          "in": "CopyAfterInit"
+         }
+        ]
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "note": "calls to API functions and to functions outside the module carry no guards of their own in the section calls",
+   "section": "calls",
+   "where": {
+    "caller": "CopyAfterInit",
+    "callee": "CFE_TBL_Register"
+   },
+   "match": {
+    "guards": {
+     "$absent": true
+    }
+   }
+  }
+ ]
+}

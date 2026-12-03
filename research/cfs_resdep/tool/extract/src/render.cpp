@@ -86,7 +86,7 @@ void Engine::putSite(std::string &o, const Site &s) const {
   o += ",\"line\":" + std::to_string(s.line) + ",\"col\":" + std::to_string(s.col) + "}";
 }
 
-static void putPath(std::string &o, const std::vector<Step> &p) {
+static void putPath(std::string &o, const std::vector<Step> &p, bool vars) {
   o.push_back('[');
   bool first = true;
   for (const Step &s : p) {
@@ -101,7 +101,14 @@ static void putPath(std::string &o, const std::vector<Step> &p) {
       o += "{\"index\":" + std::to_string(s.n) + "}";
       break;
     case Step::Any:
-      o += "{\"index\":\"*\"}";
+      o += "{\"index\":\"*\"";
+      if (vars && !s.vid.empty()) {
+        o += ",\"var\":";
+        jsonStr(o, s.vid);
+        if (s.count)
+          o += ",\"n\":" + std::to_string(s.count);
+      }
+      o += "}";
       break;
     case Step::Offset:
       o += "{\"offset\":" + std::to_string(s.n) + "}";
@@ -131,7 +138,7 @@ void Engine::putLoc(std::string &o, const AV &a) {
     break;
   }
   o += ",\"path\":";
-  putPath(o, canonPath(A.path));
+  putPath(o, canonPath(A.path), renderVars);
   o.push_back('}');
 }
 
@@ -186,6 +193,26 @@ void Engine::putSrc(std::string &o, const Src &s) {
   if (s.scope) {
     o += ",\"scope\":";
     jsonStr(o, s.scope);
+  }
+  bool hasDst = renderVars && !s.dst.empty();
+  if (hasDst) {
+    o += ",\"dst\":";
+    putPath(o, s.dst, true);
+    o += ",\"in\":";
+    jsonStr(o, s.inFn);
+  }
+  if (collectStores && s.kind == Src::Store && s.inst) {
+    // a store under a guard operand: its own guards are listed in the section "stores"
+    auto it = storeIds.find(s.inst);
+    if (it == storeIds.end()) {
+      it = storeIds.emplace(s.inst, (unsigned)storeList.size()).first;
+      storeList.push_back(s.inst);
+    }
+    o += ",\"sid\":" + std::to_string(it->second);
+    if (!hasDst) {
+      o += ",\"in\":";
+      jsonStr(o, s.inst->getFunction()->getName());
+    }
   }
   o.push_back('}');
 }
@@ -259,6 +286,8 @@ void Engine::putAV(std::string &o, const AV &a) {
     putAV(o, *a.kids[1]);
     if (a.isUnsigned)
       o += ",\"unsigned\":true";
+    if (a.bits)
+      o += ",\"bits\":" + std::to_string(a.bits);
     break;
   case AV::Phi:
     o += "{\"k\":\"phi\",\"alts\":[";
@@ -304,6 +333,8 @@ void Engine::putAV(std::string &o, const AV &a) {
     o += "{\"k\":\"zeros\",\"n\":" + std::to_string(a.n) + ",\"bytes\":" + std::to_string(a.bytes);
     break;
   }
+  if (a.trunc)
+    o += ",\"trunc\":" + std::to_string(a.trunc);
   if (!a.cut.empty()) {
     o += ",\"cut\":";
     jsonStr(o, a.cut);
@@ -314,14 +345,33 @@ void Engine::putAV(std::string &o, const AV &a) {
 const std::string &Engine::avKey(const AVp &a) const {
   if (a->keyCache.empty()) {
     Engine *self = const_cast<Engine *>(this);
-    bool saved = self->counting;
+    bool saved = self->counting, savedV = self->renderVars;
     self->counting = false;
+    self->renderVars = true;
     std::string k;
     self->putAV(k, *a);
     self->counting = saved;
+    self->renderVars = savedV;
     a->keyCache = std::move(k);
   }
   return a->keyCache;
+}
+
+// The identity of a value without its index variables: two values that differ
+// only in them are one alternative.
+const std::string &Engine::avKey0(const AVp &a) const {
+  if (a->keyCache0.empty()) {
+    Engine *self = const_cast<Engine *>(this);
+    bool saved = self->counting, savedV = self->renderVars;
+    self->counting = false;
+    self->renderVars = false;
+    std::string k;
+    self->putAV(k, *a);
+    self->counting = saved;
+    self->renderVars = savedV;
+    a->keyCache0 = std::move(k);
+  }
+  return a->keyCache0;
 }
 
 } // namespace resdep

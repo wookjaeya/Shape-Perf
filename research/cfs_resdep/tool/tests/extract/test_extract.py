@@ -101,6 +101,22 @@ def check_site(s, where):
     assert not s["file"].startswith("./"), f"{where}: file not cleaned {s}"
 
 
+def check_path(path, where):
+    for st in path:
+        notes = {}
+        if st.get("index") == "*":
+            # a variable index may keep its index variable and the number of elements
+            notes = {k: st[k] for k in ("var", "n") if k in st}
+            st = {k: v for k, v in st.items() if k not in notes}
+            if notes:
+                assert isinstance(notes.get("var"), str) and ":" in notes["var"], f"{where}: bad step notes {notes}"
+                assert isinstance(notes.get("n", 1), int) and notes.get("n", 1) > 0, f"{where}: bad step notes {notes}"
+        assert len(st) == 1, f"{where}: bad step {st}"
+        (k, v), = st.items()
+        assert k in ("field", "index", "offset"), f"{where}: bad step {st}"
+        assert isinstance(v, int) or (k == "index" and v == "*"), f"{where}: bad step {st}"
+
+
 def check_loc(loc, where):
     assert set(loc) == {"base", "path"}, f"{where}: bad loc keys {sorted(loc)}"
     b = loc["base"]
@@ -108,11 +124,7 @@ def check_loc(loc, where):
         assert b.startswith("@") or b.startswith("local:"), f"{where}: bad base {b}"
     else:
         check_av(b, where + ".base")
-    for st in loc["path"]:
-        assert len(st) == 1, f"{where}: bad step {st}"
-        (k, v), = st.items()
-        assert k in ("field", "index", "offset"), f"{where}: bad step {st}"
-        assert isinstance(v, int) or (k == "index" and v == "*"), f"{where}: bad step {st}"
+    check_path(loc["path"], where)
     if loc["path"]:
         last = loc["path"][-1]
         assert last not in ({"field": 0}, {"index": 0}), f"{where}: path ends with a zero step {loc['path']}"
@@ -136,6 +148,11 @@ def check_src(s, where):
         check_site(s["site"], where)
     if "scope" in s:
         assert s["scope"] in SCOPES, f"{where}: scope {s['scope']}"
+    if "dst" in s or "in" in s:
+        # a store that wrote exactly the location: its destination path with index variables
+        assert k == "store" and "scope" not in s and isinstance(s.get("in"), str), f"{where}: {sorted(s)}"
+        check_path(s["dst"], where + ".dst")
+        assert any("var" in st for st in s["dst"]), f"{where}: dst without an index variable"
 
 
 def check_av(av, where):
@@ -145,6 +162,8 @@ def check_av(av, where):
     assert not missing, f"{where}: {k} lacks {sorted(missing)}"
     if "cut" in av:
         assert av["cut"] in BOUNDS, f"{where}: cut {av['cut']}"
+    if "trunc" in av:
+        assert isinstance(av["trunc"], int) and av["trunc"] > 0 and k not in ("int", "phi"), f"{where}: trunc"
     if k == "int":
         assert isinstance(av["v"], int) and 0 <= av["v"] < (1 << av["bits"]), f"{where}: {av}"
     elif k in ("addr", "load"):
@@ -213,6 +232,8 @@ def check_facts(d, module=None):
             check_av(g["lhs"], w + ".guard.lhs")
             check_av(g["rhs"], w + ".guard.rhs")
             check_site(g["site"], w)
+            assert isinstance(g.get("bits", 1), int) and g.get("lext", "z") in ("z", "s") and \
+                g.get("rext", "z") in ("z", "s") and g.get("switch", True) is True, f"{w}: guard notes"
         assert isinstance(c["in_loop"], bool)
     for g in d["globals"]:
         assert {"name", "constant", "init"} <= set(g)

@@ -281,8 +281,26 @@ def ADDR(base, *path, frm=None):
     return av
 
 
-def LOAD(base, *path, frm=()):
-    return {"k": "load", "loc": LOC(base, *path), "from": list(frm)}
+def LOAD(base, *path, frm=(), bits=None):
+    av = {"k": "load", "loc": LOC(base, *path), "from": list(frm)}
+    if bits:
+        av["bits"] = bits
+    return av
+
+
+def GUARD(lhs, op, rhs, taken=True, line=50, **more):
+    """A guard (design.md 3.5); more: unsigned, bits, lext, rext, switch."""
+    g = {"lhs": lhs, "op": op, "rhs": rhs, "taken": taken, "site": {"file": "x.c", "line": line, "col": 9}}
+    g.update(more)
+    return g
+
+
+def XV(var, n=None):
+    """A variable index step that keeps its index variable ("<function>:<id>") and the element count."""
+    el = {"index": "*", "var": var}
+    if n:
+        el["n"] = n
+    return el
 
 
 def PARAM(func, index):
@@ -316,8 +334,18 @@ def INIT(av):
     return {"init": av}
 
 
-def STORE(av):
-    return {"store": av, "site": {"file": "x.c", "line": 2, "col": 1}}
+def STORE(av, line=2, dst=None, fn_in=None, sid=None, **more):
+    """A store; dst: the destination path with its index variables, fn_in: the function of the store,
+    sid: the number of its record in the section "stores" (Mod.store)."""
+    s = {"store": av, "site": {"file": "x.c", "line": line, "col": 1}}
+    if dst is not None:
+        s["dst"] = list(dst)
+    if fn_in is not None:
+        s["in"] = fn_in
+    if sid is not None:
+        s["sid"] = sid
+    s.update(more)
+    return s
 
 
 def OUT(call_id, arg=0):
@@ -348,6 +376,7 @@ class Mod:
     def __init__(self, name):
         self.name = name
         self.functions, self.calls, self.api_calls, self.globals, self.param_flows = [], [], [], [], []
+        self.stores = []
         self.n = 0
         self.file = f"apps/{name}/{name}.c"
 
@@ -356,7 +385,14 @@ class Mod:
                                "linkage": linkage})
         return self
 
-    def call(self, caller, callee, indirect=False, fn_args=(), args=None, target=None):
+    def store(self, sid, fn_in, guards=(), sure=True, line=2):
+        """The record of a store that guard operands list as a writer: its own guards and whether it runs
+        whenever they hold (design.md 3.10)."""
+        self.stores.append({"sid": sid, "in": fn_in, "site": {"file": "x.c", "line": line, "col": 1},
+                            "sure": sure, "guards": list(guards)})
+        return self
+
+    def call(self, caller, callee, indirect=False, fn_args=(), args=None, target=None, guards=None):
         c = {"caller": caller, "callee": None if indirect else callee,
              "site": {"file": self.file, "line": 100 + len(self.calls), "col": 1},
              "indirect": indirect, "fn_args": [{"index": i, "fn": f} for i, f in fn_args]}
@@ -364,6 +400,8 @@ class Mod:
             c["args"] = [{"index": i, "value": v} for i, v in args]
         if target is not None:
             c["target"] = target
+        if guards is not None:
+            c["guards"] = list(guards)
         self.calls.append(c)
         return self
 
@@ -390,7 +428,7 @@ class Mod:
         return {"module": self.name, "tool": {"name": "test"},
                 "params": {"bound_hits": {"max_depth": 0, "max_alts": 0}},
                 "functions": self.functions, "calls": self.calls, "api_calls": self.api_calls,
-                "globals": self.globals, "param_flows": self.param_flows}
+                "globals": self.globals, "param_flows": self.param_flows, "stores": self.stores}
 
 
 def table_image(module, object_name, table_name, init):

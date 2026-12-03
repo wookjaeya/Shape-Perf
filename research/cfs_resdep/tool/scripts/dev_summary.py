@@ -88,6 +88,20 @@ def main():
     tsv(os.path.join(rec, "dependencies_app_app_pairs.tsv"), ["provider", "consumer", "type", "relations"],
         [[p, c, t, n] for (p, c, t), n in sorted(pairs.items(), key=lambda kv: (-kv[1], kv[0]))])
 
+    act = lambda r: (r.get("activity") or {}).get("status") or "ungated"
+    statuses = ["on", "off", "some", "undecided", "ungated"]
+    table(os.path.join(rec, "events_layer_activity.tsv"), "layer", cross(ev, lambda e: e["layer"], act), statuses)
+    table(os.path.join(rec, "relations_level_layer_activity.tsv"), "level/layer",
+          cross(rel, lambda r: f"{r['level']}/{r.get('layer')}", act), statuses)
+    guards = (rep["activity"]["guards"] or {})
+    rows = [["kind", k, v] for k, v in (guards.get("guards_by_kind") or {}).items()]
+    rows += [["verdict", k, v] for k, v in (guards.get("configuration_guards_by_verdict") or {}).items()]
+    rows += [["run-time", k, v] for k, v in sorted((guards.get("run_time_guards_by_reason") or {}).items(),
+                                                     key=lambda kv: (-kv[1], kv[0]))]
+    rows += [["not evaluated", k, v] for k, v in (guards.get("not_evaluated_guards_by_reason") or {}).items()]
+    rows += [["undecided", k, v] for k, v in (guards.get("undecided_by_reason") or {}).items()]
+    tsv(os.path.join(rec, "guards.tsv"), ["kind", "reason", "count"], rows)
+
     un = rep["unresolved"]
     rows = [["first_reason", k, v] for k, v in un["by_reason"].items()]
     for cat, det in un["by_reason_detail_top"].items():
@@ -152,6 +166,11 @@ def main():
                       "with_removals": rep["relations"]["with_removals"]},
         "same_actor": rep["same_actor"]["counts"],
         "unprovided": rep["unprovided"],
+        "activity": {"events_by_status": rep["activity"]["events_by_status"],
+                     "guards": {k: v for k, v in rep["activity"]["guards"].items()
+                                if k != "run_time_guards_by_reason"},
+                     "relations_by_status": rep["relations"]["activity"]["by_status"],
+                     "relations_status_level_layer": rep["relations"]["activity"]["status_level_layer"]},
         "variant_follow_resolved_indirect_calls": {
             "events": len(vev), "without_actor": vrep["events"]["without_actor"],
             "relations": len(vrel), "by_level": lvl(vrel)},

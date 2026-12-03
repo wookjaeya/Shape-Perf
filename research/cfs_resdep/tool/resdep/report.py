@@ -88,6 +88,12 @@ def run_report(outdir):
             "apis_not_in_model": unresolved.get("apis_not_in_model"),
             "configuration_problems": unresolved.get("configuration_problems"),
         },
+        "activity": {
+            "events_by_status": _count(events, lambda e: (e.get("activity") or {}).get("status") or "ungated"),
+            "events_status_x_layer": _cross(events, lambda e: (e.get("activity") or {}).get("status") or "ungated",
+                                            lambda e: e.get("layer")),
+            "guards": {k: v for k, v in (run.get("activity") or {}).items() if k != "evaluator"},
+        },
         "bound_hits": (run.get("bound_hits") or {}),
         "params": run.get("params"),
         "extractor_params": run.get("extractor_params"),
@@ -107,6 +113,36 @@ def run_report(outdir):
             "with_removals": sum(1 for r in relations if r.get("removals")),
             "actor_pairs": len({(r.get("provider_actor"), r.get("consumer_actor")) for r in relations
                                 if r.get("level") in ("resource_dependency", "required_candidate")}),
+        }
+        act = lambda r: (r.get("activity") or {}).get("status") or "ungated"
+        slv = {}
+        for r in relations:
+            d = slv.setdefault(act(r), {}).setdefault(str(r.get("level")), {})
+            d[str(r.get("layer"))] = d.get(str(r.get("layer")), 0) + 1
+        ev_by_id = {e.get("id"): e for e in events}
+
+        def off_row(r):
+            a = r.get("activity") or {}
+            sites = []
+            for side in a.get("decided_by") or []:
+                e = ev_by_id.get(r.get(side)) or {}
+                ea = e.get("activity") or {}
+                for g in (ea.get("guards") or []) + ((ea.get("callers") or {}).get("guards") or []):
+                    if g.get("verdict") == "fails":
+                        sites.append(f"{(g.get('site') or {}).get('file')}:{(g.get('site') or {}).get('line')}")
+            return {"provider": r.get("provider"), "consumer": r.get("consumer"),
+                    "resource": r.get("resource"), "level": r.get("level"), "layer": r.get("layer"),
+                    "decided_by": a.get("decided_by"), "basis": a.get("basis"),
+                    "failing_guards": sorted(set(sites)), "other_writers": a.get("other_writers")}
+
+        data["relations"]["activity"] = {
+            "by_status": _count(relations, act),
+            "status_x_level": _cross(relations, act, lev),
+            "status_x_layer": _cross(relations, act, lambda r: r.get("layer")),
+            "status_level_layer": {st: slv[st] for st in sorted(slv)},
+            "off": [off_row(r) for r in relations if act(r) == "off"],
+            "same_actor_by_status": _count(same, act),
+            "unprovided_by_status": _count(unprov, act),
         }
         data["same_actor"] = {
             "rows": len(same),
@@ -131,6 +167,43 @@ def run_report(outdir):
     md.append(_table("Events by actor", e["by_actor"]))
     md.append(_table("Events without execution context, by reason", e["without_tasks_by_reason"]))
     md.append(_table("Resolved keys by source kind", e["by_source"]))
+    a = data["activity"]
+    md.append("## Activity with the default configuration\n")
+    md.append("Status of an event from the guards of its call that test configuration values (default table "
+              "images, non-zero initializers). `on` and `off` say nothing about run-time guards, and nothing "
+              "about tables loaded later.\n")
+    md.append(_table("Events by activity status", a["events_by_status"]))
+    md.append(_cross_table("Events by activity status and layer", a["events_status_x_layer"]))
+    g = a["guards"]
+    if g:
+        md.append(_table("Guards by kind (one count per call)", g.get("guards_by_kind") or {}))
+        md.append(_table("Configuration guards by verdict", g.get("configuration_guards_by_verdict") or {}))
+        md.append(_table("Undecided configuration guards by reason", g.get("undecided_by_reason") or {}))
+        md.append(_table("Guards not evaluated, by reason", g.get("not_evaluated_guards_by_reason") or {}))
+        top = dict(sorted((g.get("run_time_guards_by_reason") or {}).items(), key=lambda kv: -kv[1])[:25])
+        md.append(_table("Run-time guards by reason (25 most frequent)", top))
+        md.append(_table("Row correlation", {k: v for k, v in (g.get("correlation") or {}).items()
+                                             if not isinstance(v, dict)}))
+        md.append(_table("Not correlated, by reason (one count per effect of a call)",
+                         (g.get("correlation") or {}).get("not_correlated_by_reason") or {}))
+        md.append(f"Guards whose operands the extractor cut at guard_depth: {g.get('guards_cut_by_guard_depth')} "
+                  f"in {g.get('calls_with_guard_cut_by_guard_depth')} calls. Initial zeros left out of verdicts "
+                  f"(the copy is proven to run for the row): {g.get('initial_zero_sources_dropped')}; kept as a "
+                  f"possible value: {g.get('initial_zero_sources_kept')}. Bound hits: {g.get('bound_hits')}.\n")
+        md.append(_table("Events with a guard that rests on a counted rule", g.get("events_by_counted_rule") or {}))
+        c = g.get("callers") or {}
+        if c:
+            md.append("### Guards in the callers\n")
+            md.append("The guards of the call sites of the function that holds an API call, when all its callers "
+                      "are direct calls inside the module. One count per call site.\n")
+            md.append(_table("Guards of call sites by kind", c.get("guards_by_kind") or {}))
+            md.append(_table("Configuration guards of call sites by verdict",
+                             c.get("configuration_guards_by_verdict") or {}))
+            md.append(_table("Events whose status the callers changed", c.get("events_changed") or {}))
+            md.append(_table("Effects whose function has callers that are not all known, by reason",
+                             c.get("effects_without_known_callers_by_reason") or {}))
+            md.append(f"Effects with guards in the callers: {c.get('effects_with_caller_guards')}. "
+                      f"Bound hits: {c.get('bound_hits')}.\n")
     u = data["unresolved"]
     md.append(f"## Unresolved keys ({u.get('keys')})\n")
     md.append(_table("By reason (first reason of each key)", u.get("by_reason") or {}))
@@ -149,6 +222,31 @@ def run_report(outdir):
         md.append(_table("Why a resource dependency is not a required candidate", r["not_required_because"]))
         md.append(f"Relations with removals attached: {r['with_removals']}. "
                   f"Actor pairs with a resource dependency: {r['actor_pairs']}.\n")
+        ra = r["activity"]
+        md.append("### Relations by activity status\n")
+        md.append("A relation is `off` when the event of one side is off with the default configuration. "
+                  "Off relations stay in relations.jsonl and keep their level.\n")
+        md.append(_cross_table("Activity status by level", ra["status_x_level"]))
+        md.append(_cross_table("Activity status by layer", ra["status_x_layer"]))
+        lines = ["### Activity status by level and layer", "", "| status | level | layer | count |", "|---|---|---|---:|"]
+        for st, lv in ra["status_level_layer"].items():
+            for l, layers in sorted(lv.items()):
+                for layer, n in sorted(layers.items()):
+                    lines.append(f"| {st} | {l} | {layer} | {n} |")
+        md.append("\n".join(lines) + "\n")
+        lines = [f"### Off relations ({len(ra['off'])})", "",
+                 "| provider | consumer | resource | level | layer | off side | failing guard | basis | run-time writers |",
+                 "|---|---|---|---|---|---|---|---|---:|"]
+        for o in ra["off"]:
+            res_ = o.get("resource") or {}
+            lines.append(f"| {o['provider']} | {o['consumer']} | {res_.get('type')} {res_.get('key')} | {o['level']} "
+                         f"| {o['layer']} | {', '.join(o.get('decided_by') or [])} "
+                         f"| {', '.join(o.get('failing_guards') or [])} | {o.get('basis')} | {o.get('other_writers')} |")
+        if not ra["off"]:
+            lines.append("| (none) | | | | | | | | |")
+        md.append("\n".join(lines) + "\n")
+        md.append(f"Pairs inside one actor by activity status: {ra['same_actor_by_status']}. "
+                  f"Consumers without a provider by activity status: {ra['unprovided_by_status']}.\n")
         s = data["same_actor"]
         md.append("## Pairs inside one actor (by-product, not results)\n")
         md.append(f"Rows in same_actor.jsonl: {s['rows']} (same task: {s['same_task_rows']}). "

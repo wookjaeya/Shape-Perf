@@ -33,6 +33,10 @@ struct Step {
   int64_t delta = 0;  // bytes added by this step (Any: 0)
   int64_t stride = 0; // Index/Any: element size in bytes
   uint64_t count = 0; // Index/Any: number of elements when known, else 0
+  // Any: the SSA value the index is (an instruction or an argument), when the
+  // step selects exactly the element of that number, and its emitted name.
+  const llvm::Value *var = nullptr;
+  std::string vid;
 };
 
 struct Addr;
@@ -76,6 +80,12 @@ struct Src {
   Site site;
   bool hasSite = false;
   const char *scope = nullptr; // "enclosing" or "part" when the write is not exactly the read location
+  // Store that hits the read location exactly and whose destination has index
+  // variables: the destination path and the function of the store.
+  std::vector<Step> dst;
+  std::string dstVars;
+  std::string inFn;
+  const llvm::Instruction *inst = nullptr; // Store: the store instruction
 };
 
 struct AV {
@@ -99,9 +109,12 @@ struct AV {
   uint64_t n = 0;      // Zeros: elements covered, Array: length, Str: buffer length (0 = not a buffer)
   uint64_t bytes = 0;  // Zeros
   std::string cut;     // bound that truncated this node, if any
+  unsigned trunc = 0;  // guard operands: the value is cut to this many bits (a trunc of a value that is not constant)
   unsigned size = 1;   // number of nodes in this tree
   std::vector<const llvm::Function *> pf; // functions whose parameters appear as leaves
   mutable std::string keyCache;
+  mutable std::string keyCache0; // the same without index variables
+  mutable int8_t vars = -1;      // index variables outside the writers: unknown, no, yes
 };
 
 } // namespace resdep

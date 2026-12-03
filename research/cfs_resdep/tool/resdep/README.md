@@ -23,15 +23,15 @@ python3 -m resdep report $W/out
 
 | 파일 | 내용 |
 |---|---|
-| `events.jsonl` | 사건(3.7 절). API 호출과 키 대안마다 한 줄 |
+| `events.jsonl` | 사건(3.7 절). API 호출과 키 대안마다 한 줄. 사건마다 `activity`(3.10 절) |
 | `unresolved.json` | 풀지 못한 키와 까닭, 모델에 없는 API, 구성 문제 |
 | `contexts.json` | 앱·코어 서비스·라이브러리 표, 실행 문맥의 뿌리, 모듈별 도달 함수 수 |
-| `run.json` | 입력 경로와 sha256, 매개변수, 한계에 닿은 횟수(추출기 것과 Pass 4 것) |
-| `relations.jsonl` | 관계(3.8 절). 행위자가 다른 쌍만 |
+| `run.json` | 입력 경로와 sha256, 매개변수, 한계에 닿은 횟수(추출기 것과 Pass 4 것), `activity`(조건의 갈래·판정·까닭별 수, 행 대응의 수) |
+| `relations.jsonl` | 관계(3.8 절). 행위자가 다른 쌍만. 관계마다 `activity` |
 | `same_actor.jsonl` | 같은 행위자 안의 쌍. 결과가 아니라 범위를 보이는 부산물 |
 | `unprovided.jsonl` | 구성 안에 제공자가 없는 사용 사건 |
-| `infer_run.json` | Pass 5 의 개수 |
-| `report.md`, `report.json` | 자원 유형·동작·층·수준·해소별 표, 미해결 까닭, 한계 도달 횟수 |
+| `infer_run.json` | Pass 5 의 개수, 관계의 상태 × level × 층 |
+| `report.md`, `report.json` | 자원 유형·동작·층·수준·해소별 표, 미해결 까닭, 한계 도달 횟수, 켜짐·꺼짐 상태별 표와 `off` 관계 목록 |
 
 ## Pass 4 규칙
 
@@ -51,6 +51,22 @@ python3 -m resdep report $W/out
 - 풀지 못한 키는 버리지 않는다. 까닭의 갈래: `parameter with unknown callers`, `external input`, `run-time value`, `unsupported pattern`, `bound hit`, `no execution context`.
 - 모델의 `also` 는 같은 호출의 사건으로 따로 낸다(`id` 에 `+also<i>`). 모델의 `non_api_ops` 가운데 키가 시작 스크립트의 필드이거나 상수인 것도 사건으로 낸다(`startup:<줄>:<이름>`, `model:<이름>`).
 
+## 조건 평가 (`guards.py`, 3.10 절)
+
+키를 모두 푼 뒤에 돈다. 세는 것도 따로 해서 키 해소의 결과와 수는 조건 평가가 있든 없든 같다.
+
+- 호출의 `guards` 를 하나씩 본다. 두 피연산자가 값의 집합으로 평가되고 구성에서 온 값(기본 테이블 이미지, 전역의 0 이 아닌 초기값)이 있으면 구성 조건이다. 그 밖은 실행 시점 조건이라 손대지 않고 까닭별로 센다(`run.json` 의 `activity.run_time_guards_by_reason`).
+- 판정은 `holds`, `fails`, `some`, `undecided`. 폭(`bits`), 부호(`unsigned`), 확장(`lext`, `rext`), 자르기(`trunc`), `switch` 를 facts 에서 읽는다. 기록이 없어서 답이 갈릴 수 있으면 `undecided` 다.
+- 갈래는 읽기가 성공했는가가 아니라 무엇을 읽는가로 정한다. 테이블 이미지에 닿았으나 값을 내지 못한 읽기는 구성 조건의 `undecided` 다.
+- 구성 값을 복사해 둔 위치는 복사된 값으로 판정한다. 복사를 지배하는 조건(facts 의 `stores`)이 읽는 행에서 성립하지 않으면 그 복사는 원천이 아니다. 처음 0 은 복사가 그 행에 대해 실행된다고 증명될 때만 뺀다(`guard_initial_zero`, 증명 규칙은 3.10 절). 복사하는 함수 안의 상수 저장은 가능한 값에 넣는다.
+- 검사하는 함수 안에서 그 위치를 쓰거나, 어디서든 자기 값으로 계산해 쓰면(`x--`) 판정은 `undecided` 다. 다른 함수의 쓰기는 `other_writers` 에 적는다. 범위를 정하지 못한 쓰기는 `weak: true` 다.
+- 쓰는 것이 처음 0 과 `off` 인 API 호출의 out 인자뿐인 위치는 0 으로 읽는다.
+- 호출한 쪽의 조건: 함수의 호출 지점이 모두 모듈 안의 직접 호출이면 그 지점의 `guards` 도 평가해 `activity.callers` 에 적고 상태에 합친다(`caller_guard_depth` 단계까지).
+- 구성 조건이 모두 성립해도 평가하지 못한 조건이 있으면 `on` 이 아니라 `undecided` 다.
+- 행 대응: 키와 조건이 같은 첨자 변수(`{"index":"*","var":...}`)를 쓸 때만 그 변수를 행에 고정해 대안마다 판정한다. 쓰기의 `dst` 와 묶는 호출의 위치 인자로만 고정을 넘긴다. 행을 고정해도 조건의 값이 달라지지 않으면 증명된 것이 아니다. 증명하지 못하면 `some` 과 까닭(`correlation.reason`)이 남는다.
+- 사건의 상태: `ungated`(구성 조건 없음), `off`(하나 이상 `fails`), `on`(모두 `holds`), `some`, `undecided`.
+- `on` 은 실행 시점 조건과 나중에 적재되는 테이블에 대해 아무것도 말하지 않는다. 초기화가 검사보다 먼저 실행되고 그 API 호출이 성공한다고 가정한다(3.10 절 "가정").
+
 ## Pass 5 규칙
 
 - 같은 자원 유형과 키의 사건끼리 짝짓는다. 키가 풀린 사건만 쓴다.
@@ -65,6 +81,7 @@ python3 -m resdep report $W/out
 - 같은 행위자 안의 짝은 `same_actor.jsonl` 에만 쓰고 보고서에서 센다.
 - 상태를 없애는 사건(`removes`)은 그 상태에 기대는 관계의 `removals` 에 붙인다.
 - `match` 는 두 사건이 모두 `must` 이면 `must`, 아니면 `may`. 층은 `app-app`, `core-app`, `core-core`(같은 행위자는 `same-app`).
+- 관계의 `activity`: 한쪽 사건이 `off` 면 `off`, 둘 다 `ungated` 면 `ungated`, `off`·`some`·`undecided` 가 없고 한쪽이 `on` 이면 `on`, 그 밖은 `undecided` 또는 `some`. 상태를 준 쪽을 `decided_by` 에 적는다. `off` 관계를 지우지 않고 level 도 바꾸지 않는다.
 
 ## 매개변수
 
@@ -79,6 +96,11 @@ python3 -m resdep report $W/out
 | `content_out_whats` | 자원 내용의 주소를 쓰는 out 인자의 `what` |
 | `core_entry_fields`, `table_filedef_fields` | 구조체 필드의 위치(근거: `core_entry_evidence`, `table_filedef_evidence`) |
 | `drop_zero_alternatives` | 0 과 빈 문자열 대안을 뺄지 |
+| `weak_sources` | `maybe_enclosing` 쓰기를 뺄지(키와 조건에 같이 쓴다) |
+| `guard_initial_zero` | 구성 값을 복사해 둔 위치의 처음 0 을 판정에서 빼는 규칙: `drop_when_copy_proven`(기본값. 복사가 증명될 때만), `keep`, `drop_when_config_source`(증명 없이 뺀다. 첫 판의 규칙) |
+| `caller_guard_depth` | 호출한 쪽의 조건을 몇 단계 위까지 보는가 |
+| `max_rows` | 행 대응에서 시도하는 행 조합 수의 한계 |
+| `guard_values_shown`, `guard_writers_shown` | 사건에 적는 값과 쓰기의 수(전체 수는 따로 적는다) |
 
 ## 시험
 

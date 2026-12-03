@@ -95,16 +95,26 @@ static void mergePf(std::vector<const Function *> &dst, const std::vector<const 
 
 AVp Engine::mkPhi(std::vector<AVp> alts) {
   std::vector<AVp> flat;
-  std::set<std::string> seen;
+  // Alternatives that differ only in their index variables are one
+  // alternative, without index variables.
+  std::map<std::string, size_t> seen;
+  auto add = [&](const AVp &x) {
+    auto it = seen.find(avKey0(x));
+    if (it == seen.end()) {
+      seen[avKey0(x)] = flat.size();
+      flat.push_back(x);
+    } else if (avKey(flat[it->second]) != avKey(x)) {
+      flat[it->second] = stripAV(flat[it->second], [](const Value *) { return false; }, true);
+    }
+  };
   for (AVp &a : alts) {
     if (!a)
       continue;
     if (a->k == AV::Phi) {
       for (const AVp &kk : a->kids)
-        if (seen.insert(avKey(kk)).second)
-          flat.push_back(kk);
-    } else if (seen.insert(avKey(a)).second) {
-      flat.push_back(a);
+        add(kk);
+    } else {
+      add(a);
     }
   }
   if (flat.empty())
@@ -184,7 +194,7 @@ static bool foldInt(const std::string &op, const APInt &a, const APInt &b, bool 
   return false;
 }
 
-AVp Engine::mkBinop(const std::string &op, AVp l, AVp r, bool isUnsigned) {
+AVp Engine::mkBinop(const std::string &op, AVp l, AVp r, bool isUnsigned, unsigned bits) {
   if (l->k == AV::Int && r->k == AV::Int && l->bits == r->bits && l->bits > 0) {
     APInt res;
     if (foldInt(op, APInt(l->bits, l->v), APInt(r->bits, r->v), isUnsigned, res))
@@ -194,6 +204,7 @@ AVp Engine::mkBinop(const std::string &op, AVp l, AVp r, bool isUnsigned) {
   n->k = AV::Binop;
   n->s = op;
   n->isUnsigned = isUnsigned;
+  n->bits = bits;
   n->size = 1 + l->size + r->size;
   mergePf(n->pf, l->pf);
   mergePf(n->pf, r->pf);
@@ -202,6 +213,15 @@ AVp Engine::mkBinop(const std::string &op, AVp l, AVp r, bool isUnsigned) {
 }
 
 static AVp castAV(Engine &E, const AVp &x, unsigned opcode, unsigned dstBits) {
+  // Operands of guards: a value that is not constant keeps the cut of a trunc.
+  if (opcode == Instruction::Trunc && E.kind() == 1 && x->k != AV::Int && x->k != AV::Phi &&
+      (x->trunc == 0 || dstBits < x->trunc)) {
+    auto n = std::make_shared<AV>(*x);
+    n->keyCache.clear();
+    n->keyCache0.clear();
+    n->trunc = dstBits;
+    return n;
+  }
   if (x->k == AV::Int && dstBits <= 64 && x->bits <= 64 && x->bits > 0) {
     APInt a(x->bits, x->v);
     switch (opcode) {
@@ -364,6 +384,20 @@ static bool stepsBelow(const Addr &W, const Addr &R, std::vector<Step> &rest) {
   return true;
 }
 
+// The base is a global, a local, or a pointer read from such a place through
+// constant steps only: the same base text then means the same pointer cell.
+static bool plainBase(const Addr &A) {
+  const PBase *b = A.base.get();
+  for (int i = 0; i < 8 && b; ++i) {
+    if (b->kind == PBase::Global || b->kind == PBase::Local)
+      return true;
+    if (b->kind != PBase::Deref || !Engine::constPath(*b->ptrLoc))
+      return false;
+    b = b->ptrLoc->base.get();
+  }
+  return false;
+}
+
 void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, int rem,
                          std::vector<Src> &out, std::string &cut) {
   const PBase &b = *A.base;
@@ -389,6 +423,11 @@ void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, 
     if (li != listed.end()) {
       if (r == Rel::Exact)
         out[li->second].scope = nullptr;
+      // reached through another pointer alternative with other index variables
+      if (!out[li->second].dst.empty() && out[li->second].dstVars != addrVarKey(E.dst)) {
+        out[li->second].dst.clear();
+        out[li->second].inFn.clear();
+      }
       continue;
     }
     if ((int)out.size() >= B.maxAlts) {
@@ -424,6 +463,19 @@ void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, 
     case WEvent::Store:
       s.kind = Src::Store;
       s.value = eval(E.val, fr, rem - 1);
+      s.inst = E.inst;
+      if (r == Rel::Exact && !addrVarKey(E.dst).empty() && plainBase(E.dst)) {
+        // which row the store wrote: the destination path with its index variables
+        std::vector<Step> dp = canonPath(E.dst.path);
+        bool any = false;
+        for (const Step &st : dp)
+          any |= !st.vid.empty();
+        if (any) {
+          s.dst = dp;
+          s.dstVars = addrVarKey(E.dst);
+          s.inFn = E.inst->getFunction()->getName().str();
+        }
+      }
       break;
     case WEvent::Memset: {
       s.kind = Src::Store;
@@ -567,7 +619,7 @@ AVp Engine::loadAV(const Addr &A, Type *Ty, Frame *fr, int rem) {
     }
   }
   std::string ipKey = addrKey(A) + "|" + typeTag(Ty);
-  std::string key = ipKey + "|" + std::to_string(memoTag(rem));
+  std::string key = ipKey + "|" + std::to_string(memoTag(rem)) + "|" + addrVarKey(A);
   if (!fr) {
     auto it = memoLoad_.find(key);
     if (it != memoLoad_.end())
@@ -637,6 +689,8 @@ AVp Engine::withPointee(const AVp &a, Frame *fr, int rem) {
       return a;
     auto n = std::make_shared<AV>(*a);
     n->keyCache.clear();
+    n->keyCache0.clear();
+    n->vars = -1;
     n->addr = std::make_shared<Addr>(A);
     int64_t rsize = A.curTy && A.curTy->isSized() ? (int64_t)DL.getTypeAllocSize(A.curTy) : -1;
     n->hasFrom = true;
@@ -716,7 +770,7 @@ AVp Engine::paramVal(const Argument *A, Frame *fr, int rem) {
     }
     for (const CallBase *CB : cs->second)
       if (idx < CB->arg_size())
-        alts.push_back(eval(CB->getArgOperand(idx), nullptr, rem - 1));
+        alts.push_back(stripAV(eval(CB->getArgOperand(idx), nullptr, rem - 1), keepOfCaller(CB, F)));
     inProgParam_.erase(key);
   }
   if (!hasSites || open.count(F))
@@ -758,7 +812,7 @@ AVp Engine::callVal(const CallBase *CB, Frame *fr, int rem) {
   foldStack_.erase(G);
   if (r->k == AV::Unknown)
     return retAV(CB, r->cut);
-  return r;
+  return stripAV(r, keepOfCaller(CB, G));
 }
 
 static const char *predName(CmpInst::Predicate p, bool &uns) {
@@ -813,8 +867,9 @@ AVp Engine::computeVal(const Value *V, Frame *fr, int rem) {
     return callVal(cast<CallBase>(I), fr, rem);
   case Instruction::PHI: {
     std::vector<AVp> alts;
+    VarKeep keep = keepAcrossPhi(cast<PHINode>(I));
     for (const Use &U : cast<PHINode>(I)->incoming_values())
-      alts.push_back(eval(U.get(), fr, rem));
+      alts.push_back(stripAV(eval(U.get(), fr, rem), keep));
     return mkPhi(std::move(alts));
   }
   case Instruction::Select: {
@@ -840,7 +895,12 @@ AVp Engine::computeVal(const Value *V, Frame *fr, int rem) {
     const char *op = predName(cast<ICmpInst>(I)->getPredicate(), uns);
     if (!op)
       return unknownAV("comparison");
-    return mkBinop(op, eval(I->getOperand(0), fr, rem), eval(I->getOperand(1), fr, rem), uns);
+    // Operands of guards: the width the operation is done at (the casts of
+    // its operands are not in the value).
+    Type *ot = I->getOperand(0)->getType();
+    unsigned w = kind_ != 1 ? 0 : ot->isIntegerTy() ? ot->getIntegerBitWidth()
+                                : ot->isPointerTy() ? DL.getPointerSizeInBits() : 0;
+    return mkBinop(op, eval(I->getOperand(0), fr, rem), eval(I->getOperand(1), fr, rem), uns, w);
   }
   case Instruction::Add:
   case Instruction::Sub:
@@ -856,7 +916,8 @@ AVp Engine::computeVal(const Value *V, Frame *fr, int rem) {
   case Instruction::Or:
   case Instruction::Xor:
     return mkBinop(I->getOpcodeName(), eval(I->getOperand(0), fr, rem),
-                   eval(I->getOperand(1), fr, rem));
+                   eval(I->getOperand(1), fr, rem), false,
+                   kind_ == 1 && I->getType()->isIntegerTy() ? I->getType()->getIntegerBitWidth() : 0);
   default:
     return unknownAV(std::string("value of ") + I->getOpcodeName());
   }

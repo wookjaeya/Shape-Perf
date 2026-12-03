@@ -8,6 +8,7 @@ from . import VERSION
 from .config import APP, CORE, IDENT, build_config
 from .contexts import Contexts
 from .facts import FactsSet, clean_file
+from .guards import NO_GUARDS, STATUSES, GuardEvaluator
 from .model import Model
 from .params import make as make_params
 from .startup import ENTRY_TYPES, load_modules_json, parse_startup
@@ -34,6 +35,8 @@ class Pass4:
         self.ctx = contexts
         self.params = params
         self.ev = Evaluator(facts, config, contexts, model, params)
+        self.ge = GuardEvaluator(self.ev, params)
+        self.pending = []  # (module, call, effect, actor, [events]) whose activity is computed after the keys
         self.events = []
         self.unresolved = []
         self.apis_not_in_model = {}
@@ -42,7 +45,16 @@ class Pass4:
     def actor_kind(self, actor):
         return self.config.actor_kind(actor) if actor else None
 
-    def emit(self, base, effect, vals, extra):
+    def emit(self, base, effect, vals, extra, origin=None):
+        first = len(self.events)
+        self._emit(base, effect, vals, extra)
+        if origin is None:
+            for ev in self.events[first:]:
+                ev["activity"] = dict(NO_GUARDS)
+        else:
+            self.pending.append(origin + (self.events[first:],))
+
+    def _emit(self, base, effect, vals, extra):
         alts = vals.list()
         res = vals.resolution()
         keys = [a.value for a in alts]
@@ -104,7 +116,7 @@ class Pass4:
                             "in_loop": bool(call.get("in_loop")), "result": call.get("result"),
                             "loc": _loc(call.get("site")),
                         }
-                        self.emit(base, effect, vals, extra)
+                        self.emit(base, effect, vals, extra, (m, call, effect, actor))
 
     def non_api_events(self):
         """Events of the model's non-API operations whose key is a field of a startup-script entry
@@ -175,9 +187,35 @@ class Pass4:
                                            "entry": (e["core"].origin or {}).get("global")} if e else None)}
                     self.emit(base, effect, v, extra)
 
+    def activities(self):
+        """Activity of every API event (design.md 3.10). Runs after all keys are resolved, with counters of its
+        own, so that the key resolution and its counts do not depend on it."""
+        key_stats = self.ev.stats
+        self.ev.stats = {"pass4_bound_hits": {"max_alts": 0, "max_depth": 0}, "extractor_cuts_seen": 0,
+                         "closed_world_parameters": 0, "table_rows_skipped": 0, "zero_alternatives_dropped": 0}
+        try:
+            for m, call, effect, actor, events in self.pending:
+                keys = [e["resource"]["key"] for e in events if e["resource"]["key"] is not None]
+                acts = self.ge.activities(m, call, effect, actor, keys)
+                for e in events:
+                    e["activity"] = acts.get(e["resource"]["key"]) or acts.get(None) or dict(NO_GUARDS)
+                    # how many events rest on each counted rule (the per-guard counters count a guard once,
+                    # without pinned rows)
+                    names = set()
+                    act = e["activity"]
+                    for g in (act.get("guards") or []) + ((act.get("callers") or {}).get("guards") or []):
+                        names |= set(g.get("counts") or {})
+                    tally = self.ge.stats.setdefault("events_by_counted_rule", {})
+                    for n in sorted(names):
+                        tally[n] = tally.get(n, 0) + 1
+        finally:
+            self.activity_evaluator_stats = self.ev.stats
+            self.ev.stats = key_stats
+
     def run(self):
         self.api_events()
         self.non_api_events()
+        self.activities()
         return self
 
 
@@ -241,6 +279,11 @@ def run_resolve(model_dir, facts_dir, modules_path, startup_path, outdir, params
                       unresolved_keys=len(p4.unresolved), table_images=sum(len(v) for v in p4.ev.images.values())),
         "seconds": round(time.time() - t0, 2),
     }
+    by_status = {s: 0 for s in STATUSES}
+    for e in p4.events:
+        st = (e.get("activity") or {}).get("status")
+        by_status[st] = by_status.get(st, 0) + 1
+    run["activity"] = dict(p4.ge.stats, events_by_status=by_status, evaluator=p4.activity_evaluator_stats)
     write_json(os.path.join(outdir, "run.json"), run)
     res = {"events": len(p4.events), "unresolved_keys": len(p4.unresolved), "apps": len(config.apps),
            "core_services": len(config.cores), "roots": len(ctx.roots), "outdir": outdir}

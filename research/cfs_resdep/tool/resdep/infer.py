@@ -108,6 +108,59 @@ def provider_starts_consumer(p, c):
     return isinstance(fn, dict) and fn.get("runs_in") == "new task" and str(p.key) == str(c.actor)
 
 
+ACTIVITY_STATUSES = ("on", "off", "some", "undecided", "ungated")
+
+
+def event_status(ev):
+    """Activity status of an event (design.md 3.10); an event without the field is not gated."""
+    a = ev.get("activity") if isinstance(ev, dict) else None
+    st = a.get("status") if isinstance(a, dict) else None
+    return st if st in ACTIVITY_STATUSES else "ungated"
+
+
+def relation_activity(provider, consumer):
+    """Activity of a relation from the events of its two sides (None: the side has no event).
+
+    off: a side is off. ungated: no side is gated by a configuration guard. on: no side is off, some or
+    undecided and at least one is on. Otherwise undecided when a side is undecided, else some.
+    `decided_by` names the sides that give the status."""
+    sides = {"provider": event_status(provider) if provider is not None else None,
+             "consumer": event_status(consumer) if consumer is not None else None}
+    present = {k: v for k, v in sides.items() if v is not None}
+    vals = list(present.values())
+    if "off" in vals:
+        status = "off"
+    elif all(v == "ungated" for v in vals):
+        status = "ungated"
+    elif "undecided" in vals:
+        status = "undecided"
+    elif "some" in vals:
+        status = "some"
+    else:
+        status = "on"
+    out = {"status": status, "provider": sides["provider"], "consumer": sides["consumer"],
+           "decided_by": [k for k in ("provider", "consumer") if present.get(k) == status]}
+    basis = []
+    for ev in (provider, consumer):
+        b = ((ev or {}).get("activity") or {}).get("basis")
+        if b and b not in basis:
+            basis.append(b)
+    out["basis"] = "; ".join(basis) if basis else None
+    writers = sum(len(((ev or {}).get("activity") or {}).get("other_writers") or []) for ev in (provider, consumer))
+    out["other_writers"] = writers
+    return out
+
+
+def activity_counts(rows):
+    """{status: {level: {layer: count}}} of relation rows."""
+    out = {}
+    for r in rows:
+        st = (r.get("activity") or {}).get("status") or "ungated"
+        d = out.setdefault(st, {}).setdefault(str(r.get("level")), {})
+        d[str(r.get("layer"))] = d.get(str(r.get("layer")), 0) + 1
+    return out
+
+
 def relation_layer(k1, k2):
     kinds = {k1, k2}
     if kinds == {"app"}:
@@ -257,6 +310,7 @@ class Inference:
             "checks": checks,
             "removals": removals,
             "why_unknown": None,
+            "activity": relation_activity(p.ev, c.ev),
         }
         if same_actor:
             rel["same_task"] = bool(set(p.ev.get("tasks") or []) & set(c.ev.get("tasks") or []))
@@ -310,6 +364,7 @@ class Inference:
                                 "provider_api": a.ev.get("api") or a.ev.get("non_api_op"),
                                 "consumer_api": b.ev.get("api") or b.ev.get("non_api_op"),
                                 "checks": None, "removals": [], "why_unknown": None,
+                                "activity": relation_activity(a.ev, b.ev),
                                 "note": "no post/pre connection; provider and consumer are the two events in the order of events.jsonl",
                             })
             # consumers without any provider in the configuration
@@ -331,6 +386,7 @@ class Inference:
                         "consumer_on_failure": consumer_on_failure(c.ev),
                         "providers_with_unresolved_key": unresolved_providers,
                         "initial_state_in_model": init_ok is not None,
+                        "activity": relation_activity(None, c.ev),
                         "loc": c.ev.get("loc"),
                     })
         # consumers whose key is not resolved
@@ -352,6 +408,7 @@ class Inference:
                     "candidate_providers": candidates[:50],
                     "removals": [],
                     "why_unknown": (c.ev.get("resource") or {}).get("why_unknown") or "key not resolved",
+                    "activity": relation_activity(None, c.ev),
                 })
         return self
 
@@ -368,13 +425,23 @@ def run_infer(model_dir, events_path, outdir, options=None):
     levels = {}
     for r in inf.relations:
         levels[r["level"]] = levels.get(r["level"], 0) + 1
+    by_activity = {}
+    for r in inf.relations:
+        st = r["activity"]["status"]
+        by_activity[st] = by_activity.get(st, 0) + 1
     run = {"pass": 5, "tool": {"name": "resdep", "version": VERSION},
            "inputs": {"model": os.path.abspath(model_dir), "events": os.path.abspath(events_path)},
            "options": inf.options,
            "counts": dict(inf.counts, relations=len(inf.relations), relations_by_level=levels,
                           unprovided=len(inf.unprovided), same_actor_rows=len(inf.same_actor)),
+           "activity": {"relations_by_status": by_activity,
+                        "relations_status_level_layer": activity_counts(inf.relations),
+                        "same_actor_status_level": {st: {lv: sum(d.values()) for lv, d in x.items()}
+                                                    for st, x in activity_counts(inf.same_actor).items()},
+                        "unprovided_by_status": {st: sum(sum(d.values()) for d in x.values())
+                                                 for st, x in activity_counts(inf.unprovided).items()}},
            "events_without_model_effect": inf.no_effect[:100],
            "seconds": round(time.time() - t0, 2)}
     write_json(os.path.join(outdir, "infer_run.json"), run)
-    return {"relations": len(inf.relations), "by_level": levels, "same_actor_rows": len(inf.same_actor),
-            "unprovided": len(inf.unprovided), "outdir": outdir}
+    return {"relations": len(inf.relations), "by_level": levels, "by_activity": by_activity,
+            "same_actor_rows": len(inf.same_actor), "unprovided": len(inf.unprovided), "outdir": outdir}

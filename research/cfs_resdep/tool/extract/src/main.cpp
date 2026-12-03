@@ -180,6 +180,8 @@ int main(int argc, char **argv) {
   E.emitGlobals(globals);
   E.cutCount = hits; // marks inside initializers are not analysis results
   E.counting = false;
+  std::string stores;
+  E.emitStores(stores);
   E.emitParams(params, passes);
 
   std::string out = "{\n\"module\":";
@@ -191,7 +193,7 @@ int main(int argc, char **argv) {
   out += ",\"input_sha256\":";
   jsonStr(out, sha);
   out += "},\n" + params + ",\n" + functions + ",\n" + calls + ",\n" + apiCalls + ",\n" + globals +
-         ",\n" + flows + "\n}\n";
+         ",\n" + flows + ",\n" + stores + "\n}\n";
 
   std::error_code EC;
   // Module names may contain '/' (tables/<name>): create the directory.

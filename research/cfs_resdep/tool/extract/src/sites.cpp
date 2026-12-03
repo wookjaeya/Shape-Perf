@@ -3,6 +3,7 @@
 #include "engine.h"
 
 #include "llvm/Analysis/LoopInfo.h"
+#include "llvm/Analysis/PostDominators.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/IR/Dominators.h"
@@ -78,10 +79,14 @@ void Engine::emitFunctions(std::string &o) {
   o += "\n]";
 }
 
+static void putCallGuards(Engine &E, const CallBase *CB, DominatorTree &DT, std::string &o);
+
 void Engine::emitCalls(std::string &o) {
   o += "\"calls\":[";
   bool first = true;
   KindScope ks(*this, 0);
+  const Function *domF = nullptr;
+  std::unique_ptr<DominatorTree> DT;
   for (const Function &F : M) {
     if (F.isDeclaration())
       continue;
@@ -119,6 +124,18 @@ void Engine::emitCalls(std::string &o) {
       if (!G) {
         o += ",\"target\":";
         putAV(o, *eval(CB->getCalledOperand(), nullptr, B.maxDepth));
+      }
+      if (G && !G->isDeclaration() && !apis.count(G->getName().str())) {
+        // the conditions under which a function of the module is called (design.md 3.10)
+        if (&F != domF) {
+          domF = &F;
+          DT = std::make_unique<DominatorTree>(const_cast<Function &>(F));
+        }
+        KindScope kg(*this, 1);
+        bool wasCounting = counting;
+        counting = false;
+        putCallGuards(*this, CB, *DT, o);
+        counting = wasCounting;
       }
       o += "}";
     }
@@ -228,7 +245,29 @@ struct Guard {
   bool uns = false;
   bool taken = false;
   Site site;
+  unsigned bits = 0;     // width of the compared values
+  char lext = 0, rext = 0; // 'z' or 's': the operand is a zero or sign extension of a narrower value
+  bool isSwitch = false;
+  std::string lvar, rvar; // the operand is this index variable (Step::vid)
+  bool gap = false;       // stores: a branch between two dominators of the store, not a dominating edge
 };
+
+unsigned widthOf(const Engine &E, const Value *V) {
+  Type *t = V->getType();
+  if (t->isIntegerTy())
+    return t->getIntegerBitWidth();
+  if (t->isPointerTy())
+    return E.DL.getPointerSizeInBits();
+  return 0;
+}
+
+char extOf(const Value *V) {
+  if (isa<ZExtInst>(V))
+    return 'z';
+  if (isa<SExtInst>(V))
+    return 's';
+  return 0;
+}
 } // namespace
 
 static void condGuard(Engine &E, const Value *C, bool taken, const Instruction *at,
@@ -254,16 +293,25 @@ static void condGuard(Engine &E, const Value *C, bool taken, const Instruction *
     g.op = op;
     g.lhs = E.eval(IC->getOperand(0), nullptr, E.B.guardDepth);
     g.rhs = E.eval(IC->getOperand(1), nullptr, E.B.guardDepth);
+    g.bits = widthOf(E, IC->getOperand(0));
+    g.lext = extOf(IC->getOperand(0));
+    g.rext = extOf(IC->getOperand(1));
+    if (IC->getOperand(0)->getType()->isIntegerTy()) {
+      g.lvar = E.indexVar(IC->getOperand(0)).vid;
+      g.rvar = E.indexVar(IC->getOperand(1)).vid;
+    }
   } else {
     g.op = "ne";
     g.lhs = E.eval(C, nullptr, E.B.guardDepth);
     g.rhs = E.intAV(0, 1);
+    g.bits = widthOf(E, C);
+    g.lext = extOf(C);
   }
   out.push_back(std::move(g));
 }
 
-static void guardsFor(Engine &E, const CallBase *CB, DominatorTree &DT, std::vector<Guard> &out) {
-  const BasicBlock *B0 = CB->getParent();
+static void guardsFor(Engine &E, const Instruction *At, DominatorTree &DT, std::vector<Guard> &out) {
+  const BasicBlock *B0 = At->getParent();
   std::vector<const BasicBlock *> doms;
   for (auto *N = DT.getNode(B0); N; N = N->getIDom())
     doms.push_back(N->getBlock());
@@ -314,9 +362,163 @@ static void guardsFor(Engine &E, const CallBase *CB, DominatorTree &DT, std::vec
       g.site = E.siteOf(SW);
       g.lhs = E.eval(SW->getCondition(), nullptr, E.B.guardDepth);
       g.rhs = E.mkPhi(std::move(vals));
+      g.bits = widthOf(E, SW->getCondition());
+      g.lext = extOf(SW->getCondition());
+      g.isSwitch = true;
       out.push_back(std::move(g));
     }
   }
+}
+
+static void putGuards(Engine &E, std::string &o, const std::vector<Guard> &guards) {
+  o += "[";
+  for (size_t i = 0; i < guards.size(); ++i) {
+    if (i)
+      o += ",";
+    o += "{\"lhs\":";
+    E.putAV(o, *guards[i].lhs);
+    o += ",\"op\":";
+    jsonStr(o, guards[i].op);
+    o += ",\"rhs\":";
+    E.putAV(o, *guards[i].rhs);
+    o += guards[i].taken ? ",\"taken\":true" : ",\"taken\":false";
+    o += ",\"site\":";
+    E.putSite(o, guards[i].site);
+    if (guards[i].uns)
+      o += ",\"unsigned\":true";
+    if (guards[i].bits)
+      o += ",\"bits\":" + std::to_string(guards[i].bits);
+    if (guards[i].lext)
+      o += std::string(",\"lext\":\"") + guards[i].lext + "\"";
+    if (guards[i].rext)
+      o += std::string(",\"rext\":\"") + guards[i].rext + "\"";
+    if (guards[i].isSwitch)
+      o += ",\"switch\":true";
+    if (E.renderVars && !guards[i].lvar.empty()) {
+      o += ",\"lvar\":";
+      jsonStr(o, guards[i].lvar);
+    }
+    if (E.renderVars && !guards[i].rvar.empty()) {
+      o += ",\"rvar\":";
+      jsonStr(o, guards[i].rvar);
+    }
+    if (guards[i].gap)
+      o += ",\"gap\":true";
+    o += "}";
+  }
+  o += "]";
+}
+
+// Does the store run in every pass through its function (in every iteration of
+// its loops) in which its guards hold? `gaps` receives the branches that lie
+// between two dominators of the store without being a dominating edge (an early
+// return on an API result, for example): the answer is yes only if they all let
+// the store through. Calls are taken to return.
+static bool storeSure(Engine &E, const Instruction *S, DominatorTree &DT, PostDominatorTree &PDT,
+                      LoopInfo &LI, std::vector<Guard> &gaps) {
+  const BasicBlock *B = S->getParent();
+  if (!DT.getNode(B))
+    return false;
+  // every loop around the store leaves through its header only (no break, no return inside)
+  for (const Loop *L = LI.getLoopFor(B); L; L = L->getParentLoop()) {
+    SmallVector<BasicBlock *, 4> ex;
+    L->getExitingBlocks(ex);
+    if (ex.size() != 1 || ex[0] != L->getHeader())
+      return false;
+  }
+  std::vector<const BasicBlock *> chain;
+  for (auto *N = DT.getNode(B); N; N = N->getIDom())
+    chain.push_back(N->getBlock());
+  std::reverse(chain.begin(), chain.end());
+  const unsigned kMaxGap = 16;
+  for (size_t m = 0; m + 1 < chain.size(); ++m) {
+    const BasicBlock *X = chain[m], *Y = chain[m + 1];
+    if (PDT.dominates(Y, X))
+      continue;
+    const BasicBlock *from = X;
+    if (const auto *BI = dyn_cast<BranchInst>(X->getTerminator())) {
+      if (BI->isConditional() && BI->getSuccessor(0) != BI->getSuccessor(1)) {
+        bool t = DT.dominates(BasicBlockEdge(X, BI->getSuccessor(0)), B);
+        bool f = DT.dominates(BasicBlockEdge(X, BI->getSuccessor(1)), B);
+        if (t != f) {
+          const BasicBlock *Sx = BI->getSuccessor(t ? 0 : 1);
+          if (Sx == Y || PDT.dominates(Y, Sx))
+            continue;
+          from = Sx;
+        }
+      }
+    }
+    // The region between `from` and Y: its branches are the gap conditions.
+    if (LI.getLoopFor(Y) != LI.getLoopFor(X))
+      return false;
+    std::vector<const BasicBlock *> work{from};
+    std::set<const BasicBlock *> seen{from};
+    while (!work.empty()) {
+      const BasicBlock *R = work.back();
+      work.pop_back();
+      if (R == Y)
+        continue;
+      if (seen.size() > kMaxGap || LI.getLoopFor(R) != LI.getLoopFor(X))
+        return false;
+      const Instruction *T = R->getTerminator();
+      if (R != X || from == X) {
+        const auto *BI = dyn_cast<BranchInst>(T);
+        if (BI && BI->isConditional()) {
+          size_t before = gaps.size();
+          condGuard(E, BI->getCondition(), true, BI, gaps);
+          if (gaps.size() == before)
+            return false;
+          gaps.back().gap = true;
+        } else if (!BI && !isa<ReturnInst>(T) && !isa<UnreachableInst>(T)) {
+          return false;
+        }
+      }
+      for (const BasicBlock *N : successors(R))
+        if (seen.insert(N).second)
+          work.push_back(N);
+    }
+  }
+  return true;
+}
+
+static void putCallGuards(Engine &E, const CallBase *CB, DominatorTree &DT, std::string &o) {
+  std::vector<Guard> guards;
+  guardsFor(E, CB, DT, guards);
+  if (guards.empty())
+    return;
+  o += ",\"guards\":";
+  E.collectStores = true;
+  putGuards(E, o, guards);
+  E.collectStores = false;
+}
+
+void Engine::emitStores(std::string &o) {
+  o += "\"stores\":[";
+  KindScope ks(*this, 1);
+  // The guards of these stores are rendered without collecting further stores.
+  for (size_t i = 0; i < storeList.size(); ++i) {
+    const Instruction *S = storeList[i];
+    Function &F = const_cast<Function &>(*S->getFunction());
+    DominatorTree DT(F);
+    PostDominatorTree PDT(F);
+    LoopInfo LI(DT);
+    std::vector<Guard> guards, gaps;
+    guardsFor(*this, S, DT, guards);
+    bool sure = storeSure(*this, S, DT, PDT, LI, gaps);
+    if (sure)
+      for (Guard &g : gaps)
+        guards.push_back(std::move(g));
+    o += i ? ",\n" : "\n";
+    o += "{\"sid\":" + std::to_string(i) + ",\"in\":";
+    jsonStr(o, F.getName());
+    o += ",\"site\":";
+    putSite(o, siteOf(S));
+    o += sure ? ",\"sure\":true" : ",\"sure\":false";
+    o += ",\"guards\":";
+    putGuards(*this, o, guards);
+    o += "}";
+  }
+  o += "\n]";
 }
 
 // ---------------------------------------------------------------- API calls
@@ -434,24 +636,10 @@ void Engine::emitApiCalls(std::string &o) {
 
       std::vector<Guard> guards;
       guardsFor(*this, CB, *DT, guards);
-      o += ",\"guards\":[";
-      for (size_t i = 0; i < guards.size(); ++i) {
-        if (i)
-          o += ",";
-        o += "{\"lhs\":";
-        putAV(o, *guards[i].lhs);
-        o += ",\"op\":";
-        jsonStr(o, guards[i].op);
-        o += ",\"rhs\":";
-        putAV(o, *guards[i].rhs);
-        o += guards[i].taken ? ",\"taken\":true" : ",\"taken\":false";
-        o += ",\"site\":";
-        putSite(o, guards[i].site);
-        if (guards[i].uns)
-          o += ",\"unsigned\":true";
-        o += "}";
-      }
-      o += "]";
+      o += ",\"guards\":";
+      collectStores = true;
+      putGuards(*this, o, guards);
+      collectStores = false;
     }
     o += ",\"in_loop\":";
     o += LI->getLoopFor(CB->getParent()) ? "true" : "false";

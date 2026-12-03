@@ -34,6 +34,20 @@ DEFAULTS = {
     # from a read that an API call wrote exactly through an out argument ("drop_when_exact_api_out"), or
     # kept ("keep"). Every drop is counted (run.json stats.weak_sources_dropped).
     "weak_sources": "drop_when_exact_api_out",
+    # Guards (design.md 3.10). A location that a configuration value is copied into also has its initial zero
+    # (zero initializer, memset to zero). "drop_when_copy_proven": the zero is left out of the verdict only when
+    # a copying store is proven to run for the row that is read (the extractor's "sure" and the store's own
+    # guards under the same row); "keep": the zero is always a possible value; "drop_when_config_source": the
+    # zero is left out whenever a copy exists (no proof; the first version of the rule). Kept and dropped zeros
+    # are counted (run.json activity.initial_zero_sources_kept / _dropped).
+    "guard_initial_zero": "drop_when_copy_proven",
+    # Guards in the callers: how many call levels above the function of an API call are looked at.
+    "caller_guard_depth": 3,
+    # Bound on the row assignments tried for one call when the key and a guard use the same index variable.
+    "max_rows": 256,
+    # Values of each guard operand and run-time writers listed in an event (the totals are recorded).
+    "guard_values_shown": 8,
+    "guard_writers_shown": 16,
 }
 
 

@@ -18,6 +18,11 @@ EXTRACTOR_BOUNDS = ("max_alts", "max_nodes", "max_depth", "guard_depth")
 RUNTIME_WHY = ("loop-carried value", "cyclic value", "indirect call")
 
 
+# Prefix of a count that a read under a guard leaves when it reached a configuration object (a default table
+# image, an initialised global), whether or not a value came out of it.
+CONFIG_READ = "config_read:"
+
+
 class Alt:
     __slots__ = ("value", "may", "source")
 
@@ -75,17 +80,31 @@ class Vals:
 
 
 class Env:
-    __slots__ = ("module", "func", "actor", "depth", "bindings")
+    """Where a value is evaluated.
 
-    def __init__(self, module, func=None, actor=None, depth=0, bindings=None):
+    rows:  None, or {index variable: row} for the index variables of the function `func` that are pinned
+           to one row (design.md 3.10). The pins hold along SSA values only: a value that was read back
+           from memory is evaluated with the pins that its writer's destination transfers (Evaluator._src_env).
+    guard: the value is an operand of a guard: rows of a table that are all zero are values too."""
+    __slots__ = ("module", "func", "actor", "depth", "bindings", "rows", "guard")
+
+    def __init__(self, module, func=None, actor=None, depth=0, bindings=None, rows=None, guard=False):
         self.module = module
         self.func = func
         self.actor = actor
         self.depth = depth
         self.bindings = bindings
+        self.rows = rows
+        self.guard = guard
 
     def deeper(self, module=None, func=None):
-        return Env(module or self.module, func or self.func, self.actor, self.depth + 1, self.bindings)
+        return Env(module or self.module, func or self.func, self.actor, self.depth + 1, self.bindings,
+                   self.rows, self.guard)
+
+    def caller(self, module, func, keep_rows=False):
+        """Environment of a call site of the current function: the pins of this function do not hold there."""
+        return Env(module, func, self.actor, self.depth + 1, self.bindings,
+                   self.rows if keep_rows and func != self.func else None, self.guard)
 
 
 # ---------------------------------------------------------------------- C format strings
@@ -164,11 +183,14 @@ def _element_at(arr, idx):
     return {"k": "zeros", "n": 1}
 
 
-def read_path(init, path, bits=None):
+def read_path(init, path, bits=None, rows=None, keep_zero=False, extents=None):
     """Values at `path` inside an initializer. Returns (values, skipped zero rows, problems).
 
     With `bits` (the width of the load), an aggregate at the end of the path is read at its first
-    member, repeatedly: a load from the start of an aggregate reads its first member."""
+    member, repeatedly: a load from the start of an aggregate reads its first member.
+    rows:      {index variable: row}; a variable index step that carries a pinned variable reads that row only.
+    keep_zero: rows that are all zero are read as the value 0 instead of being skipped.
+    extents:   {index variable: length}, filled with the lengths of the arrays that each variable indexes."""
     values, problems = [], []
     skipped = [0]
 
@@ -219,7 +241,7 @@ def read_path(init, path, bits=None):
         k = node.get("k")
         if k == "zeros":
             # the rest of the path lies inside a zero block
-            if any(isinstance(p, dict) and p.get("index") == "*" for p in path[i:]):
+            if not keep_zero and any(isinstance(p, dict) and p.get("index") == "*" for p in path[i:]):
                 skipped[0] += 1
             else:
                 values.append(0)
@@ -237,9 +259,20 @@ def read_path(init, path, bits=None):
         elif "index" in el:
             idx = el["index"]
             if k == "array":
-                if idx == "*":
+                var = el.get("var") if idx == "*" else None
+                if var is not None and extents is not None and isinstance(node.get("len"), int):
+                    extents[var] = max(extents.get(var, 0), node["len"])
+                if var is not None and rows and var in rows:
+                    row = rows[var]
+                    if 0 <= row < node.get("len", row + 1):
+                        e = _element_at(node, row)
+                        if is_zero(e) and not keep_zero:
+                            skipped[0] += 1
+                        else:
+                            rec(e, i + 1, False)
+                elif idx == "*":
                     for e, n in _elements(node):
-                        if is_zero(e):
+                        if is_zero(e) and not keep_zero:
                             skipped[0] += n
                         else:
                             rec(e, i + 1, False)
@@ -248,6 +281,9 @@ def read_path(init, path, bits=None):
                 else:
                     problems.append(f"index {idx!r}")
             elif first and idx in (0, "*"):
+                # a pointer to one object read as a sequence: the object is row 0, there is no other row here
+                if idx == "*" and rows and rows.get(el.get("var"), 0) != 0:
+                    return
                 rec(node, i + 1, False)
             else:
                 problems.append(f"index {idx!r} of a {k!r} value")
@@ -269,8 +305,88 @@ def combine_paths(p1, p2):
     return p1 + p2
 
 
+PATH_NOTES = ("var", "n")
+# Notes that the extractor adds to a writer: where it wrote ("dst"), in which function ("in") and the number
+# of its record in the section "stores" ("sid"). None of them is part of the identity of a value.
+WRITER_KEYS = ("store", "copy_from", "passed_to", "fmt")
+WRITER_NOTES = ("dst", "in", "sid")
+
+
+def strip_vars(x):
+    """A value without the index variable notes of its path steps ({"index":"*","var":..,"n":..}) and without
+    the destination notes of its writers ("dst", "in"): the form that identities are compared in."""
+    if isinstance(x, list):
+        return [strip_vars(e) for e in x]
+    if isinstance(x, dict):
+        if x.get("index") == "*" and ("var" in x or "n" in x):
+            return {"index": "*"}
+        writer = any(k in x for k in WRITER_KEYS)
+        return {k: strip_vars(v) for k, v in x.items() if not (writer and k in WRITER_NOTES)}
+    return x
+
+
+def has_vars(x):
+    if isinstance(x, list):
+        return any(has_vars(e) for e in x)
+    if isinstance(x, dict):
+        return (x.get("index") == "*" and "var" in x) or any(has_vars(v) for v in x.values())
+    return False
+
+
+def star_in_base(loc):
+    """True when the base of a location is itself reached through a variable index."""
+    base = loc.get("base") if isinstance(loc, dict) else None
+    while isinstance(base, dict):
+        inner = base.get("loc")
+        if not isinstance(inner, dict):
+            return base.get("k") not in ("load", "addr")
+        if any(isinstance(p, dict) and p.get("index") == "*" for p in inner.get("path") or []):
+            return True
+        base = inner.get("base")
+    return False
+
+
+def align_rows(read_path_, rows, dst_path, func):
+    """Pins that a read of `read_path_` under the pins `rows` gives to the index variables (of function
+    `func`) of a writer's destination path `dst_path` on the same base.
+
+    Returns None when the writer cannot have written the row that is read (a constant index that is another
+    row), else {variable: row}. Paths of different shape transfer nothing."""
+    out = {}
+    rp, dp = list(read_path_ or []), list(dst_path or [])
+    if len(rp) != len(dp):
+        return out
+    for r, d in zip(rp, dp):
+        if not isinstance(r, dict) or not isinstance(d, dict):
+            return {}
+        if "index" in r and "index" in d:
+            ri, di = r["index"], d["index"]
+            row = ri if isinstance(ri, int) else (rows or {}).get(r.get("var")) if ri == "*" else None
+            if isinstance(di, int):
+                if isinstance(row, int) and row != di:
+                    return None
+            elif di == "*":
+                var = d.get("var")
+                if isinstance(row, int) and isinstance(var, str) and var.startswith(str(func) + ":"):
+                    if out.get(var, row) != row:
+                        return {}
+                    out[var] = row
+            else:
+                return {}
+        elif "field" in r and "field" in d:
+            if r["field"] != d["field"]:
+                return {}
+        elif "offset" in r and "offset" in d:
+            if r["offset"] != d["offset"]:
+                return {}
+        else:
+            return {}
+    return out
+
+
 def loc_id(loc):
     """Identity of a location: the address of a first member is the address of its container."""
+    loc = strip_vars(loc)
     base = loc.get("base") if isinstance(loc, dict) else None
     path = list((loc or {}).get("path") or [])
     while path and isinstance(path[-1], dict) and (path[-1].get("field") == 0 or path[-1].get("index") == 0):
@@ -302,6 +418,7 @@ class Evaluator:
         self.stats = {"pass4_bound_hits": {"max_alts": 0, "max_depth": 0}, "extractor_cuts_seen": 0,
                       "closed_world_parameters": 0, "table_rows_skipped": 0, "zero_alternatives_dropped": 0}
         self.key_cache = {}
+        self.extents = {}  # index variable -> length of the longest array it was seen to index
         self.bind_cache = {}
         self.load_cache = {}
         self.images = self._image_index()
@@ -413,7 +530,7 @@ class Evaluator:
                 continue
             for a in args:
                 if a.get("index") == index:
-                    with_args.append((a.get("value"), Env(cm, c["caller"], env.actor, env.depth + 1, env.bindings)))
+                    with_args.append((a.get("value"), env.caller(cm, c["caller"])))
         if without:
             v.why(CAT_PARAM, f"parameter {index} of {func}: {without} call site(s) without recorded arguments")
         if not sites and not av.get("cut"):
@@ -496,7 +613,28 @@ class Evaluator:
         else:
             v.why(CAT_UNSUPPORTED, f"source {sorted(s)}")
 
-    def _strong(self, srcs, v):
+    def _src_env(self, s, loc, env):
+        """Environment for the value of writer `s` of the location `loc` that is read under `env`.
+
+        Without pinned rows this is `env`. With pinned rows, the pins of the reader say nothing about the
+        index variables at the writer: only the pins that the writer's destination path gives are kept
+        (a writer `Dst[v].x = ...` read at row r wrote it with v == r). Returns None when the writer cannot
+        have written the row that is read."""
+        if env.rows is None:
+            return env
+        rows = {}
+        if isinstance(s, dict) and isinstance(loc, dict) and "dst" in s and not s.get("scope") \
+                and not star_in_base(loc):
+            rows = align_rows(loc.get("path"), env.rows, s.get("dst"), s.get("in"))
+            if rows is None:
+                self.stats["row_writers_skipped"] = self.stats.get("row_writers_skipped", 0) + 1
+                return None
+            if rows:
+                self.stats["row_pins_through_writers"] = self.stats.get("row_pins_through_writers", 0) + 1
+        return Env(env.module, s.get("in") if isinstance(s, dict) and s.get("in") else env.func, env.actor,
+                   env.depth, env.bindings, rows, env.guard)
+
+    def _strong(self, srcs, v, stat="weak_sources_dropped"):
         """Sources of a read without the weak ones: when an API call wrote this exact location through an
         out argument, writes whose extent the extractor could not bound (scope maybe_enclosing, a write
         through the folded address of the first member of an enclosing object) are dropped
@@ -509,7 +647,7 @@ class Evaluator:
         if len(out) != len(srcs):
             n = len(srcs) - len(out)
             v.count("weak_sources_dropped", n)
-            self.stats["weak_sources_dropped"] = self.stats.get("weak_sources_dropped", 0) + n
+            self.stats[stat] = self.stats.get(stat, 0) + n
         return out
 
     def _load(self, av, env, v):
@@ -520,7 +658,9 @@ class Evaluator:
         if isinstance(base, dict):
             self._pointer_read(base, path, env, v, bits)
         for s in srcs:
-            self._src_value(s, env, v)
+            senv = self._src_env(s, loc, env)
+            if senv is not None:
+                self._src_value(s, senv, v)
         if not srcs and not isinstance(base, dict):
             if isinstance(base, str) and base.startswith("@"):
                 self._global_init(base[1:], path, env, v, bits)
@@ -532,7 +672,9 @@ class Evaluator:
         base, path = loc.get("base"), loc.get("path") or []
         srcs = self._strong(av.get("from") or [], v)
         for s in srcs:
-            self._src_value(s, env, v)
+            senv = self._src_env(s, loc, env)
+            if senv is not None:
+                self._src_value(s, senv, v)
         if isinstance(base, dict):
             self._pointer_read(base, path, env, v)
         elif srcs:
@@ -547,7 +689,9 @@ class Evaluator:
         if not g or g.get("init") is None:
             v.why(CAT_UNSUPPORTED, f"no initializer of {name} in the facts")
             return
-        vals, skipped, problems = read_path(g["init"], path, bits)
+        vals, skipped, problems = read_path(g["init"], path, bits, env.rows, env.guard, self.extents)
+        if env.guard and not is_zero(g["init"]):
+            v.count(CONFIG_READ + f"initializer of {name}")
         for p in problems:
             v.why(CAT_UNSUPPORTED, f"initializer of {name}: {p}")
         if skipped:
@@ -643,12 +787,18 @@ class Evaluator:
                     elif is_zero(inner):
                         continue  # null pointer before the pointer is set
                     else:
+                        # the pointer was computed where it was stored: its own index variables are not
+                        # the reader's (the reader's pins hold for the reader's path only)
+                        if env.rows is not None and has_vars(inner):
+                            inner = strip_vars(inner)
                         self._pointer_read(inner, path, env, v, bits)
         elif k == "phi":
             for a in ptr.get("alts") or []:
                 self._pointer_read(a, path, env, v, bits)
         elif k == "param":
             for a, cenv in self._param_avs(ptr, env, v):
+                if env.rows is not None and cenv.func != env.func:
+                    cenv.rows = env.rows  # the path below the parameter is the reader's
                 self._pointer_read(a, path, cenv, v, bits)
         elif k == "ret":
             v.why(CAT_RUNTIME, f"read through a pointer returned by {ptr.get('callee')}")
@@ -667,12 +817,19 @@ class Evaluator:
         if spec.get("what") in self.params["content_out_whats"]:
             effect = self.model.effects(call["api"])[0]
             keys = self.effect_keys(env.module, call, effect, env.actor, env.depth + 1)
+            if env.guard and keys.reasons:
+                # the table is not known: it may be one with a default image
+                v.count(CONFIG_READ + "a table whose name is not resolved")
             for r in keys.reasons:
                 v.why(r[0], f"table of {call['id']}: {r[1]}")
             for kalt in keys.list():
                 images = self.images.get(kalt.value)
                 if not images:
-                    v.why(CAT_UNSUPPORTED, f"no default table image named {kalt.value}")
+                    if env.guard:
+                        # under a guard: a table that the program fills itself is program state
+                        v.why(CAT_RUNTIME, f"contents of the table {kalt.value}, which has no default image")
+                    else:
+                        v.why(CAT_UNSUPPORTED, f"no default table image named {kalt.value}")
                     continue
                 if len(images) > 1:
                     files = self._loaded_files(env.module, kalt.value, env.actor)
@@ -688,7 +845,9 @@ class Evaluator:
                     if not g or g.get("init") is None:
                         v.why(CAT_UNSUPPORTED, f"object {img['object']} of image {img['module']} not in the facts")
                         continue
-                    vals, skipped, problems = read_path(g["init"], path, bits)
+                    vals, skipped, problems = read_path(g["init"], path, bits, env.rows, env.guard, self.extents)
+                    if env.guard:
+                        v.count(CONFIG_READ + f"default table image {kalt.value}")
                     for p in problems:
                         v.why(CAT_UNSUPPORTED, f"default table image {kalt.value}: {p}")
                     if skipped:
@@ -799,6 +958,11 @@ class Evaluator:
     # ------------------------------------------------------------------ locations
 
     def loc_ids(self, av, env, v):
+        return [lid for lid, _loc in self.loc_pairs(av, env, v)]
+
+    def loc_pairs(self, av, env, v, direct=True):
+        """[(identity, location or None)]: the location (with its index variables) is given for an address
+        that the value is directly, not for one that was read back from memory or came from a caller."""
         out = []
         if self._too_deep(env, v):
             return out
@@ -807,23 +971,23 @@ class Evaluator:
             return out
         k = av.get("k")
         if k == "addr":
-            out.append(loc_id(av.get("loc") or {}))
+            out.append((loc_id(av.get("loc") or {}), (av.get("loc") or {}) if direct else None))
         elif k == "phi":
             for a in av.get("alts") or []:
-                out += self.loc_ids(a, env, v)
+                out += self.loc_pairs(a, env, v, direct)
         elif k == "load":
-            out.append(canon(av))
+            out.append((canon(strip_vars(av)), None))
             for s in av.get("from") or []:
                 inner = s.get("store", s.get("init", s.get("copy_from"))) if isinstance(s, dict) else None
                 if isinstance(inner, dict) and inner.get("k") in ("addr", "phi", "load") and not is_zero(inner):
-                    out += self.loc_ids(inner, env, v)
+                    out += self.loc_pairs(inner, env, v, False)
         elif k == "param":
             for a, cenv in self._param_avs(av, env, v):
-                out += self.loc_ids(a, cenv, v)
+                out += self.loc_pairs(a, cenv, v, False)
         elif k == "ret" and isinstance(av.get("site"), dict):
             # a buffer returned by one call site (e.g. an allocated message buffer): the call site is the
             # identity of the buffer within the module
-            out.append(canon({"ret": av.get("callee"), "site": av.get("site")}))
+            out.append((canon({"ret": av.get("callee"), "site": av.get("site")}), None))
         else:
             v.why(CAT_UNSUPPORTED, f"location of kind {k!r}")
         return out
@@ -839,29 +1003,44 @@ class Evaluator:
             loc_arg, _key_arg = b
             av = next((a.get("value") for a in call.get("args") or [] if a.get("index") == loc_arg), None)
             scratch = Vals()
-            for lid in set(self.loc_ids(av, Env(module, call["caller"]), scratch)):
-                idx.setdefault(lid, []).append(call)
+            seen = set()
+            for lid, loc in self.loc_pairs(av, Env(module, call["caller"]), scratch):
+                if lid not in seen:
+                    seen.add(lid)
+                    idx.setdefault(lid, []).append((call, loc))
         self.bind_cache[module.name] = idx
         return idx
 
     def location_keys(self, av, env, rtype):
         v = Vals()
-        ids = list(dict.fromkeys(self.loc_ids(av, env, v)))
-        found = []
-        for lid in ids:
-            for call in self._binds(env.module).get(lid, []):
+        pairs = self.loc_pairs(av, env, v)
+        ids = list(dict.fromkeys(lid for lid, _l in pairs))
+        found, bind_rows = [], {}
+        for lid, rloc in pairs:
+            for call, bloc in self._binds(env.module).get(lid, []):
                 if call not in found:
                     found.append(call)
+                if env.rows is not None:
+                    # pins of the reader carried to the index variables of the bind call's location argument
+                    # (the bind call wrote row r of the buffer array with its variable equal to r)
+                    rows = {}
+                    if rloc is not None and bloc is not None and not star_in_base(rloc):
+                        rows = align_rows(rloc.get("path"), env.rows, bloc.get("path"), call["caller"])
+                    old = bind_rows.get(call["id"], rows)
+                    bind_rows[call["id"]] = rows if rows == old else {}
         if not found:
             if ids:
                 v.why(CAT_UNSUPPORTED, "no bind call on the location")
             return v
         for call in found:
+            if env.rows is not None and bind_rows.get(call["id"]) is None:
+                continue  # this bind call is on another row
             effects = [e for e in self.model.effects(call["api"]) if e.resource == rtype]
             loc_arg, key_arg = self.model.binds(call["api"])
             spec = self.model.args_by_index(call["api"]).get(key_arg) or {}
             kav = next((a.get("value") for a in call.get("args") or [] if a.get("index") == key_arg), None)
-            raw = self.value(kav, Env(env.module, call["caller"], env.actor, env.depth + 1, env.bindings))
+            raw = self.value(kav, Env(env.module, call["caller"], env.actor, env.depth + 1, env.bindings,
+                                      bind_rows.get(call["id"]) if env.rows is not None else None))
             keys = self.normalize(raw, spec.get("normalize") or "{value}", env.actor)
             if not effects and rtype != (self.model.api(call["api"]) or {}).get("resource"):
                 v.why(CAT_UNSUPPORTED, f"bind {call['api']} is not on {rtype}")
@@ -973,7 +1152,22 @@ class Evaluator:
                 v.add(Alt(k, True if (len(linked) > 1 or p.may) else False, src))
         return v
 
-    def effect_keys(self, module, call, effect, actor, depth=0):
+    def effect_keys(self, module, call, effect, actor, depth=0, rows=None):
+        """Keys of one effect of a call. With `rows` ({index variable of the caller: row}) the key is the one
+        of those rows; such a request is not cached."""
+        if rows is not None:
+            env = Env(module, call["caller"], actor, depth, None, rows)
+            kf = effect.key
+            if kf["kind"] != "arg":
+                return self.effect_keys(module, call, effect, actor, depth)
+            av = next((a.get("value") for a in call.get("args") or [] if a.get("index") == kf["index"]), None)
+            if av is None:
+                return self.effect_keys(module, call, effect, actor, depth)
+            if kf.get("via") == "handle":
+                return self.handle_keys(av, env, effect.resource)
+            if kf.get("via") == "location":
+                return self.location_keys(av, env, effect.resource)
+            return self.normalize(self.value(av, env), kf.get("normalize") or "{value}", actor)
         ck = (module.name, call["id"], effect.name, effect.index, actor)
         if ck in self.key_cache:
             cached = self.key_cache[ck]

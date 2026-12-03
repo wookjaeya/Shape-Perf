@@ -64,6 +64,8 @@ class ModuleFacts:
             n = require(g, "name", f"facts {where}: globals[{i}]")
             self.globals[n] = g
         self.param_flows = data.get("param_flows") or []
+        # stores that guard operands list as writers, with the guards of each store (design.md 3.10)
+        self.stores = {st.get("sid"): st for st in data.get("stores") or [] if isinstance(st, dict)}
         # functions whose address is taken inside this module
         self.address_taken = set()
         for c in self.calls:

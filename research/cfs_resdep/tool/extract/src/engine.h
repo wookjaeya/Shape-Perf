@@ -5,10 +5,12 @@
 
 #include "llvm/ADT/StringRef.h"
 #include "llvm/IR/DataLayout.h"
+#include "llvm/IR/Dominators.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Operator.h"
 
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -80,6 +82,17 @@ struct Bounds {
 
 enum class Rel { None, Exact, Enclosing, Part };
 
+// The index variable of a variable index step (see Step::var).
+struct VarSpec {
+  const llvm::Value *root = nullptr;
+  std::string vid;      // name of an integer index
+  bool ptrIv = false;   // a pointer that a loop advances: the name is ivPrefix + first element + ":" + step
+  std::string ivPrefix;
+  int64_t ivStep = 0;
+};
+// Which index variables stay on a value (the argument is Step::var).
+using VarKeep = std::function<bool(const llvm::Value *)>;
+
 class Engine {
 public:
   Engine(llvm::Module &M, std::string modName, std::map<std::string, ApiSpec> apis, Bounds b);
@@ -90,6 +103,17 @@ public:
   // --- pointer layer (ptr.cpp)
   PVs evalPtr(const llvm::Value *V, Frame *fr, int rem);
   bool applyGEP(Addr &A, const llvm::GEPOperator *G);
+  // Index variables (ptr.cpp)
+  VarSpec indexVar(const llvm::Value *idx);
+  std::string ivPrefix(const llvm::PHINode *PN);
+  static std::string addrVarKey(const Addr &A);
+  static bool stripAddr(Addr &A, const VarKeep &keep);
+  void stripPVs(PVs &pvs, const VarKeep &keep);
+  AVp stripAV(const AVp &a, const VarKeep &keep, bool deep = false);
+  static bool avHasVars(const AV &a);
+  VarKeep keepAcrossPhi(const llvm::PHINode *PN);
+  static VarKeep keepOfCaller(const llvm::CallBase *CB, const llvm::Function *callee);
+  const llvm::DominatorTree &domTree(const llvm::Function *F);
   bool addOffset(Addr &A, int64_t c);
   static std::vector<Step> canonPath(const std::vector<Step> &p);
   static bool constPath(const Addr &A);
@@ -119,8 +143,9 @@ public:
   AVp paramLeaf(const llvm::Function *F, unsigned idx, const std::string &cut = "") const;
   AVp retAV(const llvm::CallBase *CB, const std::string &cut = "");
   AVp mkPhi(std::vector<AVp> alts);
-  AVp mkBinop(const std::string &op, AVp l, AVp r, bool isUnsigned = false);
+  AVp mkBinop(const std::string &op, AVp l, AVp r, bool isUnsigned = false, unsigned bits = 0);
   const std::string &avKey(const AVp &a) const;
+  const std::string &avKey0(const AVp &a) const;
   Site siteOf(const llvm::Instruction *I) const;
   const std::string &boundName() const { return kind_ == 0 ? kMaxDepth : kGuardDepth; }
 
@@ -140,6 +165,7 @@ public:
   void emitCalls(std::string &out);
   void emitGlobals(std::string &out);
   void emitParams(std::string &out, const std::vector<std::string> &passes);
+  void emitStores(std::string &out);
 
   // --- rendering (render.cpp)
   void putAV(std::string &o, const AV &a);
@@ -176,6 +202,12 @@ public:
   std::vector<AvFlow> avFlows;
   static void paramLeaves(const AV &a, std::set<std::pair<std::string, unsigned>> &out);
   bool counting = false;
+  bool renderVars = true;
+  // Stores listed as writers inside guard operands (render.cpp gives them "sid").
+  bool collectStores = false;
+  std::map<const llvm::Instruction *, unsigned> storeIds;
+  std::vector<const llvm::Instruction *> storeList;
+  int kind() const { return kind_; }
 
   static const std::string kMaxDepth, kGuardDepth, kMaxAlts, kMaxNodes;
 
@@ -208,6 +240,8 @@ private:
   std::set<std::pair<const llvm::Function *, unsigned>> inProgParam_;
   std::set<const llvm::Function *> foldStack_;
   std::map<const llvm::Function *, std::unique_ptr<Frame>> keepFrames_;
+  std::map<const llvm::Function *, std::unique_ptr<llvm::DominatorTree>> domTrees_;
+  std::map<const llvm::BasicBlock *, unsigned> blockOrd_;
   uint64_t cycleCuts_ = 0;
   uint64_t opaqueSeq_ = 0;
 };

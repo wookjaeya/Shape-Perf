@@ -1,0 +1,15 @@
+name: c1-bpxfer-pre-1df262a-tx
+startup_script:
+  copy: cfe_es_startup.scr
+bitcode:
+  cpus: [tx, rx]
+  cpu: tx
+  table_target: '^(?P<cpu>{cpus})_(?P<owner>.+)_{stem}$'
+  source_roots:
+    app_path: CFS_APP_PATH
+    mission_defs: MISSION_DEFS
+    build: build tree
+  module_members:
+    bplib: [bplib, bplib_os, bplib_common, bplib_cache, bplib_v7, bplib_mpool, bplib_base]
+  prebuilt_modules:
+    - name: tinycbor

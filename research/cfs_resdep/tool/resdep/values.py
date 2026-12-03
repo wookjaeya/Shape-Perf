@@ -11,7 +11,9 @@ CAT_RUNTIME = "run-time value"
 CAT_UNSUPPORTED = "unsupported pattern"
 CAT_BOUND = "bound hit"
 CAT_CONTEXT = "no execution context"
-CATEGORIES = (CAT_PARAM, CAT_EXTERNAL, CAT_RUNTIME, CAT_UNSUPPORTED, CAT_BOUND, CAT_CONTEXT)
+# every alternative of the key was the empty string or zero and was dropped (drop_zero_alternatives)
+CAT_EMPTY = "empty key"
+CATEGORIES = (CAT_PARAM, CAT_EXTERNAL, CAT_RUNTIME, CAT_UNSUPPORTED, CAT_BOUND, CAT_CONTEXT, CAT_EMPTY)
 
 APPENDING = ("strcat", "strncat")
 EXTRACTOR_BOUNDS = ("max_alts", "max_nodes", "max_depth", "guard_depth")
@@ -42,6 +44,10 @@ class Vals:
         self.alts = {}
         self.reasons = []
         self.counts = {}
+        # {(source, row indexes)}: rows of a table image or of an initializer whose value at the path that was
+        # read is zero or the empty string, while the row itself is not all zero. A set: one row is one entry
+        # however often the value is merged.
+        self.empty_rows = {}
 
     def add(self, alt):
         k = (type(alt.value).__name__, alt.value)
@@ -66,6 +72,7 @@ class Vals:
             self.why(*r)
         for k, n in other.counts.items():
             self.count(k, n)
+        self.empty_rows.update(other.empty_rows)
         return self
 
     def list(self):
@@ -183,8 +190,11 @@ def _element_at(arr, idx):
     return {"k": "zeros", "n": 1}
 
 
-def read_path(init, path, bits=None, rows=None, keep_zero=False, extents=None):
+def read_path(init, path, bits=None, rows=None, keep_zero=False, extents=None, empty_rows=None):
     """Values at `path` inside an initializer. Returns (values, skipped zero rows, problems).
+
+    empty_rows: a list that receives the indexes (one per variable index step) of the rows whose value at the
+               path is zero or the empty string; rows that are all zero are skipped and are not in it.
 
     With `bits` (the width of the load), an aggregate at the end of the path is read at its first
     member, repeatedly: a load from the start of an aggregate reads its first member.
@@ -194,7 +204,11 @@ def read_path(init, path, bits=None, rows=None, keep_zero=False, extents=None):
     values, problems = [], []
     skipped = [0]
 
-    def leaf(node):
+    def note_empty(value, idx):
+        if empty_rows is not None and idx and value in (0, "") and idx not in empty_rows:
+            empty_rows.append(idx)
+
+    def leaf(node, idx=()):
         k = node.get("k") if isinstance(node, dict) else None
         # a struct with one member, or an array with one element, has the value of that member
         while k in ("struct", "array"):
@@ -223,16 +237,18 @@ def read_path(init, path, bits=None, rows=None, keep_zero=False, extents=None):
             return
         if k in ("int", "str"):
             values.append(node.get("v"))
+            note_empty(node.get("v"), idx)
         elif k == "zeros":
             values.append(0)
+            note_empty(0, idx)
         elif k == "fn":
             values.append(node.get("v"))
         else:
             problems.append(f"value at the path is {k!r}, not a scalar")
 
-    def rec(node, i, first):
+    def rec(node, i, first, at=()):
         if i == len(path):
-            leaf(node)
+            leaf(node, at)
             return
         if not isinstance(node, dict):
             problems.append("no initializer at the path")
@@ -245,15 +261,16 @@ def read_path(init, path, bits=None, rows=None, keep_zero=False, extents=None):
                 skipped[0] += 1
             else:
                 values.append(0)
+                note_empty(0, at)
             return
         if "field" in el:
             if k == "struct":
                 fields = node.get("fields") or []
                 f = el["field"]
                 rec(fields[f] if isinstance(f, int) and 0 <= f < len(fields) else {"k": "zeros", "n": 1},
-                    i + 1, False)
+                    i + 1, False, at)
             elif k == "array" and first:
-                rec(_element_at(node, 0), i, False)
+                rec(_element_at(node, 0), i, False, at)
             else:
                 problems.append(f"field {el['field']} of a {k!r} value")
         elif "index" in el:
@@ -269,22 +286,24 @@ def read_path(init, path, bits=None, rows=None, keep_zero=False, extents=None):
                         if is_zero(e) and not keep_zero:
                             skipped[0] += 1
                         else:
-                            rec(e, i + 1, False)
+                            rec(e, i + 1, False, at + (row,))
                 elif idx == "*":
+                    pos = 0
                     for e, n in _elements(node):
                         if is_zero(e) and not keep_zero:
                             skipped[0] += n
                         else:
-                            rec(e, i + 1, False)
+                            rec(e, i + 1, False, at + (pos,))
+                        pos += n
                 elif isinstance(idx, int):
-                    rec(_element_at(node, idx), i + 1, False)
+                    rec(_element_at(node, idx), i + 1, False, at)
                 else:
                     problems.append(f"index {idx!r}")
             elif first and idx in (0, "*"):
                 # a pointer to one object read as a sequence: the object is row 0, there is no other row here
                 if idx == "*" and rows and rows.get(el.get("var"), 0) != 0:
                     return
-                rec(node, i + 1, False)
+                rec(node, i + 1, False, at + (0,) if idx == "*" else at)
             else:
                 problems.append(f"index {idx!r} of a {k!r} value")
         else:
@@ -689,7 +708,10 @@ class Evaluator:
         if not g or g.get("init") is None:
             v.why(CAT_UNSUPPORTED, f"no initializer of {name} in the facts")
             return
-        vals, skipped, problems = read_path(g["init"], path, bits, env.rows, env.guard, self.extents)
+        empty = None if env.guard else []
+        vals, skipped, problems = read_path(g["init"], path, bits, env.rows, env.guard, self.extents, empty)
+        for r in empty or []:
+            v.empty_rows[(f"initializer of {name}", r)] = True
         if env.guard and not is_zero(g["init"]):
             v.count(CONFIG_READ + f"initializer of {name}")
         for p in problems:
@@ -845,7 +867,11 @@ class Evaluator:
                     if not g or g.get("init") is None:
                         v.why(CAT_UNSUPPORTED, f"object {img['object']} of image {img['module']} not in the facts")
                         continue
-                    vals, skipped, problems = read_path(g["init"], path, bits, env.rows, env.guard, self.extents)
+                    empty = None if env.guard else []
+                    vals, skipped, problems = read_path(g["init"], path, bits, env.rows, env.guard, self.extents,
+                                                        empty)
+                    for r in empty or []:
+                        v.empty_rows[(f"default table image {kalt.value}", r)] = True
                     if env.guard:
                         v.count(CONFIG_READ + f"default table image {kalt.value}")
                     for p in problems:
@@ -1056,6 +1082,7 @@ class Evaluator:
             v.why(*r)
         for k, n in raw.counts.items():
             v.count(k, n)
+        v.empty_rows.update(raw.empty_rows)
         for a in raw.list():
             if self.params["drop_zero_alternatives"] and a.value in (0, ""):
                 v.count("zero_alternatives_dropped")

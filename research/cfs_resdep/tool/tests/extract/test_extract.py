@@ -117,45 +117,56 @@ def check_path(path, where):
         assert isinstance(v, int) or (k == "index" and v == "*"), f"{where}: bad step {st}"
 
 
-def check_loc(loc, where):
+def check_loc(loc, where, sids=None):
     assert set(loc) == {"base", "path"}, f"{where}: bad loc keys {sorted(loc)}"
     b = loc["base"]
     if isinstance(b, str):
         assert b.startswith("@") or b.startswith("local:"), f"{where}: bad base {b}"
     else:
-        check_av(b, where + ".base")
+        check_av(b, where + ".base", sids)
     check_path(loc["path"], where)
     if loc["path"]:
         last = loc["path"][-1]
         assert last not in ({"field": 0}, {"index": 0}), f"{where}: path ends with a zero step {loc['path']}"
 
 
-def check_src(s, where):
+def check_src(s, where, sids=None):
     kinds = [k for k in SRC_KINDS if k in s]
     assert len(kinds) == 1, f"{where}: source kinds {kinds} in {sorted(s)}"
     k = kinds[0]
     if k in ("init", "store", "copy_from"):
-        check_av(s[k], where + "." + k)
+        check_av(s[k], where + "." + k, sids)
     elif k == "api_out":
         assert isinstance(s[k], str) and "#" in s[k] and isinstance(s["arg"], int), f"{where}: {s}"
     elif k == "fmt":
         assert s[k] is None or isinstance(s[k], str), f"{where}: {s}"
         for i, a in enumerate(s["args"]):
-            check_av(a, f"{where}.fmt[{i}]")
+            check_av(a, f"{where}.fmt[{i}]", sids)
     elif k == "passed_to":
         assert isinstance(s[k], str) and isinstance(s["arg"], int), f"{where}: {s}"
     if k != "init" and k != "api_out":
         check_site(s["site"], where)
     if "scope" in s:
         assert s["scope"] in SCOPES, f"{where}: scope {s['scope']}"
-    if "dst" in s or "in" in s:
-        # a store that wrote exactly the location: its destination path with index variables
-        assert k == "store" and "scope" not in s and isinstance(s.get("in"), str), f"{where}: {sorted(s)}"
+    # Notes of a write (design.md 3.10). "dst": a store that wrote exactly the location, its destination path
+    # with index variables. "sid": a write inside a guard operand, its number in the section "stores". Either
+    # comes with "in", the function of the write; a write may carry both, or "sid" without "dst".
+    if "dst" in s:
+        assert k == "store" and "scope" not in s, f"{where}: dst on {sorted(s)}"
         check_path(s["dst"], where + ".dst")
         assert any("var" in st for st in s["dst"]), f"{where}: dst without an index variable"
+    if "sid" in s:
+        assert k in ("store", "copy_from", "fmt", "passed_to"), f"{where}: sid on {sorted(s)}"
+        assert isinstance(s["sid"], int) and not isinstance(s["sid"], bool) and s["sid"] >= 0, f"{where}: sid {s['sid']}"
+        if sids is not None:
+            sids.append((s["sid"], s.get("in"), where))
+    if "dst" in s or "sid" in s or "in" in s:
+        assert ("dst" in s or "sid" in s) and isinstance(s.get("in"), str) and s["in"], \
+            f"{where}: a write with {sorted(x for x in s if x in ('dst', 'sid', 'in'))} (dst or sid, with in)"
 
 
-def check_av(av, where):
+def check_av(av, where, sids=None):
+    """sids: a list that collects (sid, in, where) of the writes that name a record of the section "stores"."""
     assert isinstance(av, dict) and av.get("k") in AV_KEYS, f"{where}: not a value: {str(av)[:80]}"
     k = av["k"]
     missing = AV_KEYS[k] - set(av)
@@ -167,19 +178,19 @@ def check_av(av, where):
     if k == "int":
         assert isinstance(av["v"], int) and 0 <= av["v"] < (1 << av["bits"]), f"{where}: {av}"
     elif k in ("addr", "load"):
-        check_loc(av["loc"], where + ".loc")
+        check_loc(av["loc"], where + ".loc", sids)
         for i, s in enumerate(av.get("from", [])):
-            check_src(s, f"{where}.from[{i}]")
+            check_src(s, f"{where}.from[{i}]", sids)
     elif k == "ret":
         check_site(av["site"], where)
     elif k == "binop":
-        check_av(av["lhs"], where + ".lhs")
-        check_av(av["rhs"], where + ".rhs")
+        check_av(av["lhs"], where + ".lhs", sids)
+        check_av(av["rhs"], where + ".rhs", sids)
     elif k == "phi":
         assert len(av["alts"]) >= 2, f"{where}: phi with {len(av['alts'])} alternative(s)"
         for i, a in enumerate(av["alts"]):
             assert a["k"] != "phi", f"{where}: nested phi"
-            check_av(a, f"{where}.alts[{i}]")
+            check_av(a, f"{where}.alts[{i}]", sids)
     elif k == "struct":
         for i, a in enumerate(av["fields"]):
             check_av(a, f"{where}.fields[{i}]")
@@ -189,6 +200,23 @@ def check_av(av, where):
             check_av(a, f"{where}.elems[{i}]")
             n += a["n"] if a["k"] == "zeros" else 1
         assert n == av["len"], f"{where}: array of {av['len']} lists {n} elements"
+
+
+def check_guard(g, where, sids=None, gap_allowed=False):
+    """One GUARD (design.md 3.5) with the notes of 3.10."""
+    assert g["op"] in OPS and isinstance(g["taken"], bool), f"{where}: guard {sorted(g)}"
+    check_av(g["lhs"], where + ".guard.lhs", sids)
+    check_av(g["rhs"], where + ".guard.rhs", sids)
+    check_site(g["site"], where)
+    assert isinstance(g.get("bits", 1), int) and g.get("lext", "z") in ("z", "s") and \
+        g.get("rext", "z") in ("z", "s") and g.get("switch", True) is True and \
+        isinstance(g.get("unsigned", True), bool), f"{where}: guard notes"
+    for k in ("lvar", "rvar"):
+        assert isinstance(g.get(k, "f:v"), str) and ":" in g.get(k, "f:v"), f"{where}: guard {k} {g.get(k)!r}"
+    if "gap" in g:
+        assert gap_allowed and g["gap"] is True, f"{where}: gap on a guard outside the section stores"
+    known = {"lhs", "op", "rhs", "taken", "site", "bits", "lext", "rext", "switch", "unsigned", "lvar", "rvar", "gap"}
+    assert set(g) <= known, f"{where}: guard keys {sorted(set(g) - known)}"
 
 
 def check_facts(d, module=None):
@@ -202,6 +230,7 @@ def check_facts(d, module=None):
         assert isinstance(p[key], int) and isinstance(p["bound_hits"][key], int), f"params.{key}"
     assert p["passes"] == ["mem2reg", "sroa"]
     names = set()
+    sids = []  # (sid, in, where) of the writes inside guard operands
     for f in d["functions"]:
         assert {"name", "file", "line", "linkage"} <= set(f)
         names.add(f["name"])
@@ -212,6 +241,10 @@ def check_facts(d, module=None):
         check_site(c["site"], "calls")
         if "target" in c:
             check_av(c["target"], "calls.target")
+        # the guards of a direct call to a function of the module (design.md 3.10)
+        for g in c.get("guards", []):
+            assert not c["indirect"], f"calls: guards on an indirect call in {c['caller']}"
+            check_guard(g, f"calls {c['caller']}>{c['callee']}", sids)
     ids = set()
     for i, c in enumerate(d["api_calls"]):
         w = c["id"]
@@ -228,12 +261,7 @@ def check_facts(d, module=None):
             assert t["op"] in OPS
             check_av(t["rhs"], w + ".test")
         for g in c["guards"]:
-            assert g["op"] in OPS and isinstance(g["taken"], bool)
-            check_av(g["lhs"], w + ".guard.lhs")
-            check_av(g["rhs"], w + ".guard.rhs")
-            check_site(g["site"], w)
-            assert isinstance(g.get("bits", 1), int) and g.get("lext", "z") in ("z", "s") and \
-                g.get("rext", "z") in ("z", "s") and g.get("switch", True) is True, f"{w}: guard notes"
+            check_guard(g, w, sids)
         assert isinstance(c["in_loop"], bool)
     for g in d["globals"]:
         assert {"name", "constant", "init"} <= set(g)
@@ -242,6 +270,21 @@ def check_facts(d, module=None):
     for f in d["param_flows"]:
         assert f["func"] in names and f["to_api_call"] in ids
         assert isinstance(f["param"], int) and isinstance(f["to_arg"], int)
+    # The section "stores" (design.md 3.10): one record for each write that a guard operand lists with a "sid".
+    stores = {}
+    for st in d.get("stores", []):
+        w = f"stores[{st.get('sid')}]"
+        assert {"sid", "in", "site", "sure", "guards"} <= set(st), f"{w}: keys {sorted(st)}"
+        assert isinstance(st["sid"], int) and st["sid"] not in stores, f"{w}: sid"
+        assert st["in"] in names and isinstance(st["sure"], bool), f"{w}: in {st['in']!r}, sure {st['sure']!r}"
+        check_site(st["site"], w)
+        inner = []
+        for g in st["guards"]:
+            check_guard(g, w, inner, gap_allowed=True)
+        assert not inner, f"{w}: a value inside the section names sid {inner[0][0]}"
+        stores[st["sid"]] = st["in"]
+    for sid, fn, where in sids:
+        assert stores.get(sid) == fn, f"{where}: sid {sid} in {fn!r} is not a record of the section stores"
 
 
 # ---------------------------------------------------------------- tests
@@ -327,6 +370,61 @@ class ToolTests(unittest.TestCase):
     def test_bad_arguments_are_refused(self):
         r = subprocess.run([EXTRACT, "--module", "x"], capture_output=True)
         self.assertNotEqual(r.returncode, 0)
+
+
+class CheckerTests(unittest.TestCase):
+    """The notes of a write that the structural check accepts (design.md 3.10); no extractor run."""
+
+    SITE = {"file": "a.c", "line": 3, "col": 1}
+    VAL = {"k": "int", "v": 1, "bits": 32}
+    VAR = [{"field": 2}, {"index": "*", "var": "F:iv1:0:1", "n": 4}]
+
+    def src(self, **notes):
+        return dict({"store": self.VAL, "site": self.SITE}, **notes)
+
+    def test_notes_of_a_write(self):
+        sids = []
+        check_src(self.src(), "t")
+        check_src(self.src(dst=self.VAR, **{"in": "F"}), "t")              # an exact store
+        check_src(self.src(sid=3, **{"in": "F"}), "t", sids)               # a write in a guard operand
+        check_src(self.src(sid=4, dst=self.VAR, **{"in": "F"}), "t", sids)  # both
+        check_src(self.src(sid=5, scope="enclosing", fn="memcpy", **{"in": "G"}), "t", sids)
+        check_src({"copy_from": self.VAL, "site": self.SITE, "sid": 6, "in": "G"}, "t", sids)
+        self.assertEqual([(a, b) for a, b, _w in sids], [(3, "F"), (4, "F"), (5, "G"), (6, "G")])
+        for bad in (self.src(**{"in": "F"}),                      # a function without dst or sid
+                    self.src(sid=3), self.src(dst=self.VAR),       # dst or sid without the function
+                    self.src(sid="3", **{"in": "F"}), self.src(sid=-1, **{"in": "F"}),
+                    self.src(dst=[{"field": 2}], **{"in": "F"}),   # a destination without an index variable
+                    {"init": self.VAL, "sid": 1, "in": "F"}, {"api_out": "m#1", "arg": 0, "sid": 1, "in": "F"}):
+            with self.assertRaises(AssertionError, msg=str(bad)):
+                check_src(bad, "t")
+
+    def doc(self, guard_from, stores):
+        g = {"lhs": {"k": "load", "loc": {"base": "@G", "path": []}, "from": guard_from, "bits": 32}, "op": "ne",
+             "rhs": self.VAL, "taken": True, "site": self.SITE, "bits": 32}
+        return {"module": "m", "params": dict({b: 1 for b in BOUNDS}, bound_hits={b: 0 for b in BOUNDS},
+                                              passes=["mem2reg", "sroa"]),
+                "functions": [{"name": "F", "file": "a.c", "line": 1, "linkage": "external"}],
+                "calls": [{"caller": "F", "callee": "F", "site": self.SITE, "indirect": False, "fn_args": [],
+                           "guards": [g]}],
+                "api_calls": [{"id": "m#1", "api": "X", "caller": "F", "site": self.SITE, "args": [],
+                               "result": {"used": False, "returned": False, "tests": []}, "guards": [g],
+                               "in_loop": False}],
+                "globals": [], "param_flows": [], "stores": stores}
+
+    def test_sid_names_a_record_of_the_section_stores(self):
+        rec = {"sid": 0, "in": "F", "site": self.SITE, "sure": True,
+               "guards": [{"lhs": self.VAL, "op": "eq", "rhs": self.VAL, "taken": True, "site": self.SITE, "gap": True}]}
+        check_facts(self.doc([self.src(sid=0, **{"in": "F"})], [rec]))
+        check_facts(self.doc([self.src()], []))
+        with self.assertRaises(AssertionError):   # no record
+            check_facts(self.doc([self.src(sid=0, **{"in": "F"})], []))
+        with self.assertRaises(AssertionError):   # the record is of another function
+            check_facts(self.doc([self.src(sid=0, **{"in": "F"})], [dict(rec, **{"in": "H"})]))
+        with self.assertRaises(AssertionError):   # a gap branch outside the section stores
+            d = self.doc([self.src()], [])
+            d["api_calls"][0]["guards"][0]["gap"] = True
+            check_facts(d)
 
 
 class FactsDirTests(unittest.TestCase):

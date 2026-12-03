@@ -118,11 +118,26 @@ def event_status(ev):
     return st if st in ACTIVITY_STATUSES else "ungated"
 
 
+def unevaluated_on_path(ev):
+    """Guards on the call path of an event that were not evaluated (design.md 3.10): those of its own call
+    and, when no caller path is free of guards, those of the caller path that its status was taken from."""
+    a = ev.get("activity") if isinstance(ev, dict) else None
+    if not isinstance(a, dict):
+        return 0
+    n = a.get("guards_not_evaluated") or 0
+    c = a.get("callers")
+    n += (c.get("guards_not_evaluated") or 0) if isinstance(c, dict) else 0
+    return n if isinstance(n, int) else 0
+
+
 def relation_activity(provider, consumer):
     """Activity of a relation from the events of its two sides (None: the side has no event).
 
-    off: a side is off. ungated: no side is gated by a configuration guard. on: no side is off, some or
-    undecided and at least one is on. Otherwise undecided when a side is undecided, else some.
+    off: a side is off. ungated: no side is gated by a configuration guard. on: the sides that have
+    configuration guards are on (a side without such guards confirms nothing). Otherwise undecided when a side
+    is undecided, else some. As for an event, `on` and `some` need every guard of the call paths evaluated:
+    when a side without configuration guards has guards that were not evaluated on its path, the relation is
+    undecided, with the side in `decided_by` and the reason in `status_reason`.
     `decided_by` names the sides that give the status."""
     sides = {"provider": event_status(provider) if provider is not None else None,
              "consumer": event_status(consumer) if consumer is not None else None}
@@ -138,8 +153,21 @@ def relation_activity(provider, consumer):
         status = "some"
     else:
         status = "on"
+    decided = [k for k in ("provider", "consumer") if present.get(k) == status]
+    uneval = {k: unevaluated_on_path(ev) for k, ev in (("provider", provider), ("consumer", consumer))
+              if ev is not None}
+    open_sides = [k for k in ("provider", "consumer") if present.get(k) == "ungated" and uneval.get(k)]
+    reason = None
+    if status in ("on", "some") and open_sides:
+        reason = "; ".join(f"the {k} has no configuration guard and {uneval[k]} guard(s) on its call path "
+                           f"were not evaluated" for k in open_sides)
+        status, decided = "undecided", open_sides
     out = {"status": status, "provider": sides["provider"], "consumer": sides["consumer"],
-           "decided_by": [k for k in ("provider", "consumer") if present.get(k) == status]}
+           "decided_by": decided}
+    if reason:
+        out["status_reason"] = reason
+    if any(uneval.values()):
+        out["guards_not_evaluated"] = {k: n for k, n in uneval.items() if n}
     basis = []
     for ev in (provider, consumer):
         b = ((ev or {}).get("activity") or {}).get("basis")
@@ -268,8 +296,17 @@ class Inference:
         required = (init_ok is False and not others and tolerated is not True and on_fail != "retries"
                     and not tested and not starts)
         level = "required_candidate" if required else "resource_dependency"
+        # How the providers of the state stand with the default configuration. This is recorded beside the
+        # necessity checks and is not one of them: other_providers and the level do not look at activity.
+        provs = [it for it in group if it is not c and it.actor and self.scope_ok(it, c, s)
+                 and any(st == s for st, _c in it.provides)]
+        n_off = sum(1 for it in provs if event_status(it.ev) == "off")
+        no_actor = sum(1 for it in group if it is not c and not it.actor and self.scope_ok(it, c, s)
+                       and any(st == s for st, _c in it.provides))
         checks = {
             "initial_state_satisfies": init_ok,
+            "providers_off": {"off": n_off, "of": len(provs), "all": bool(provs) and n_off == len(provs)},
+            "providers_without_actor": no_actor,
             "other_providers": len(others),
             "other_provider_actors": others,
             "unmet_pre_tolerated": tolerated,
@@ -368,10 +405,27 @@ class Inference:
                                 "note": "no post/pre connection; provider and consumer are the two events in the order of events.jsonl",
                             })
             # consumers without any provider in the configuration
+            # Consumers that no relation of this configuration provides for. Three kinds of rows, kept apart:
+            # no_provider (no event provides the state), providers_without_actor (the providing events are in
+            # code that no actor of the configuration runs, so they form no relation) and providers_off (every
+            # provider is off with the default configuration; the relations stay as they are).
             for c in group:
                 for s in c.pre:
-                    if any(s == st and self.scope_ok(it, c, s)
-                           for it in group for st, _ in it.provides if it is not c):
+                    provs = [it for it in group if it is not c and self.scope_ok(it, c, s)
+                             and any(st == s for st, _ in it.provides)]
+                    with_actor = [it for it in provs if it.actor]
+                    off = [it for it in with_actor if event_status(it.ev) == "off"]
+                    if not provs:
+                        kind, reason = "no_provider", "no event of the configuration provides the state"
+                    elif not with_actor:
+                        kind, reason = "providers_without_actor", \
+                            "the events that provide the state are in code that no actor of the configuration " \
+                            "runs (a module that the startup script does not start, or a function that no " \
+                            "execution context reaches); they form no relation"
+                    elif len(off) == len(with_actor):
+                        kind, reason = "providers_off", \
+                            "every provider of the state is off with the default configuration"
+                    else:
                         continue
                     init_ok = self.initial_satisfies(rtype, key, s)
                     if init_ok:
@@ -380,6 +434,9 @@ class Inference:
                         1 for it in self.items if it.type == rtype and it.key is None and
                         any(st == s for st, _ in it.provides))
                     self.unprovided.append({
+                        "kind": kind, "reason": reason,
+                        "providers": [it.id for it in provs][:50],
+                        "providers_without_actor": len(provs) - len(with_actor), "providers_off": len(off),
                         "consumer": c.id, "consumer_actor": c.actor, "resource": {"type": rtype, "key": key},
                         "resolution": c.resolution, "state": s, "api": c.ev.get("api") or c.ev.get("non_api_op"),
                         "unmet_pre_tolerated": c.effect.tolerated(s) if c.effect else None,
@@ -394,9 +451,12 @@ class Inference:
             if not (c.key is None or c.resolution == "unknown") or not c.pre:
                 continue
             for s in c.pre:
-                candidates = sorted({it.id for it in self.items if it.type == c.type and it.key is not None
-                                     and it.actor and it.actor != c.actor
-                                     and any(st == s for st, _ in it.provides)})
+                cand = {it.id: it for it in self.items if it.type == c.type and it.key is not None
+                        and it.actor and it.actor != c.actor and any(st == s for st, _ in it.provides)}
+                candidates = sorted(cand)
+                cand_off = sum(1 for it in cand.values() if event_status(it.ev) == "off")
+                cand_no_actor = len({it.id for it in self.items if it.type == c.type and it.key is not None
+                                     and not it.actor and any(st == s for st, _ in it.provides)})
                 self.relations.append({
                     "provider": None, "consumer": c.id,
                     "resource": {"type": c.type, "key": None},
@@ -404,7 +464,8 @@ class Inference:
                     "provider_actor": None, "consumer_actor": c.actor,
                     "provider_op": None, "consumer_op": c.ev.get("op"), "provider_api": None,
                     "consumer_api": c.ev.get("api") or c.ev.get("non_api_op"),
-                    "checks": {"candidate_providers": len(candidates)},
+                    "checks": {"candidate_providers": len(candidates), "candidate_providers_off": cand_off,
+                               "candidate_providers_without_actor": cand_no_actor},
                     "candidate_providers": candidates[:50],
                     "removals": [],
                     "why_unknown": (c.ev.get("resource") or {}).get("why_unknown") or "key not resolved",
@@ -429,12 +490,24 @@ def run_infer(model_dir, events_path, outdir, options=None):
     for r in inf.relations:
         st = r["activity"]["status"]
         by_activity[st] = by_activity.get(st, 0) + 1
+    by_kind = {}
+    for u in inf.unprovided:
+        by_kind[u["kind"]] = by_kind.get(u["kind"], 0) + 1
+    all_off = sum(1 for r in inf.relations if ((r.get("checks") or {}).get("providers_off") or {}).get("all"))
+    undecided_by_side = {}
+    for r in inf.relations:
+        if r["activity"].get("status_reason"):
+            k = "+".join(r["activity"]["decided_by"])
+            undecided_by_side[k] = undecided_by_side.get(k, 0) + 1
     run = {"pass": 5, "tool": {"name": "resdep", "version": VERSION},
            "inputs": {"model": os.path.abspath(model_dir), "events": os.path.abspath(events_path)},
            "options": inf.options,
            "counts": dict(inf.counts, relations=len(inf.relations), relations_by_level=levels,
-                          unprovided=len(inf.unprovided), same_actor_rows=len(inf.same_actor)),
+                          unprovided=len(inf.unprovided), unprovided_by_kind=by_kind,
+                          same_actor_rows=len(inf.same_actor)),
            "activity": {"relations_by_status": by_activity,
+                        "relations_undecided_by_unevaluated_guards_of_an_ungated_side": undecided_by_side,
+                        "relations_whose_providers_are_all_off": all_off,
                         "relations_status_level_layer": activity_counts(inf.relations),
                         "same_actor_status_level": {st: {lv: sum(d.values()) for lv, d in x.items()}
                                                     for st, x in activity_counts(inf.same_actor).items()},
@@ -444,4 +517,5 @@ def run_infer(model_dir, events_path, outdir, options=None):
            "seconds": round(time.time() - t0, 2)}
     write_json(os.path.join(outdir, "infer_run.json"), run)
     return {"relations": len(inf.relations), "by_level": levels, "by_activity": by_activity,
-            "same_actor_rows": len(inf.same_actor), "unprovided": len(inf.unprovided), "outdir": outdir}
+            "same_actor_rows": len(inf.same_actor), "unprovided": len(inf.unprovided),
+            "unprovided_by_kind": by_kind, "outdir": outdir}

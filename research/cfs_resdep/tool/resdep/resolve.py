@@ -13,7 +13,7 @@ from .model import Model
 from .params import make as make_params
 from .startup import ENTRY_TYPES, load_modules_json, parse_startup
 from .util import sha256_file, write_json, write_jsonl
-from .values import CATEGORIES, Evaluator, Vals
+from .values import CAT_EMPTY, CATEGORIES, Evaluator, Vals
 
 LAYER_OF_ROLE = {APP: "user-app", CORE: "core-service"}
 
@@ -25,6 +25,15 @@ def _loc(site):
 
 def _reasons_text(reasons):
     return "; ".join(f"{c}: {d}" for c, d in reasons) if reasons else None
+
+
+def _rows_without_key(vals, shown):
+    """Record of the rows whose key value is zero or the empty string, for an event whose key lost such
+    alternatives: the rows name no resource and give no event of their own (no key is made up for them)."""
+    if not vals.empty_rows or not vals.counts.get("zero_alternatives_dropped"):
+        return None
+    rows = [f"{src}[{']['.join(str(i) for i in idx)}]" for src, idx in vals.empty_rows]
+    return {"count": len(rows), "rows": rows[:shown]}
 
 
 class Pass4:
@@ -59,19 +68,32 @@ class Pass4:
         res = vals.resolution()
         keys = [a.value for a in alts]
         partial = _reasons_text(vals.reasons) if alts else None
+        without = _rows_without_key(vals, self.params["guard_values_shown"])
         if not alts:
+            reasons = list(vals.reasons)
+            dropped = vals.counts.get("zero_alternatives_dropped", 0)
+            if not reasons and dropped:
+                # nothing was unresolved: the key has values, and each of them is empty or zero
+                reasons = [(CAT_EMPTY, "every key alternative is the empty string or zero "
+                                       "(dropped by drop_zero_alternatives)")]
+            elif not reasons:
+                reasons = [("unsupported pattern", "no key value")]
             ev = dict(base)
             ev["id"] = base["id"]
+            empty = reasons[0][0] == CAT_EMPTY
             ev["resource"] = {"type": effect.resource, "key": None, "resolution": "unknown", "source": None,
-                              "alts": [], "why_unknown": _reasons_text(vals.reasons) or "no key value",
-                              "reasons": [{"category": c, "detail": d} for c, d in vals.reasons]}
+                              "alts": [], "why_unknown": _reasons_text(reasons) + (f": {dropped} dropped" if empty else ""),
+                              "reasons": [{"category": c, "detail": d} for c, d in (reasons if empty else vals.reasons)]}
+            if dropped:
+                ev["resource"]["counts"] = dict(vals.counts)
+            if without:
+                ev["resource"]["rows_without_key"] = without
             ev.update(extra)
             self.events.append(ev)
             self.unresolved.append({"event": ev["id"], "api": base.get("api"), "non_api_op": base.get("non_api_op"),
                                     "module": base.get("module"), "function": base.get("function"),
                                     "effect": base.get("effect"), "type": effect.resource,
-                                    "reasons": [{"category": c, "detail": d} for c, d in vals.reasons] or
-                                    [{"category": "unsupported pattern", "detail": "no key value"}]})
+                                    "reasons": [{"category": c, "detail": d} for c, d in reasons]})
             return
         for j, a in enumerate(alts):
             ev = dict(base)
@@ -82,6 +104,8 @@ class Pass4:
                 ev["resource"]["unresolved_parts"] = partial
             if vals.counts:
                 ev["resource"]["counts"] = dict(vals.counts)
+            if without:
+                ev["resource"]["rows_without_key"] = without
             ev.update(extra)
             self.events.append(ev)
 
@@ -196,7 +220,7 @@ class Pass4:
         try:
             for m, call, effect, actor, events in self.pending:
                 keys = [e["resource"]["key"] for e in events if e["resource"]["key"] is not None]
-                acts = self.ge.activities(m, call, effect, actor, keys)
+                acts = self.ge.activities(m, call, effect, actor, keys, len(events))
                 for e in events:
                     e["activity"] = acts.get(e["resource"]["key"]) or acts.get(None) or dict(NO_GUARDS)
                     # how many events rest on each counted rule (the per-guard counters count a guard once,

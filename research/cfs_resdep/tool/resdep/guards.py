@@ -11,7 +11,12 @@ configuration value is copied into is read as follows (design.md 3.10): a copy w
 row is no source; the initial zero stays a possible value unless a copy is proven to run for the row; a
 store in the function of the test, or a store computed from the location's own value, makes the verdict
 undecided; writers in other functions are listed beside the verdict (`other_writers`). The order of
-execution between functions is not analysed: the function that copies is assumed to run before the test."""
+execution between functions is not analysed: the function that copies is assumed to run before the test.
+
+Units of the counters (run.json `activity`): `guards*`, `*_guards_by_*` and `undecided_by_reason` count a
+guard once per API call; `unpinned_guard_reads` counts sources in the evaluation of each guard without pinned
+rows (once per call and actor); `events_*` count events; `effects_*` count effects of a call for one actor;
+`functions_*` count (module, function) pairs; `callers.guards_*` count a guard once per call site."""
 
 import copy
 import itertools
@@ -167,17 +172,35 @@ class GuardEvaluator:
             "run_time_guards_by_reason": {}, "not_evaluated_guards_by_reason": {},
             "undecided_by_reason": {},
             "guards_cut_by_guard_depth": 0, "calls_with_guard_cut_by_guard_depth": 0,
-            "initial_zero_sources_dropped": 0, "initial_zero_sources_kept": 0, "guard_weak_sources_dropped": 0,
+            # sources seen while each guard is evaluated without pinned rows (once per call and actor); the
+            # evaluations with a pinned row are not in these numbers (see events_by_counted_rule)
+            "unpinned_guard_reads": {"initial_zero_sources_dropped": 0, "initial_zero_sources_kept": 0,
+                                     "guard_weak_sources_dropped": 0},
             "bound_hits": {"max_alts": 0, "max_rows": 0},
-            "callers": {"effects_with_caller_guards": 0, "events_changed": {},
+            "callers": {"effects_with_caller_guards": 0, "events_with_caller_guards": 0, "events_changed": {},
                         "guards_by_kind": {"configuration": 0, "run-time": 0, "not evaluated": 0},
                         "configuration_guards_by_verdict": {HOLDS: 0, FAILS: 0, SOME: 0, UNDECIDED: 0},
-                        "effects_without_known_callers_by_reason": {}, "recursive_call_chains": 0,
-                        "bound_hits": {"caller_guard_depth": 0}},
-            "correlation": {"calls_with_common_variable": 0, "effects_pinned": 0, "rows_evaluated": 0,
+                        # the function of the API call has callers that are not all known: by unit
+                        "functions_without_known_callers_by_reason": {},
+                        "effects_without_known_callers_by_reason": {},
+                        "events_without_known_callers_by_reason": {},
+                        # a caller path with a guard that was not evaluated, beside a path without any guard
+                        "effects_with_unevaluated_guard_on_some_caller_path": 0,
+                        "events_with_unevaluated_guard_on_some_caller_path": 0,
+                        # call chains that were not followed further up: one count per (module, function, actor)
+                        # at which the walk stopped, and the effects and events below such a stop
+                        "recursive_call_chains": 0,
+                        "bound_hits": {"caller_guard_depth": 0},
+                        "effects_below_caller_guard_depth": 0, "events_below_caller_guard_depth": 0},
+            "correlation": {"calls_with_common_variable": 0, "effects_with_common_variable": 0,
+                            "effects_pinned": 0, "rows_evaluated": 0,
                             "alternatives_decided_by_rows": 0, "alternatives_not_reproduced": 0,
-                            "not_correlated_by_reason": {}},
+                            "effects_with_rows_without_key": 0,
+                            "effects_not_correlated_by_reason": {}, "events_not_correlated_by_reason": {}},
         }
+        self.caller_info = {}   # (module, function, actor, depth) -> what is known of the call paths
+        self.fn_counted = set()
+        self.common_counted = set()
 
     # ------------------------------------------------------------------ operands
 
@@ -269,7 +292,8 @@ class GuardEvaluator:
         scratch = Vals()
         srcs = self.ev._strong(av.get("from") or [], scratch, "guard_weak_sources_dropped")
         if self.counting:
-            self.stats["guard_weak_sources_dropped"] += scratch.counts.get("weak_sources_dropped", 0)
+            self.stats["unpinned_guard_reads"]["guard_weak_sources_dropped"] += \
+                scratch.counts.get("weak_sources_dropped", 0)
         test_fn = self.test_fns[-1] if self.test_fns else None
         config = []    # (Side, source record or None): values that come from the configuration
         consts = []    # (Side, source record, writer record): constants that a store puts into the location
@@ -297,6 +321,13 @@ class GuardEvaluator:
                 blockers.append(f"the location is computed from its own value at {where}")
             elif test_fn is not None and _fn_of(src, env) == test_fn:
                 blockers.append(f"the location is written at {where} in the function of the test")
+            elif computed and isinstance(src, dict) and _cyclic_operand(src.get("store", src.get("copy_from"))):
+                # The extractor cut the stored value where it came back to a read that it was describing:
+                # the read of this location, or one that this read is part of. The facts do not name which,
+                # so the store is not called a self-reference; it is counted, and the verdict is not decided.
+                blockers.append(f"the location is written at {where} with a value computed from a cyclic value "
+                                f"(a read that was being described; the facts do not name it)")
+                s.count("writes_computed_from_a_cyclic_value")
             state.append((w, part))
 
         if isinstance(base, dict):
@@ -404,6 +435,7 @@ class GuardEvaluator:
             if test_fn is not None and _fn_of(src, env) == test_fn:
                 s.merge(part)
                 used += 1
+                s.count("copies_of_configuration_values_read")
                 zero_kept.append("a copy of the configuration value is in the function of the test")
                 continue
             st, info = self._store_state(src, loc, env)
@@ -414,6 +446,7 @@ class GuardEvaluator:
                 continue
             s.merge(part)
             used += 1
+            s.count("copies_of_configuration_values_read")
             if st == CERTAIN and not part.reasons:
                 proven = True
             else:
@@ -443,12 +476,12 @@ class GuardEvaluator:
                 if drop:
                     s.count("initial_zero_sources_dropped", zeros)
                     if self.counting:
-                        self.stats["initial_zero_sources_dropped"] += zeros
+                        self.stats["unpinned_guard_reads"]["initial_zero_sources_dropped"] += zeros
                 else:
                     s.add(0, bits, "initial zero")
                     s.count("initial_zero_sources_kept", zeros)
                     if self.counting:
-                        self.stats["initial_zero_sources_kept"] += zeros
+                        self.stats["unpinned_guard_reads"]["initial_zero_sources_kept"] += zeros
                     for why in zero_kept[:1]:
                         s.note_(why)
             elif not zeros and not used:
@@ -514,7 +547,8 @@ class GuardEvaluator:
         if call is None or ck in self.off_busy or not self.ev.model.api(call["api"]):
             return None
         self.off_busy.add(ck)
-        saved = (copy.deepcopy(self.stats), set(self.__dict__.get("_counted", ())), self.counting, self.test_fns)
+        saved = (copy.deepcopy(self.stats), set(self.__dict__.get("_counted", ())), self.counting, self.test_fns,
+                 set(self.fn_counted), set(self.common_counted))
         self.test_fns = []
         out, bases = None, []
         try:
@@ -528,7 +562,7 @@ class GuardEvaluator:
             if statuses and all(x == OFF for x in statuses):
                 out = "; ".join(bases) or "configuration"
         finally:
-            self.stats, self._counted, self.counting, self.test_fns = saved
+            self.stats, self._counted, self.counting, self.test_fns, self.fn_counted, self.common_counted = saved
             self.off_busy.discard(ck)
         self.off_cache[ck] = out
         return out
@@ -770,25 +804,65 @@ class GuardEvaluator:
 
     # ------------------------------------------------------------------ events
 
-    def _why_not(self, reason):
-        d = self.stats["correlation"]["not_correlated_by_reason"]
-        d[reason] = d.get(reason, 0) + 1
+    def _why_not(self, reason, events=1, effect_seen=None):
+        """Counts a reason why rows were not matched: once for the effect and once for each of its events."""
+        c = self.stats["correlation"]
+        if effect_seen is None or reason not in effect_seen:
+            c["effects_not_correlated_by_reason"][reason] = c["effects_not_correlated_by_reason"].get(reason, 0) + 1
+            if effect_seen is not None:
+                effect_seen.add(reason)
+        c["events_not_correlated_by_reason"][reason] = c["events_not_correlated_by_reason"].get(reason, 0) + events
         return reason
 
-    def activities(self, module, call, effect, actor, alt_values):
-        """{key alternative: activity} for the events of one effect of a call (None: the unresolved event)."""
-        part = self.caller_part(module, call["caller"], actor)
+    def activities(self, module, call, effect, actor, alt_values, n_events=None):
+        """{key alternative: activity} for the events of one effect of a call (None: the unresolved event).
+        n_events: the number of events of the effect, for the counters (default: one per alternative)."""
+        fn = call["caller"]
+        part = self.caller_part(module, fn, actor)
+        info = self.caller_info.get((module.name, fn, actor, 1)) or {}
         out = self._own_activities(module, call, effect, actor, alt_values)
+        n = len(out) if n_events is None else n_events
+        c = self.stats["callers"]
+
+        def bump(name, by, reason=None):
+            if reason is None:
+                c[name] += by
+            else:
+                c[name][reason] = c[name].get(reason, 0) + by
+
+        extra = {}
+        if not info.get("known"):
+            why = info.get("reason") or "the callers are not followed"
+            extra["callers_unknown"] = why
+            if (module.name, fn) not in self.fn_counted:
+                self.fn_counted.add((module.name, fn))
+                bump("functions_without_known_callers_by_reason", 1, why)
+            bump("effects_without_known_callers_by_reason", 1, why)
+            bump("events_without_known_callers_by_reason", n, why)
+        elif part is None:
+            # a call path without any guard leaves the event as it is; what the other paths carry is recorded
+            paths = info["paths"]
+            uneval = sum(k for (_st, u), k in paths.items() if u)
+            conf = sum(k for (st, _u), k in paths.items() if st != UNGATED)
+            if uneval or conf:
+                extra["caller_paths"] = {"paths": sum(paths.values()), "without_guards": paths.get((UNGATED, 0), 0),
+                                         "with_guards_not_evaluated": uneval, "with_configuration_guards": conf}
+            if uneval:
+                bump("effects_with_unevaluated_guard_on_some_caller_path", 1)
+                bump("events_with_unevaluated_guard_on_some_caller_path", n)
+        if info.get("below_depth_bound"):
+            bump("effects_below_caller_guard_depth", 1)
+            bump("events_below_caller_guard_depth", n)
         if part is not None:
-            c = self.stats["callers"]
-            c["effects_with_caller_guards"] += 1
+            bump("effects_with_caller_guards", 1)
+            bump("events_with_caller_guards", n)
             for k, act in out.items():
                 new = self.with_callers(act, part)
                 if new["status"] != act["status"]:
                     c["events_changed"][f"{act['status']} -> {new['status']}"] = \
                         c["events_changed"].get(f"{act['status']} -> {new['status']}", 0) + 1
                 out[k] = new
-        return {k: {f: v for f, v in act.items() if f != RAW} for k, act in out.items()}
+        return {k: dict({f: v for f, v in act.items() if f != RAW}, **extra) for k, act in out.items()}
 
     def _own_activities(self, module, call, effect, actor, alt_values):
         recs = self.call_guards(module, call, actor)
@@ -818,13 +892,16 @@ class GuardEvaluator:
                 why = "the key is not read through a variable index"
             else:
                 why = "no index variable is common to the key and a configuration guard"
-            base = dict(base, correlation={"proven": False, "reason": self._why_not(why)})
+            base = dict(base, correlation={"proven": False, "reason": self._why_not(why, len(out))})
             return {k: base for k in out}
-        self.stats["correlation"]["calls_with_common_variable"] += 1
+        if (module.name, call["id"]) not in self.common_counted:
+            self.common_counted.add((module.name, call["id"]))
+            self.stats["correlation"]["calls_with_common_variable"] += 1
+        self.stats["correlation"]["effects_with_common_variable"] += 1
         extents = [max(gvars.get(v) or 0, kvars.get(v) or 0) or self.ev.extents.get(v, 0) for v in common]
         if any(n <= 0 for n in extents):
             base = dict(base, correlation={"proven": False, "variables": common, "reason": self._why_not(
-                "the number of rows of an index variable is not known")})
+                "the number of rows of an index variable is not known", len(out))})
             return {k: base for k in out}
         total = 1
         for n in extents:
@@ -832,25 +909,46 @@ class GuardEvaluator:
         if total > self.params["max_rows"]:
             self.stats["bound_hits"]["max_rows"] += 1
             base = dict(base, correlation={"proven": False, "variables": common, "reason": self._why_not(
-                f"more rows than max_rows={self.params['max_rows']}")})
+                f"more rows than max_rows={self.params['max_rows']}", len(out))})
             return {k: base for k in out}
         self.stats["correlation"]["effects_pinned"] += 1
         per_alt = {k: [] for k in alt_values}
+        nokey = []  # rows at which the key is empty or zero: they name no resource and give no event
         for combo in itertools.product(*[range(n) for n in extents]):
             rows = dict(zip(common, combo))
             self.stats["correlation"]["rows_evaluated"] += 1
-            keys = {a.value for a in self.ev.effect_keys(module, call, effect, actor, 0, rows).list()}
+            kv = self.ev.effect_keys(module, call, effect, actor, 0, rows)
+            keys = {a.value for a in kv.list()}
             hit = [k for k in alt_values if k in keys]
             if not hit:
+                if not keys and not kv.reasons and kv.counts.get("zero_alternatives_dropped"):
+                    nokey.append(combo)
                 continue
             rrecs = self.call_guards(module, call, actor, rows)
             for k in hit:
                 per_alt[k].append((combo, rrecs))
+        shown = self.params["guard_values_shown"]
+        without = None
+        if nokey:
+            # what the guards of the call say at the rows without a key (the callers are not in it)
+            self.stats["correlation"]["effects_with_rows_without_key"] += 1
+            tally = {}
+            for combo in nokey:
+                rrecs = self.call_guards(module, call, actor, dict(zip(common, combo)))
+                st = path_status(self._row_status(rrecs, conf), base.get("guards_not_evaluated", 0))
+                tally[st] = tally.get(st, 0) + 1
+            without = {"rows": [list(c) if len(c) > 1 else c[0] for c in nokey[:shown]], "rows_total": len(nokey),
+                       "own_status": tally}
+        seen_reasons = set()
+
+        def corr(**fields):
+            return dict(fields, rows_without_key=without) if without else fields
+
         for k, found in per_alt.items():
             if not found:
                 self.stats["correlation"]["alternatives_not_reproduced"] += 1
-                out[k] = dict(base, correlation={"proven": False, "variables": common, "reason": self._why_not(
-                    "the key alternative does not appear at any single row")})
+                out[k] = dict(base, correlation=corr(proven=False, variables=common, reason=self._why_not(
+                    "the key alternative does not appear at any single row", 1, seen_reasons)))
                 continue
             # The rows are proven to be those of the key only when pinning them narrowed a guard: a guard whose
             # values are the same at every row is not tied to the row of the key.
@@ -860,16 +958,15 @@ class GuardEvaluator:
                 or set(rr[i].get("rhs") or []) != set(recs[i].get("rhs") or [])
                 for _c, rr in found for i in conf if recs[i]["verdict"] in (SOME, UNDECIDED))
             if not narrowed:
-                out[k] = dict(base, correlation={"proven": False, "variables": common, "reason": self._why_not(
-                    "the guarded value is not tied to the row of the key")})
+                out[k] = dict(base, correlation=corr(proven=False, variables=common, reason=self._why_not(
+                    "the guarded value is not tied to the row of the key", 1, seen_reasons)))
                 continue
             self.stats["correlation"]["alternatives_decided_by_rows"] += 1
             act = self._activity([[rr[i] for _c, rr in found] for i in range(len(recs))], recs,
                                  [self._row_status(rr, conf) for _c, rr in found])
-            shown = self.params["guard_values_shown"]
-            act["correlation"] = {"proven": True, "variables": common,
-                                  "rows": [list(c) if len(c) > 1 else c[0] for c, _r in found[:shown]],
-                                  "rows_total": len(found)}
+            act["correlation"] = corr(proven=True, variables=common,
+                                      rows=[list(c) if len(c) > 1 else c[0] for c, _r in found[:shown]],
+                                      rows_total=len(found))
             out[k] = act
         return out
 
@@ -983,18 +1080,23 @@ class GuardEvaluator:
             return self.caller_cache[ck]
         st = self.stats["callers"]
         out = None
+        # What is known of the call paths, kept beside the result (caller_info): "paths" counts every path
+        # {(status, guards not evaluated): number}, also when a path without guards makes the result None.
+        info = {"known": False}
         sites, why = self._known_callers(module, fn)
         if sites is None:
-            if depth == 1:
-                d = st["effects_without_known_callers_by_reason"]
-                d[why] = d.get(why, 0) + 1
+            info["reason"] = why
         elif depth > self.params["caller_guard_depth"]:
             st["bound_hits"]["caller_guard_depth"] += 1
+            info.update(reason=f"the callers are not followed above caller_guard_depth="
+                               f"{self.params['caller_guard_depth']}", cut="caller_guard_depth")
         elif fn in seen:
             st["recursive_call_chains"] += 1
+            info.update(reason="the call chain is recursive", cut="recursion")
         else:
             rank = {OFF: 0, UNDECIDED: 1, SOME: 2, ON: 3, UNGATED: 4}
             paths, guards, writers, basis = [], [], [], []
+            info = {"known": True, "sites": len(sites), "paths": {}, "below_depth_bound": False}
             for c in sites:
                 env = Env(module, c["caller"], actor, 0, None, None, True)
                 self.test_fns.append(c["caller"])
@@ -1014,6 +1116,12 @@ class GuardEvaluator:
                 act = self._activity([[r] for r in recs], recs)
                 here = (act[RAW], act.get("guards_not_evaluated", 0))
                 up = self.caller_part(module, c["caller"], actor, depth + 1, tuple(seen) + (fn,))
+                upinfo = self.caller_info.get((module.name, c["caller"], actor, depth + 1)) or {}
+                if upinfo.get("cut") == "caller_guard_depth" or upinfo.get("below_depth_bound"):
+                    info["below_depth_bound"] = True
+                for x, k in ((upinfo.get("paths") if upinfo.get("known") else None) or {(UNGATED, 0): 1}).items():
+                    p = and_path(here, x)
+                    info["paths"][p] = info["paths"].get(p, 0) + k
                 for path in ([and_path(here, x) for x in up["paths"]] if up is not None else [here]):
                     if path not in paths:
                         paths.append(path)
@@ -1032,6 +1140,7 @@ class GuardEvaluator:
                 out = {"status": best, "paths": paths, "sites": len(sites), "guards": guards, "writers": writers,
                        "basis": basis}
         self.caller_cache[ck] = out
+        self.caller_info[ck] = info
         return out
 
     def with_callers(self, act, part):
@@ -1085,6 +1194,24 @@ def _reads_loc(av, loc):
     return any(_reads_loc(av[k], loc) for k in ("alts", "lhs", "rhs") if k in av)
 
 
+def _cyclic_operand(av, under_binop=False):
+    """True when an operand of an arithmetic operation in the value is the extractor's cut of a cycle
+    ({"k":"unknown","why":"cyclic value"}); the writers of what the value reads are not looked into. A bare
+    alternative that is the cut (`x = c ? x : 3`) keeps a value and computes nothing."""
+    if isinstance(av, list):
+        return any(_cyclic_operand(a, under_binop) for a in av)
+    if not isinstance(av, dict):
+        return False
+    k = av.get("k")
+    if k == "unknown":
+        return under_binop and av.get("why") == "cyclic value"
+    if k == "binop":
+        return _cyclic_operand(av.get("lhs"), True) or _cyclic_operand(av.get("rhs"), True)
+    if k == "phi":
+        return _cyclic_operand(av.get("alts") or [], under_binop)
+    return False
+
+
 def _has_star(x):
     """True when a location path of the value (not of its writers) has a variable index."""
     if isinstance(x, list):
@@ -1127,8 +1254,11 @@ def and_path(a, b):
 
 
 def path_status(status, unevaluated):
-    """Status of a path: `on` needs every guard of the path evaluated."""
-    return UNDECIDED if status == ON and unevaluated else status
+    """Status of a path: `on` and `some` need every guard of the path evaluated. A guard that was not evaluated
+    may be a configuration guard that fails, so neither "every guard holds" nor "the guards hold for some of
+    the rows" is said beside it. `off` stays (one failing guard is enough) and `ungated` stays (nothing is
+    said; the number of such guards is recorded)."""
+    return UNDECIDED if status in (ON, SOME) and unevaluated else status
 
 
 def widen(v, bits, width, ext):

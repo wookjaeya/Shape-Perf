@@ -80,6 +80,7 @@ class Verdicts(unittest.TestCase):
         f.run()
         a = f.act(holds)
         self.assertEqual(a["status"], "on")
+        self.assertNotIn("counts", a["guards"][0])   # a direct read of the table image rests on no counted rule
         self.assertEqual(a["basis"], "default table image GAMMA.Cfg")
         self.assertEqual([(g["verdict"], g["lhs_values"], g["rhs_values"]) for g in a["guards"]], [("holds", [3], [3])])
         self.assertEqual(a["guards"][0]["site"], {"file": "x.c", "line": 50})
@@ -196,7 +197,9 @@ class RunTime(unittest.TestCase):
         a = f.act(cid)
         self.assertEqual(a["status"], "on")
         self.assertEqual(a["guards"][0]["lhs_values"], [3])
-        self.assertEqual(a["guards"][0]["counts"], {"initial_zero_sources_dropped": 2})
+        # the value comes through a copy, and the two initial zeros (initializer, memset) are left out
+        self.assertEqual(a["guards"][0]["counts"], {"copies_of_configuration_values_read": 1,
+                                                    "initial_zero_sources_dropped": 2})
         # the command's store is listed; a writer whose extent the extractor could not bound is marked weak
         self.assertEqual(a["other_writers"][0], {"kind": "store", "site": {"file": "x.c", "line": 30}})
         self.assertEqual((a["other_writers"][1]["kind"], a["other_writers"][1]["weak"]), ("api_out", True))
@@ -258,8 +261,11 @@ class Rows(unittest.TestCase):
         import json, os
         with open(os.path.join(f.out["paths"]["out"], "run.json")) as fh:
             corr = json.load(fh)["activity"]["correlation"]
-        self.assertEqual(corr["not_correlated_by_reason"],
-                         {"no index variable is common to the key and a configuration guard": 3})
+        # counted once for each effect of a call, and once for each of its events (two key alternatives)
+        why = "no index variable is common to the key and a configuration guard"
+        self.assertEqual(corr["effects_not_correlated_by_reason"], {why: 3})
+        self.assertEqual(corr["events_not_correlated_by_reason"], {why: 6})
+        self.assertNotIn("not_correlated_by_reason", corr)
 
     def test_two_rows_with_one_key(self):
         # the same name in an enabled and in a disabled row: the alternative is neither on nor off
@@ -384,6 +390,65 @@ class Relations(unittest.TestCase):
             self.assertEqual((r["status"], r["decided_by"]), (status, by), (p, c))
         self.assertEqual(ra(None, ev("off"))["status"], "off")
         self.assertEqual(ra({}, {})["status"], "ungated")
+
+    def test_a_side_without_configuration_guards_confirms_nothing(self):
+        # on + ungated is on only when no guard on the path of the ungated side was left unevaluated
+        from resdep.infer import relation_activity as ra
+
+        def ev(status, own=0, callers=0):
+            a = {"status": status, "basis": None, "other_writers": []}
+            if own:
+                a["guards_not_evaluated"] = own
+            if callers:
+                a["callers"] = {"status": "ungated", "own_status": "ungated", "guards_not_evaluated": callers}
+            return {"activity": a}
+        r = ra(ev("on"), ev("ungated", own=1))
+        self.assertEqual((r["status"], r["decided_by"], r["provider"], r["consumer"]),
+                         ("undecided", ["consumer"], "on", "ungated"))
+        self.assertEqual(r["status_reason"], "the consumer has no configuration guard and 1 guard(s) on its call "
+                                             "path were not evaluated")
+        self.assertEqual(r["guards_not_evaluated"], {"consumer": 1})
+        r = ra(ev("ungated", callers=2), ev("on"))   # every caller path of the provider has such a guard
+        self.assertEqual((r["status"], r["decided_by"], r["guards_not_evaluated"]),
+                         ("undecided", ["provider"], {"provider": 2}))
+        r = ra(ev("ungated", own=1, callers=1), ev("some"))
+        self.assertEqual((r["status"], r["decided_by"], r["guards_not_evaluated"]),
+                         ("undecided", ["provider"], {"provider": 2}))
+        # off needs one failing guard only; a relation without configuration guards stays ungated, with the count
+        r = ra(ev("off"), ev("ungated", own=1))
+        self.assertEqual((r["status"], r["decided_by"], r["guards_not_evaluated"]), ("off", ["provider"], {"consumer": 1}))
+        self.assertNotIn("status_reason", r)
+        r = ra(ev("ungated"), ev("ungated", own=3))
+        self.assertEqual((r["status"], r["guards_not_evaluated"]), ("ungated", {"consumer": 3}))
+        r = ra(None, ev("ungated", own=1))
+        self.assertEqual(r["status"], "ungated")
+        r = ra(ev("on"), ev("ungated"))
+        self.assertEqual((r["status"], r["decided_by"]), ("on", ["provider"]))
+        self.assertNotIn("guards_not_evaluated", r)
+        self.assertNotIn("status_reason", r)
+
+    def test_relation_with_an_unevaluated_guard_on_the_ungated_side(self):
+        # ALPHA registers its table under a guard that could not be evaluated; GAMMA shares it under a
+        # configuration guard that holds
+        unknown = GUARD(ADDR("@ALPHA_Data", F(3)), "ne", I(0, 64))
+        for guards, want in (([unknown], "undecided"), ([], "on")):
+            f = Fix()
+            f.c.mods[2].api_calls[0]["guards"] = list(guards)   # alpha#reg
+            cid = f.share([GUARD(f.mode(), "eq", I(3))], key=S("ALPHA.Tbl"))
+            out = f.run()
+            self.assertEqual(f.act(cid)["status"], "on")
+            r, = [r for r in out["relations"] if (r["provider"], r["consumer"]) == ("alpha#reg", cid)]
+            self.assertEqual((r["activity"]["status"], r["activity"]["provider"], r["activity"]["consumer"]),
+                             (want, "ungated", "on"))
+            self.assertEqual(r["level"], "required_candidate")   # the level does not look at activity
+            if want == "undecided":
+                self.assertEqual(r["activity"]["decided_by"], ["provider"])
+                self.assertEqual(r["activity"]["guards_not_evaluated"], {"provider": 1})
+                self.assertIn("the provider has no configuration guard", r["activity"]["status_reason"])
+                import json, os
+                with open(os.path.join(out["paths"]["out"], "infer_run.json")) as fh:
+                    irun = json.load(fh)["activity"]
+                self.assertEqual(irun["relations_undecided_by_unevaluated_guards_of_an_ungated_side"], {"provider": 1})
 
     def test_relations_keep_level(self):
         f = Fix(rows=(("ALPHA.Tbl", DISABLED, "", 5, 0), ("BETA.Tbl", DISABLED, "", 0, 0)))
@@ -525,6 +590,49 @@ class Copies(unittest.TestCase):
         self.assertEqual((a["status"], a["guards"][0]["lhs_values"]), ("on", [3]))
         self.assertEqual(a["other_writers"], [{"kind": "store", "site": {"file": "x.c", "line": 34}}])
 
+    def test_store_of_a_cyclic_value(self):
+        # `Count--` in another function, as the extractor records it when it meets the read again while it
+        # describes the writers of that read: add(unknown "cyclic value", -1). The facts do not name the read
+        # the cycle goes back to, so the store is not called a self-reference: it is counted, and the verdict
+        # is not decided.
+        f = Fix(rows=Copies.ROWS)
+        f.g.store(1, "GAMMA_Init", sure=True, line=20)
+        loc = dict(base="@GAMMA_Data", path=[F(5)])
+        copy = STORE(f.mode(), line=20, fn_in="GAMMA_Init", sid=1)
+        cyc = UNKNOWN("cyclic value")
+
+        def load(*writers):
+            return {"k": "load", "loc": loc, "bits": 16, "from": [INIT(I(0, 16)), copy] + list(writers)}
+        dec = {"k": "binop", "op": "add", "lhs": cyc, "rhs": I(65535, 16), "bits": 16}
+        counted = f.share([GUARD(load(STORE(dec, line=41, fn_in="GAMMA_Tick")), "eq", I(3))])
+        # in one alternative of a value
+        alt = f.share([GUARD(load(STORE(PHI(dec, I(3, 16)), line=42, fn_in="GAMMA_Tick")), "eq", I(3))])
+        # `x = c ? x : 9` keeps the value or stores a constant: nothing is computed from the cycle
+        keep = f.share([GUARD(load(STORE(PHI(cyc, I(9, 16)), line=43, fn_in="GAMMA_Cmd")), "eq", I(3))])
+        # a counter of its own that is copied in (the cycle is inside the writers of what the store reads)
+        other = LOAD("@GAMMA_Data", F(6), bits=16, frm=[INIT(I(0, 16)), STORE(dec, line=45, fn_in="GAMMA_Tick")])
+        copied = f.share([GUARD(load(STORE(other, line=44, fn_in="GAMMA_Cmd")), "eq", I(3))])
+        f.run()
+        for cid, line in ((counted, 41), (alt, 42)):
+            a = f.act(cid)
+            g = a["guards"][0]
+            self.assertEqual((a["status"], g["verdict"]), ("undecided", "undecided"), cid)
+            self.assertEqual(g["reason"], "written before the test: the location is written at x.c:N with a value "
+                                          "computed from a cyclic value (a read that was being described; the "
+                                          "facts do not name it)")
+            self.assertEqual(g["counts"]["writes_computed_from_a_cyclic_value"], 1)
+            self.assertEqual(a["other_writers"], [{"kind": "store", "site": {"file": "x.c", "line": line}}])
+        for cid, line in ((keep, 43), (copied, 44)):
+            a = f.act(cid)
+            self.assertEqual((a["status"], a["guards"][0]["lhs_values"]), ("on", [3]), cid)
+            self.assertNotIn("writes_computed_from_a_cyclic_value", a["guards"][0].get("counts") or {})
+            self.assertEqual(a["other_writers"], [{"kind": "store", "site": {"file": "x.c", "line": line}}])
+        import json, os
+        with open(os.path.join(f.out["paths"]["out"], "run.json")) as fh:
+            run = json.load(fh)["activity"]
+        self.assertEqual(run["events_by_counted_rule"]["writes_computed_from_a_cyclic_value"], 4)  # 2 calls x 2 keys
+        self.assertEqual(sum(n for r, n in run["undecided_by_reason"].items() if "cyclic value" in r), 2)
+
     def test_constant_of_the_copying_function(self):
         # GAMMA_Init: `if (Rows[v].State == ENABLED) Local[v].Rate = Rows[v].Rate; else Local[v].Rate = 0;`
         # The constant is a source of the row, the copy is not a source of a disabled row.
@@ -558,6 +666,59 @@ class Copies(unittest.TestCase):
         self.assertEqual(f.act(use2)["status"], "ungated")  # written by a call that is not off: run-time
 
 
+class EmptyKeys(unittest.TestCase):
+    """Rows whose key is the empty string name no resource: they give no event, and no key is made up for
+    them. What was dropped stays visible on the events that remain."""
+    V = "GAMMA_Main:iv1:0:1"
+
+    def test_one_row_without_a_name(self):
+        f = Fix(rows=(("ALPHA.Tbl", ENABLED, "", 5, 0), ("", DISABLED, "", 7, 0)), extra_zero_rows=2)
+        plain = f.share([])
+        rows = f.share([GUARD(f.row(1, 16, self.V), "eq", I(ENABLED), bits=32, lext="z")], key=f.name(self.V))
+        f.run()
+        e, = by_call(f.out["events"], plain)
+        self.assertEqual((e["id"], e["resource"]["key"]), (plain, "ALPHA.Tbl"))
+        self.assertEqual(e["resource"]["counts"]["zero_alternatives_dropped"], 1)
+        # the row that has no name (it is not an unused row: its other members are set)
+        self.assertEqual(e["resource"]["rows_without_key"], {"count": 1, "rows": ["default table image GAMMA.Cfg[1]"]})
+        self.assertEqual(e["resource"]["counts"]["zero_rows_skipped"], 2)   # the unused rows are counted apart
+        # with the rows matched: the event of the named row is on, and the row without a name is seen to be off
+        e, = by_call(f.out["events"], rows)
+        a = e["activity"]
+        self.assertEqual((e["resource"]["key"], a["status"], a["correlation"]["rows"]), ("ALPHA.Tbl", "on", [0]))
+        self.assertEqual(a["correlation"]["rows_without_key"], {"rows": [1], "rows_total": 1, "own_status": {"off": 1}})
+        self.assertEqual({x["resource"]["key"] for x in f.out["events"] if x["call"] in (plain, rows)}, {"ALPHA.Tbl"})
+        import json, os
+        with open(os.path.join(f.out["paths"]["out"], "run.json")) as fh:
+            self.assertEqual(json.load(fh)["activity"]["correlation"]["effects_with_rows_without_key"], 1)
+
+    def test_every_row_without_a_name(self):
+        f = Fix(rows=(("", ENABLED, "", 5, 0), ("", DISABLED, "", 7, 0)))
+        cid = f.share([GUARD(f.row(2, 8), "ne", I(0, 8))])   # if (Rows[i].SemName[0])
+        out = f.run()
+        e, = by_call(out["events"], cid)
+        r = e["resource"]
+        self.assertEqual((r["key"], r["resolution"]), (None, "unknown"))
+        self.assertEqual(r["why_unknown"], "empty key: every key alternative is the empty string or zero "
+                                           "(dropped by drop_zero_alternatives): 1 dropped")
+        self.assertEqual(r["reasons"][0]["category"], "empty key")
+        self.assertEqual(r["counts"]["zero_alternatives_dropped"], 1)
+        self.assertEqual(r["rows_without_key"]["count"], 2)
+        self.assertEqual(e["activity"]["status"], "off")
+        un = out["unresolved"]
+        self.assertEqual(un["by_reason"]["empty key"], 1)
+        self.assertEqual(un["by_reason"]["unsupported pattern"], 0)
+        rel, = [x for x in out["relations"] if x["consumer"] == cid]
+        self.assertEqual((rel["level"], rel["provider"], rel["why_unknown"]), ("unknown", None, r["why_unknown"]))
+        # a key that has no value at all keeps the old label
+        f = Fix()
+        cid = f.g.api("GAMMA_Main", "CFE_TBL_Share", {0: ADDR("local:H"), 1: PHI()}, id="gamma#nokey")
+        f.run()
+        e, = by_call(f.out["events"], cid)
+        self.assertEqual(e["resource"]["why_unknown"], "unsupported pattern: no key value")
+        self.assertNotIn("rows_without_key", e["resource"])
+
+
 class NotEvaluated(unittest.TestCase):
     def test_configuration_read_without_a_value(self):
         # the second byte of a name array: the read is one of the table image but gives no value
@@ -585,6 +746,21 @@ class NotEvaluated(unittest.TestCase):
         self.assertEqual(f.act(off)["status"], "off")
         self.assertEqual((f.act(none)["status"], f.act(none)["guards_not_evaluated"]), ("ungated", 1))
 
+    def test_some_needs_every_guard_evaluated(self):
+        # `some` says that the guards hold for part of the rows; beside a guard that was not evaluated that is
+        # not said either (design.md 3.10)
+        f = Fix()
+        addr = GUARD(ADDR("@GAMMA_Data", F(3)), "ne", I(0, 64))
+        mixed = GUARD(f.row(1, 16), "eq", I(ENABLED))
+        some = f.share([mixed])
+        both = f.share([mixed, addr])
+        f.run()
+        self.assertEqual(f.act(some)["status"], "some")
+        self.assertNotIn("status_reason", f.act(some))
+        a = f.act(both)
+        self.assertEqual((a["status"], a["guards_not_evaluated"], a["guards"][0]["verdict"]), ("undecided", 1, "some"))
+        self.assertEqual(a["status_reason"], "1 guard(s) of the call were not evaluated")
+
     def test_rows_that_do_not_narrow_a_guard_are_not_proven(self):
         # the guard reads Local[k + 1] (no index variable on its own path), the store wrote Local[v + 1] from
         # Rows[v]: pinning k finds the key's row but does not tie the guarded value to it
@@ -603,7 +779,12 @@ class NotEvaluated(unittest.TestCase):
         with open(os.path.join(f.out["paths"]["out"], "run.json")) as fh:
             corr = json.load(fh)["activity"]["correlation"]
         self.assertEqual(corr["alternatives_decided_by_rows"], 0)
-        self.assertEqual(corr["not_correlated_by_reason"], {"the guarded value is not tied to the row of the key": 2})
+        self.assertEqual(corr["effects_not_correlated_by_reason"],
+                         {"the guarded value is not tied to the row of the key": 1})
+        self.assertEqual(corr["events_not_correlated_by_reason"],
+                         {"the guarded value is not tied to the row of the key": 2})
+        # one call with the variable in common, one effect of it
+        self.assertEqual((corr["calls_with_common_variable"], corr["effects_with_common_variable"]), (1, 1))
 
 
 class Callers(unittest.TestCase):
@@ -721,6 +902,42 @@ class Callers(unittest.TestCase):
         f, cid = self._layout("U", "K", more="")
         self.assertEqual(f.act(cid)["status"], "on")
         self.assertNotIn("callers", f.act(cid))
+        # ... and the event records what the other paths carry
+        self.assertEqual(f.act(cid)["caller_paths"], {"paths": 2, "without_guards": 1,
+                                                      "with_guards_not_evaluated": 1, "with_configuration_guards": 0})
+        import json, os
+        with open(os.path.join(f.out["paths"]["out"], "run.json")) as fh:
+            run = json.load(fh)["activity"]["callers"]
+        self.assertEqual((run["effects_with_unevaluated_guard_on_some_caller_path"],
+                          run["events_with_unevaluated_guard_on_some_caller_path"]), (1, 2))
+        f, cid = self._layout("X", "", more="")
+        self.assertEqual(f.act(cid)["caller_paths"], {"paths": 2, "without_guards": 1,
+                                                      "with_guards_not_evaluated": 0, "with_configuration_guards": 1})
+        f, cid = self._layout("", "", more="")
+        self.assertNotIn("caller_paths", f.act(cid))
+
+    def test_counters_of_unknown_callers_by_unit(self):
+        # three entry functions hold API calls: GAMMA_Main (register with two effects, get address, a share with
+        # two key alternatives), ALPHA_Main and BETA_Main (a register with two effects each)
+        f = self.fix()
+        f.g.call("GAMMA_Loop", "GAMMA_Send")
+        inner = f.share([], caller="GAMMA_Send")      # all callers known: not in these numbers
+        outer = f.share([])
+        f.run()
+        import json, os
+        with open(os.path.join(f.out["paths"]["out"], "run.json")) as fh:
+            run = json.load(fh)["activity"]["callers"]
+        why = "the function is an entry function"
+        self.assertEqual(run["functions_without_known_callers_by_reason"], {why: 3})
+        self.assertEqual(run["effects_without_known_callers_by_reason"], {why: 8})
+        self.assertEqual(run["events_without_known_callers_by_reason"], {why: 9})
+        marked = [e for e in f.out["events"] if e["activity"].get("callers_unknown")]
+        self.assertEqual(len(marked), 9)
+        self.assertEqual({e["activity"]["callers_unknown"] for e in marked}, {why})
+        self.assertEqual(len({(e["module"], e["function"]) for e in marked}), 3)
+        self.assertEqual(len({(e["call"], e["effect"], e["actor"]) for e in marked}), 8)
+        self.assertEqual(f.act(outer)["callers_unknown"], why)
+        self.assertNotIn("callers_unknown", f.act(inner))
 
     def test_unevaluated_guard_two_levels_up(self):
         f = self.fix()

@@ -106,6 +106,8 @@ public:
   // Index variables (ptr.cpp)
   VarSpec indexVar(const llvm::Value *idx);
   std::string ivPrefix(const llvm::PHINode *PN);
+  // position of a block in its function: the <b> of a loop counter name and of `loops`
+  unsigned blockOrd(const llvm::BasicBlock *BB);
   static std::string addrVarKey(const Addr &A);
   static bool stripAddr(Addr &A, const VarKeep &keep);
   void stripPVs(PVs &pvs, const VarKeep &keep);

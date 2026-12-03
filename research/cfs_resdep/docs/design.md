@@ -27,7 +27,7 @@ events.jsonl, relations.jsonl, report
 | 모듈별 bitcode | `build_bitcode.py` | Pass 1–3 |
 | API 의미 모델 | `model/*.yaml` | Pass 1(관심 API 목록), Pass 4–5 |
 | Startup Script | 대상 구성의 `cfe_es_startup.scr` | Pass 4: 앱 이름, 진입 함수, 모듈 파일 |
-| 코어 서비스 표 | 코어 모듈 bitcode 의 `CFE_*_ModuleEntry` 초기값 | Pass 4: 코어 앱 이름, 주 task 진입 함수 |
+| 코어 서비스 표 | 코어 모듈 bitcode 의 `CFE_*_ModuleEntry` 초기값. 서비스를 표 하나의 행으로 선언하는 cFE 에서는 그 표의 초기값(3.11 절) | Pass 4: 코어 앱 이름, 주 task 진입 함수 |
 | 테이블 이미지 | `bc/tables/*.bc` 의 전역 초기값과 `CFE_TBL_FileDef` | Pass 4: 테이블에 담긴 이름·메시지 ID |
 
 ## 3. 계약
@@ -35,6 +35,18 @@ events.jsonl, relations.jsonl, report
 ### 3.1 `modules.json`
 
 `build_bitcode.py` 가 쓴다. 모듈마다 `name`, `kind`(`app`, `lib`, `core`, `osal`, `psp`, `generated`, `table`), `sources`, `bitcode`, `sha256`.
+
+문서 수준의 항목 가운데 Pass 4 가 읽는 것(없어도 된다):
+
+- `not_analysed`: 시작 스크립트에 있으나 bitcode 가 없는 모듈의 목록. 항목마다 `name` 과 `reason`.
+- `cfs_dir`, `source_roots`(`dir`, `in_bitcode`): 소스 경로를 bitcode 안의 이름으로 바꾸는 데 쓴다.
+- 모듈의 `sources_in_bitcode`: 변형에서 다시 컴파일한 모듈이 직접 적는 bitcode 안의 이름(`variant/<V>/...`).
+
+테이블 이미지를 가리는 규칙. 기본은 빌드 타깃 이름의 앞머리 `tblobj_` 다. 한 빌드 디렉터리를 여러 cpu 가 같이 쓰는 빌드는 대상 설명(`target.yaml` 의 `bitcode`)에 규칙을 적는다.
+
+- `table_target`: 빌드 타깃 이름의 정규식. cpu 가 여럿이면 이름 붙은 그룹 `cpu` 가 있어야 한다(없으면 오류). cpu 이름은 긴 것부터 맞춘다.
+- `table_output`: 그 cFE 의 테이블 규칙이 이미지마다 쓰는 파일(단위의 빌드 디렉터리 기준). 적혀 있으면 이름이 맞고 그 파일이 있을 때만 테이블이다. 이름만 우연히 맞는 앱 타깃을 테이블로 잡지 않기 위한 것이다.
+- 두 단위가 한 테이블 모듈이 되면 오류로 멈춘다.
 
 ### 3.2 추출기 입력: API 목록
 
@@ -66,7 +78,7 @@ events.jsonl, relations.jsonl, report
      "args": [ {"index": 0, "value": AV}, {"index": 1, "value": AV} ],
      "result": {"used": true, "tests": [ {"op": "eq", "rhs": AV} ]},
      "guards": [ GUARD ],
-     "in_loop": false}
+     "in_loop": false, "loops": []}
   ],
   "globals": [
     {"name": "CS_TablesTable", "constant": false, "init": AV}
@@ -79,6 +91,7 @@ events.jsonl, relations.jsonl, report
 
 - `calls` 에는 정의된 함수와 외부 함수로 가는 직접 호출을 모두 적는다. 간접 호출은 `callee: null`, `indirect: true`.
 - `fn_args` 는 인자로 넘긴 함수 포인터 상수다. task 진입 함수와 콜백을 찾는 데 쓴다.
+- `loops` 는 그 호출을 둘러싼 루프의 머리 블록 번호다. 안쪽 루프가 먼저다. 번호는 함수 안에서 블록이 놓인 순서이고, 루프 계수기 이름 `<함수>:iv<b>:<c>:<s>` 의 `b` 와 같은 수다. 루프는 LoopInfo 의 자연 루프다. `api_calls` 의 호출과, `calls` 가운데 그 모듈에 정의된 함수(API 가 아닌 것)로 가는 직접 호출에 적는다. `in_loop` 은 `loops` 가 비어 있지 않다는 뜻이다. 이 필드가 없는 facts(전에 쓴 것)도 읽는다(3.11 절).
 - `globals` 에는 추상 값이 가리킨 전역과, 상수 초기값이 문자열·정수·함수 포인터를 담은 전역을 적는다.
 - `param_flows` 는 함수의 매개변수가 API 의 `key` 인자로 흘러가는 경우다. 호출하는 쪽에서 실제 값을 풀 때 쓴다.
 
@@ -209,7 +222,7 @@ Pass 5 의 출력.
 
 - `association`: 같은 자원에 닿는다.
 - `resource_dependency`: 제공 쪽 `post` 가 사용 쪽 `pre` 의 상태를 만든다. 이 연구가 찾는 관계다(`CHARTER.md` 0.1 절).
-- `required_candidate`: `resource_dependency` 이고, 초기 상태가 전제를 만족하지 않고, 다른 제공자가 없고, 사용 쪽이 실패를 견디지 않는다. `checks` 에 판단 근거를 남긴다.
+- `required_candidate`: `resource_dependency` 이고, 초기 상태가 전제를 만족하지 않고, 다른 제공자가 없고, 사용 쪽이 실패를 견디지 않고, 실패한 호출이 다시 실행되는 것이 보이지 않는다(3.11 절 "재시도 검사"). `checks` 에 판단 근거를 남긴다.
 - 모델이 어떤 상태를 다른 자원 유형의 인스턴스마다 있다고 적으면(`resource_types.<t>.scoped_by`), 제공 쪽과 사용 쪽 호출이 둘 다 그 유형의 키를 가지고 그것이 다를 때 짝짓지 않는다. 예: 구독은 파이프 하나의 수신 대상이라, 다른 앱의 구독은 이 앱 파이프의 수신을 충족하지 않는다. 송신은 파이프를 가리키지 않으므로 이 제약을 받지 않는다.
 - 모델의 키가 상수인 유형(서비스 하나의 상태)에서 전제·결과로 이어지지 않는 쌍은 모든 호출자 쌍이므로 association 으로 쓰지 않고 센다(`singleton_associations`).
 - `same-app` 층은 후보 조건(`a_i != a_j`)의 밖이다. 같은 행위자 안의 task 사이는 고전적인 경쟁 조건이라 이 연구의 결과에 넣지 않는다(`CHARTER.md` 7 절 2). 범위를 보여 주는 부산물로만 센다.
@@ -229,7 +242,7 @@ Pass 5 의 출력.
 - 사건(3.7): `call`, `actor`, `actor_kind`, `function`, `context_reason`, `effect`(`api` 또는 `also[i]`), `when`, `result`, `non_api_op`. id 는 `<call>`, 키 대안마다 `/k<j>`, 라이브러리 코드를 부른 행위자마다 `@<ACTOR>`, `also` 효과마다 `+also<i>`, 모델 동작은 `startup:<줄>:<op>`, `core:<이름>:<op>`, `model:<op>`. `resource` 에 `reasons`, `unresolved_parts`, `counts`.
 - 관계(3.8): `provider_actor`, `consumer_actor`, `provider_op`, `consumer_op`, `removals`, `candidate_providers`(unknown 행). `checks` 에 `other_provider_actors`, `unmet_pre_tolerated`, `consumer_tests_unmet_codes`, `provider_starts_consumer`, `removed_by_non_api_ops`, `not_required_because`. 층 `other`(구성에 없는 행위자), unknown 행은 층 `null`.
 - 필수 후보의 두 검사: 사용 쪽이 결과를 그 상태가 없을 때의 반환 코드와 비교하면(`consumer_tests_unmet_codes`) 그 결과를 따로 다루는 것이라 후보로 올리지 않는다. 제공 동작이 사용 쪽 행위자의 주 task 를 띄우는 동작이면(`provider_starts_consumer`: 모델의 `fn.runs_in: new task` 이고 키가 그 행위자) 순서가 구조로 정해져 있어 후보로 올리지 않는다.
-- 출력 파일: `unresolved.json`, `contexts.json`, `run.json`(매개변수, 입력 sha256, 한계에 닿은 수), `same_actor.jsonl`, `unprovided.jsonl`, `infer_run.json`, `report.md`, `report.json`.
+- 출력 파일: `unresolved.json`, `contexts.json`, `run.json`(매개변수, 입력 sha256, 한계에 닿은 수), `same_actor.jsonl`, `unprovided.jsonl`, `rows_without_key.jsonl`(3.11 절), `infer_run.json`, `report.md`, `report.json`.
 
 ### 3.10 구성 값으로 본 켜짐·꺼짐 `activity`
 
@@ -240,6 +253,7 @@ Pass 5 의 출력.
 - 변수 첨자 걸음에 그 첨자인 SSA 값의 이름: `{"index":"*","var":"<함수>:<이름>","n":<원소 수>}`. 이름은 명령이면 `%<번호>`, 매개변수면 `arg<k>` 이고 확장(`zext`, `sext`)을 거쳤으면 `:z`, `:s` 가 붙는다. 루프 머리 블록 `b` 에서 상수 `c` 로 시작해 한 바퀴에 상수 `s` 씩 나아가는 계수기는 정수든 포인터든 `iv<b>:<c>:<s>` 다. 같은 머리의 두 계수기가 `c` 와 `s` 가 같으면 매 바퀴 같은 행을 가리키므로 이름이 같다(`++ConfigEntry; ++LocalStateEntry;`). `n` 은 배열 길이를 알 때만 적는다.
 - 쓰기 `SRC` 에 `dst`, `in`: 읽은 위치를 꼭 맞게 쓴 `store` 의 목적지 경로(첨자 변수 포함)와 그 저장이 든 함수.
 - guard 의 피연산자 안에 든 쓰기(`store`, `copy_from`, `fmt`, `passed_to`)에 `sid`, `in`: 그 쓰기의 번호와 그 쓰기가 든 함수. 번호는 `stores` 절의 기록을 가리킨다.
+- `dst` 와 `sid` 는 서로 따로 붙는다. 한 쓰기가 둘 다 가질 수 있고, `sid` 와 `in` 만 있고 `dst` 가 없을 수 있다(첨자 변수가 없는 목적지). `dst` 나 `sid` 가 있으면 `in` 이 있다. 추출기 시험의 형식 검사(`tool/tests/extract/test_extract.py` 의 `check_facts`)가 이 규칙을 본다.
 - `stores` 절: `{"sid": n, "in": "<함수>", "site": {...}, "sure": true|false, "guards": [GUARD]}`. `guards` 는 그 쓰기를 지배하는 분기다(호출의 guard 와 같은 방법). `sure` 는 "그 함수에 들어와서(루프라면 그 바퀴에서) guard 가 모두 성립하면 그 쓰기가 반드시 실행된다"를 추출기가 보였다는 뜻이다. 보이는 방법은 아래 "복사의 증명"에 있다.
 - `GUARD` 에 `bits`(비교하는 폭), `lext`/`rext`(피연산자가 좁은 값의 확장이면 `z` 또는 `s`), `switch`(switch 에서 온 조건: `rhs` 는 case 값의 집합이다), `lvar`/`rvar`(피연산자가 첨자 변수 그 자체이면 그 이름. 루프의 `i < N` 이 여기에 든다), `gap`(`stores` 에서만. 아래).
 - `calls` 의 직접 호출 가운데 그 모듈에 정의된 함수를 부르는 것에 `guards`: 그 호출 지점을 지배하는 분기. 호출한 쪽의 조건을 볼 때 쓴다.
@@ -284,6 +298,7 @@ Pass 5 의 출력.
 | 복사하는 함수 안의 상수 저장 | 같은 초기화의 일부로 본다(`if (...) x = Tbl.v; else x = 0;`). 그 저장의 조건이 `fails` 가 아니면 그 상수도 가능한 값이다 |
 | 처음 0 (0 초기값, 0 으로 채우는 `memset`) | 가능한 값이다. 읽는 행에 대해 복사가 실행된다고 증명될 때만 뺀다(아래 "복사의 증명"). 매개변수 `guard_initial_zero`, 뺀 수와 남긴 수를 센다 |
 | 자기 값으로 계산한 저장 (`x--`, `x = x + c`) | 어느 함수에 있든 판정을 `undecided` 로 만든다. 검사하는 값이 복사된 값이 아니기 때문이다 |
+| 순환이 끊긴 값으로 계산한 저장 | 추출기는 값을 적다가 지금 적고 있는 읽기로 돌아오면 그 자리를 `{"k":"unknown","why":"cyclic value"}` 로 끊는다. 산술의 피연산자가 그렇게 끊긴 저장(`add(cyclic value, -1)`)도 어느 함수에 있든 판정을 `undecided` 로 만든다. 끊긴 자리는 그 저장이 읽는 위치의 쓰기 안까지 따라가 찾는다. `Tmp = x; x = Tmp - 1` 은 끊긴 값이 `Tmp` 의 쓰기에 있고 뺄셈이 그 위에 있다. `Tmp = x - 1; x = Tmp` 는 뺄셈이 `Tmp` 의 쓰기 안에 있다. facts 는 끊긴 읽기가 어느 위치의 것인지 적지 않는다. 그래서 자기 참조라고 부르지 않고 "순환이 끊긴 값으로 계산했다"고 적고 센다(`writes_computed_from_a_cyclic_value`). 같은 까닭으로, 스스로 세는 다른 위치를 복사해 넣는 저장(`x = Ticks`, 다른 곳에서 `Ticks++`)은 둘째 꼴과 facts 가 같아 구별하지 못하고, 똑같이 `undecided` 다. 산술 없이 끊긴 값만 고르거나 돌려 놓는 것(`x = c ? x : 3`, `Tmp = x; x = Tmp`)은 값을 그대로 두는 것이라 여기에 들지 않는다 |
 | 검사하는 함수 안의 저장, API 의 out 인자, 주소 전달 | 판정을 `undecided` 로 만든다. 검사 앞에서 실행될 수 있고, 함수 안의 순서는 보지 않는다 |
 | 검사하는 함수 안의 구성 값 복사 | 값의 원천이지만 처음 0 을 빼지 않는다(복사가 검사 뒤에 있을 수 있다) |
 | 다른 함수의 상수 저장, 계산한 값, API 의 out 인자, 주소가 넘어간 함수 | 판정에 넣지 않고 `other_writers` 에 위치와 함께 적는다. 명령 처리기가 켜는 경우가 여기에 든다 |
@@ -304,11 +319,15 @@ Pass 5 의 출력.
 
 호출한 쪽의 조건. API 호출이 든 함수의 호출 지점이 모두 그 모듈 안의 직접 호출이면, 호출 지점의 `guards` 를 같은 방법으로 평가해 사건에 더한다(`activity.callers`).
 
-- 호출 지점을 모두 아는 경우만이다. 주소가 잡힌 함수, 진입 함수, 다른 모듈에서 불리는 함수, 호출 지점이 없는 함수는 보지 않는다(까닭별 수 `callers.effects_without_known_callers_by_reason`).
+- 호출 지점을 모두 아는 경우만이다. 주소가 잡힌 함수, 다른 모듈에서 불리는 함수, 호출 지점이 없는 함수는 보지 않는다. 그런 사건에는 `activity.callers_unknown` 에 까닭을 적는다. 수는 단위별로 셋이다: 함수(`callers.functions_without_known_callers_by_reason`), 효과(`effects_…`), 사건(`events_…`).
+- 진입 함수는 다르다. 그 위에 호출한 쪽이 없으므로 "모르는" 것이 아니다. 그런 사건에는 `activity.entry_function: true` 를 적고 따로 센다(`functions_that_are_entry_functions`, `effects_in_entry_functions`, `events_in_entry_functions`).
 - 판정의 단위는 호출 경로다. 경로는 API 호출이 든 함수에서 한도까지 거슬러 오른 호출 지점의 사슬 하나이고, 그 위의 조건(자기 함수의 것과 각 호출 지점의 것)은 모두 통과해야 한다. 경로의 상태는 `off` > `undecided` > `some` > `on` > `ungated` 순으로 합친다.
-- 평가하지 못한 조건은 그것이 놓인 경로 전체에 센다. 자기 함수에 있든 호출한 쪽에 있든 같다. 구성 조건이 모두 `holds` 인 경로에 평가하지 못한 조건이 하나라도 있으면 그 경로는 `on` 이 아니라 `undecided` 다(`status_reason`, 호출한 쪽에서 온 수는 `callers.guards_not_evaluated`).
-- 경로가 여럿이면 함수는 그 가운데 어느 것으로든 불리므로 가장 너그러운 경로를 쓴다(`ungated` > `on` > `some` > `undecided` > `off`). 조건도 없고 평가하지 못한 조건도 없는 경로가 하나라도 있으면 호출한 쪽은 아무 말도 하지 않는다.
-- 위로 `caller_guard_depth` 단계까지 본다(닿은 수를 센다).
+- 평가하지 못한 조건은 그것이 놓인 경로 전체에 센다. 자기 함수에 있든 호출한 쪽에 있든 같다. 경로의 구성 조건이 `on` 이나 `some` 을 주는데 그 경로에 평가하지 못한 조건이 하나라도 있으면 그 경로는 `undecided` 다(`status_reason`, 호출한 쪽에서 온 수는 `callers.guards_not_evaluated`). `on` 은 "조건이 모두 성립한다", `some` 은 "행에 따라 성립한다"는 말인데, 평가하지 못한 조건이 성립하지 않는 구성 조건이면 둘 다 틀린 말이 되기 때문이다. `off` 는 그대로다(성립하지 않는 조건 하나로 충분하다). `ungated` 도 그대로다(아무 말도 하지 않는 상태이고 수만 남긴다).
+- 경로가 여럿이면 함수는 그 가운데 어느 것으로든 불리므로 가장 너그러운 경로를 쓴다. 순서는 조건이 없는 경로 > `on` > `some` > 구성 조건 없이 평가하지 못한 조건만 있는 경로 > `undecided` > `off` 다. 평가하지 못한 조건만 있는 경로는 아무것도 알려진 것이 없는 경로다. 그래서 조건이 모두 평가되어 성립하는 경로의 자리를 빼앗지 않는다. 한 경로는 성립하는 구성 조건 아래에 있고 다른 경로는 평가하지 못한 조건 아래에 있으면 사건은 `on` 이다.
+- 조건도 없고 평가하지 못한 조건도 없는 경로가 하나라도 있으면 호출한 쪽은 아무 말도 하지 않는다.
+- 경로들이 서로 같지 않을 때, 곧 조건 없는 경로 옆에 다른 경로가 있거나 평가하지 못한 조건이 일부 경로에만 있을 때, 사건의 `activity.caller_paths` 에 수를 남긴다(`paths`, `without_guards`, `with_guards_not_evaluated`, `with_configuration_guards`). `callers.guards_not_evaluated` 는 상태를 준 경로 하나의 수다.
+- 위로 `caller_guard_depth` 단계까지 본다. `callers.bound_hits.caller_guard_depth` 는 걸음이 멈춘 (모듈, 함수, 행위자, 깊이)의 수다. 그 아래에 있는 효과와 사건의 수는 `effects_below_caller_guard_depth`, `events_below_caller_guard_depth` 다.
+- 경로의 끝이 진입 함수이면 그 경로는 처음부터 본 것이다. 끝이 다른 곳(포인터로 불리는 함수, 다른 모듈에서 불리는 함수, 호출 지점이 없는 함수, 한도)이면 그 위의 조건은 보지 못한 것이다. 그런 경로가 있는 사건에는 `activity.caller_paths_not_followed` 에 `{끝난 까닭: 경로 수}` 를 적는다(수 `effects_with_caller_paths_not_followed`, `events_with_caller_paths_not_followed`).
 - 호출한 쪽의 조건에는 행 대응을 하지 않는다. 키의 행과 호출한 쪽 조건의 행이 같다는 증명이 없으므로, 섞여 있으면 `some` 이다.
 
 행 대응의 증명 규칙. 키의 대안과 조건의 값이 같은 테이블의 행에서 올 때, 대응을 가정하지 않는다.
@@ -319,7 +338,7 @@ Pass 5 의 출력.
 4. 위치로 묶인 키(`CFE_MSG_Init` 이 묶고 `CFE_SB_TransmitMsg` 가 보낸다)는 묶는 호출의 위치 인자 경로로 같은 방식으로 넘긴다.
 5. 키 대안 k 가 나오는 행들에서 행마다 상태를 구한다. 모두 `on` 이면 `on`, 모두 `off` 면 `off`, 아니면 `some`(또는 `undecided`).
 6. 행을 고정해도 정해지지 않았던 조건의 값이나 판정이 하나도 달라지지 않으면 대응은 증명된 것이 아니다(`proven: false`, 까닭 "the guarded value is not tied to the row of the key"). `Local[i + 1] = Tbl[i].State` 를 `Local[k]` 로 읽는 경우다.
-7. 증명하지 못하면 판정은 `some` 으로 남고 `correlation.reason` 에 까닭을 적는다.
+7. 증명하지 못하면 판정은 `some` 으로 남고 `correlation.reason` 에 까닭을 적는다. 까닭별 수는 효과 단위와 사건 단위로 따로 센다(`effects_not_correlated_by_reason`, `events_not_correlated_by_reason`).
 
 가정. 판정과 상태는 다음을 가정한다. 증명하지 않는다.
 
@@ -349,7 +368,8 @@ Pass 5 의 출력.
 ```
 
 - `ungated`: 구성 조건이 하나도 없다. `off`: 구성 조건 하나 이상이 `fails`. `on`: 구성 조건이 있고 모두 `holds`. 그 밖은 `undecided`(하나라도 `undecided`) 또는 `some`.
-- 구성 조건이 모두 `holds` 여도 호출 경로 위에 평가하지 못한 조건(자기 함수의 `guards_not_evaluated`, 호출한 쪽의 `callers.guards_not_evaluated`)이 있으면 `on` 이 아니라 `undecided` 다(`status_reason`). 그 조건이 성립하지 않는 구성 조건일 수 있기 때문이다. `off` 는 그대로다. 구성 조건이 없으면 `ungated` 로 남고 `guards_not_evaluated` 에 수가 남는다.
+- 구성 조건이 `on` 이나 `some` 을 주어도 호출 경로 위에 평가하지 못한 조건(자기 함수의 `guards_not_evaluated`, 호출한 쪽의 `callers.guards_not_evaluated`)이 있으면 `undecided` 다(`status_reason`). 그 조건이 성립하지 않는 구성 조건일 수 있기 때문이다. `off` 는 그대로다. 구성 조건이 없으면 `ungated` 로 남고 `guards_not_evaluated` 에 수가 남는다.
+- 그 밖의 필드: `callers_unknown`(호출 지점을 다 알지 못하는 까닭), `entry_function`(진입 함수 안의 호출), `caller_paths`(경로들이 서로 같지 않을 때 경로별 수), `caller_paths_not_followed`(진입 함수에서 끝나지 않는 경로). 뜻은 위 "호출한 쪽의 조건"에 있다.
 - `callers` 가 있으면 `status` 는 자기 조건과 호출한 쪽을 합친 것이고, `callers.own_status` 가 자기 조건만의 상태다.
 - `guards` 에는 구성 조건만 든다. 값은 `guard_values_shown` 개까지 적고 넘으면 `values_total` 에 수를 적는다. `other_writers` 는 `guard_writers_shown` 개까지다.
 - 키 대안마다 나뉜 사건(`x#4/k0`)은 행 대응이 증명되면 대안마다 상태가 다를 수 있다.
@@ -358,6 +378,7 @@ Pass 5 의 출력.
 `on` 이 말하는 것과 말하지 않는 것.
 
 - `on` 은 "기본 테이블 이미지의 값으로는, 찾아낸 구성 조건이 모두 성립한다"는 뜻이다.
+- 관계의 `on` 은 "구성 조건을 가진 쪽의 조건이 성립한다"는 뜻이다. 구성 조건이 없는 쪽(`ungated`)은 아무것도 확인해 주지 않는다. 그쪽이 이 구성에서 실행된다는 말이 아니다. 한쪽만 `on` 인 관계와 양쪽이 `on` 인 관계는 보고서의 표에서 나누어 센다(아래 "표가 보여 주는 것").
 - 실행 시점 조건에 대해서는 아무것도 말하지 않는다. `run_time_guards` 가 그 수다.
 - 나중에 적재되는 테이블에 대해서는 말하지 않는다. `off` 도 마찬가지다.
 - `on` 과 `off` 는 위 "가정"의 3–5 위에 있다. 초기화가 먼저 실행되고 그 API 호출이 성공한다는 것이다. 그 가정이 쓰인 조건에는 `counts` 가 붙는다.
@@ -367,27 +388,189 @@ Pass 5 의 출력.
 알려진 빈 곳(개발 대상에서 손으로 확인한 것. 수는 `records/` 의 측정에 적는다).
 
 - 호출한 쪽의 조건은 호출 지점을 모두 아는 함수에서만 본다. 함수 포인터로 불리는 처리기 안의 호출은 그 처리기를 고르는 조건을 보지 못한다.
-- 찾기 함수가 돌려준 포인터가 널인가로 갈리는 호출은 그 찾기가 테이블에서 무엇을 찾는지 보지 않는다. CS 의 앱·테이블 체크섬 호출이 여기에 든다(기본 테이블이 비어 있어 실제로는 꺼져 있으나 `ungated` 다).
+- 찾기 함수가 돌려준 포인터가 널인가로 갈리는 호출은 그 찾기가 테이블에서 무엇을 찾는지 보지 않는다. CS 의 체크섬 호출 8 개가 여기에 들고 모두 `ungated` 로 나온다. 둘로 갈린다. 앱 쪽 셋(`cs#46`–`cs#48`, `cs_compute.c:307`, `:311`, `:317`)은 기본 앱 테이블의 행이 모두 EMPTY 라서 주기 경로와 명령 경로가 다 닫혀 있다. 테이블 쪽 다섯(`cs#41`–`cs#45`, `cs_compute.c:143`, `:169`, `:191`, `:219`, `:222`)은 기본 테이블의 0 행이 DISABLED 상태의 `SAMPLE_APP.ExampleTable` 이다. 주기 경로는 ENABLED 인 행만 고르므로 닫혀 있고(`cs_utils.c:604`), 이름으로 다시 계산하라는 명령의 경로는 EMPTY 가 아닌 행이면 열려 있다(`cs_utils.c:435-436`, `cs_table_cmds.c:153`). 그래서 테이블 쪽은 "꺼짐" 하나로 말할 수 없고 경로마다 따로 판정해야 한다.
 - 다른 모듈의 술어 함수(`CFE_SB_IsValidMsgId`)는 평가하지 않는다. 그 반환값을 검사하는 조건은 실행 시점 조건이다(TO_LAB, HK, DS 의 구독).
 - 테이블 이름을 루프에서 만드는 경우(MD 의 `DWELL_TABLE%d`)는 어느 이미지인지 정하지 못해 `undecided` 다.
 - 테이블 이미지의 초기값 배치가 선언된 구조체와 다르면(채움 멤버가 끼어든 익명 구조체. SBN 의 구성 테이블) 필드 위치가 맞지 않아 값을 읽지 못하고 `undecided` 다.
 - 키가 행에 달려 있지 않은 사건(서비스 하나의 상태에 대한 것)은 행 대응을 할 수 없어, 행마다 갈리는 조건 아래에서는 `some` 이다. "어느 한 행에서라도 성립하면 호출이 일어난다"로 바꾸어 `on` 이라 하지 않는다. 루프가 모든 행을 돈다는 증명이 없기 때문이다.
+
+이름이 빈 행. 키의 값이 빈 문자열이나 0 인 대안은 자원을 가리키지 않으므로 사건을 만들지 않는다(`drop_zero_alternatives`). 그 행에 키를 지어내지 않고, 뺀 것을 다음과 같이 남긴다.
+
+- 사건의 `resource.rows_without_key`: `{"count": n, "rows": ["default table image CF.config_table[0]", ...]}`. 키 값이 비어 있으나 행 전체가 0 은 아닌 행이다(전체가 0 인 행은 `zero_rows_skipped` 로 따로 센다). 같은 호출의 남은 사건 모두에 붙는다. `rows` 는 `guard_values_shown` 개까지다.
+  - 행은 빠진 대안(빈 문자열, 0)을 읽은 행만이다. 키를 푸는 길에 읽은 다른 0 은 넣지 않는다.
+  - 키에 풀지 못한 까닭이 따로 있으면(어느 테이블인지 정하지 못했다, 실행 시점 값이다) 이 필드를 붙이지 않는다. 그 행이 키의 행인지 도구가 모르기 때문이다. 대신 `resource.zero_values_read` 에 같은 꼴로 적는다. "읽은 값이 0 이거나 비어 있던 행"이라는 뜻뿐이고, 그 행이 자원을 가리키지 않는다는 말이 아니다.
+- 대안이 모두 비어서 키가 없는 사건은 `why_unknown` 이 `empty key: every key alternative is the empty string or zero (dropped by drop_zero_alternatives): <n> distinct value(s) dropped, in <m> row(s)` 다. 까닭의 갈래는 `empty key` 이고 `unsupported pattern` 과 따로 센다. `n` 은 서로 다른 값의 수다(빈 문자열은 행이 몇이든 값 하나다). 키 값이 아예 없는 사건은 전과 같이 `unsupported pattern: no key value` 다.
+- 행 대응을 한 사건의 `correlation.rows_without_key`: `{"rows": [...], "rows_total": n, "own_status": {"off": 1}}`. 키가 빈 행에서 그 호출의 조건이 어떻게 판정되는가다(호출한 쪽은 넣지 않는다). 수는 `correlation.effects_with_rows_without_key`.
 
 관계의 `activity`(`relations.jsonl`, `same_actor.jsonl`, `unprovided.jsonl`):
 
 ```json
 {"status": "off", "provider": "ungated", "consumer": "off", "decided_by": ["consumer"],
  "basis": "default table image HS.AppMon_Tbl", "other_writers": 3}
+
+{"status": "undecided", "provider": "on", "consumer": "ungated", "decided_by": ["consumer"],
+ "status_reason": "the consumer is ungated on the call path its status was taken from and 1 guard(s) on that path were not evaluated",
+ "guards_not_evaluated": {"consumer": 1}, "basis": "...", "other_writers": 0}
 ```
 
 - 한쪽이라도 `off` 면 `off`. 둘 다 `ungated` 면 `ungated`. `off`, `some`, `undecided` 가 없고 한쪽이라도 `on` 이면 `on`. 그 밖은 `undecided`(한쪽이라도) 또는 `some`.
+- `on` 은 구성 조건을 가진 쪽이 성립한다는 뜻이다. 구성 조건이 없는 쪽은 아무것도 확인해 주지 않는다.
+- 사건과 같은 규칙을 관계에도 쓴다. 위 규칙이 `on` 이나 `some` 을 주는데, `ungated` 인 쪽의 호출 경로에 평가하지 못한 조건이 있으면(그 사건의 `guards_not_evaluated` 와 `callers.guards_not_evaluated` 의 합) 관계는 `undecided` 다. `status_reason` 에 까닭을, `decided_by` 에 그쪽을 적는다. 평가하지 못한 조건의 수는 상태와 상관없이 쪽마다 `guards_not_evaluated` 에 남는다. `off` 와 `ungated` 는 바뀌지 않는다.
+- 조건 없는 경로가 따로 있는 쪽과 호출 지점을 다 알지 못하는 쪽(`callers_unknown`)은 이 규칙에 걸리지 않는다. 사건에서와 같이 그 호출은 조건 없이 닿을 수 있거나, 보지 못한 것이기 때문이다.
+- `status_reason` 은 그쪽 사건의 기록에서 만든다. 사건의 상태는 호출 경로 하나에서 온 것이고, 수는 그 경로의 것이다.
 - `decided_by` 는 그 상태를 준 쪽이다. 제공 쪽이 없는 행(unknown, unprovided)은 사용 쪽만 본다.
 - `off` 관계를 지우지 않고 level 도 바꾸지 않는다. 보고서가 상태 × level × 층의 수와 `off` 관계의 목록을 낸다.
-- 수는 `run.json` 의 `activity`(조건의 갈래와 판정, 까닭별 수, 행 대응, guard_depth 에 잘린 조건의 수), `infer_run.json` 의 `activity`, `report.json` 에 남는다.
+- 수는 `run.json` 의 `activity`(조건의 갈래와 판정, 까닭별 수, 행 대응, guard_depth 에 잘린 조건의 수), `infer_run.json` 의 `activity`(`relations_undecided_by_unevaluated_guards_of_an_ungated_side`, `relations_whose_providers_are_all_off` 포함), `report.json` 에 남는다.
+
+제공자의 상태와 필요성 검사. 필요성 검사(`other_providers`, `required_candidate` 의 판정)는 켜짐·꺼짐을 보지 않는다. 꺼진 제공자도 제공자로 센다. 기본 구성에서 꺼져 있어도 실행 중에 켜질 수 있고, 등급은 구성 하나에 대한 말이 아니기 때문이다. 제공자의 상태는 그 옆에 따로 적는다.
+
+- 의존 관계의 `checks.providers_off`: `{"off": k, "of": n, "all": true|false}`. 그 상태를 만드는 제공 사건(행위자가 있는 것) `n` 개 가운데 `off` 가 `k` 개다. `checks.providers_without_actor` 는 행위자가 없는 제공 사건의 수다.
+- `all` 은 "제공자가 모두 꺼졌다"는 뜻이다. 행위자가 없는 제공 사건이 하나라도 있으면 `all` 은 거짓이다. 그 사건은 도구가 행위자를 찾지 못한 코드이고, 꺼졌는지 알 수 없다.
+- unknown 행의 `checks.candidate_providers_off`, `candidate_providers_without_actor` 도 같은 뜻이다.
+- `unprovided.jsonl` 의 행은 `kind` 와 `reason` 을 가진다.
+
+| `kind` | 뜻 |
+|---|---|
+| `no_provider` | 그 상태를 만드는 사건이 구성 안에 없다 |
+| `providers_without_actor` | 만드는 사건은 있으나 도구가 그 사건들의 행위자를 찾지 못했다. 그 코드가 실행되지 않는다는 말이 아니다. 간접 호출로만 닿는 함수, 다른 모듈에서 불리는 함수(코어의 초기화 함수가 여기에 든다)도 행위자가 없다. 까닭은 행의 `provider_contexts`(사건, 함수, `context_reason`)에 있다. 그런 사건은 관계를 만들지 않는다 |
+| `providers_off` | 제공자가 모두 행위자가 있고 모두 기본 구성에서 `off` 다. 관계는 그대로 있고 level 도 그대로다. 이 행은 표시일 뿐이다. 관계가 있는 곳은 `relations.jsonl` 이고, 제공자가 사용 쪽과 같은 행위자이면 `same_actor.jsonl` 이다(`providers_of_the_same_actor` 가 그 수다) |
+| `providers_off_or_without_actor` | 행위자가 있는 제공자는 모두 `off` 이고, 행위자가 없는 제공 사건이 더 있다. "모두 꺼졌다"고 말하지 않는다 |
+
+행마다 `providers`(제공 사건의 id), `providers_without_actor`, `providers_off`, `providers_of_the_same_actor` 의 수와 `provider_contexts` 를 적는다. 수는 `infer_run.json` 의 `counts.unprovided_by_kind` 다. 사용 쪽 사건에 행위자가 있는 행과 없는 행은 `counts.unprovided_by_consumer_actor` 에 나누어 센다. 행위자가 없는 사용 쪽도 도구가 귀속하지 못한 코드다. `relations_whose_providers_are_all_off` 는 `relations.jsonl` 의 관계만 센다.
+
+수의 단위. `run.json` 의 `activity` 에 있는 수는 이름이 단위를 말한다.
+
+| 이름 | 단위 |
+|---|---|
+| `guards`, `guards_by_kind`, `configuration_guards_by_verdict`, `*_guards_by_reason`, `undecided_by_reason` | 조건 하나를 API 호출마다 한 번(행을 고정하지 않은 판정) |
+| `callers.guards_by_kind`, `callers.configuration_guards_by_verdict` | 조건 하나를 호출 지점마다 한 번 |
+| `functions_*` | (모듈, 함수). `functions_that_are_entry_functions` 는 진입 함수, `functions_without_known_callers_by_reason` 은 호출 지점을 다 알지 못하는 함수다 |
+| `effects_*` | 한 호출의 효과 하나를 행위자마다 한 번(`api`, `also[i]`) |
+| `events_*`, `events_by_counted_rule`, `events_by_status`, `callers.events_changed` | 사건 |
+| `unpinned_guard_reads.*` | 행을 고정하지 않고 조건을 평가할 때 본 원천의 수(호출과 행위자마다 한 번). 사건의 수가 아니다 |
+| `correlation.calls_with_common_variable` | 호출. `effects_with_common_variable`, `effects_pinned`, `effects_with_rows_without_key`, `effects_not_correlated_by_reason` 은 효과, `events_not_correlated_by_reason` 은 사건, `rows_evaluated` 는 행 조합, `alternatives_*` 는 키 대안 |
+| `callers.bound_hits.caller_guard_depth`, `callers.recursive_call_chains` | 걸음이 멈춘 (모듈, 함수, 행위자, 깊이) |
+| `evaluator.*` (`row_pins_through_writers`, `weak_sources_dropped`, `guard_weak_sources_dropped`, …) | 조건을 평가하면서 한 일의 수다. 평가 횟수에 따라 달라진다(행을 고정해 다시 평가하면 늘어난다). 결과의 수가 아니고, 어떤 결과도 이 수에 기대지 않는다 |
+
+표가 보여 주는 것(`report.json`, `report.md`, `run_dev.sh --records` 의 TSV). 상태의 수만으로는 그 수가 무엇에 기대고 있는지 보이지 않는다. 다음 표는 사건과 관계를 그대로 센 것이다.
+
+| 표 | 내용 | TSV |
+|---|---|---|
+| 쪽별 상태 | 관계를 (제공 쪽 상태, 사용 쪽 상태, 관계 상태)로 센다. 제공 사건이 없는 행(unknown)의 제공 쪽은 `(no event)` 다. 한쪽만 `on` 인 관계가 보인다(`on_relations`: `both_sides_on`, `one_side_on_other_without_configuration_guards`) | `relations_side_status.tsv` |
+| 정한 호출 | 조건이 걸린 사건과 관계를, 상태를 준 호출(호출 id, API, 파일:줄)과 그 판정을 준 조건의 위치로 묶어 센다. `off` 는 `fails` 인 조건, `on` 은 `holds` 인 조건이다. 양쪽이 같이 정한 관계는 두 호출을 한 행에 적는다. 몇 개의 호출이 수를 지배하는지 보인다(`by_deciding_module`) | `events_deciding_calls.tsv`, `relations_deciding_calls.tsv` |
+| 조건 없는 사건 | `ungated` 사건을 "평가하지 못한 조건이 있다"(자기 호출 / 호출한 쪽의 모든 경로 / 일부 경로)와 "없다"로 나눈다. "없다"는 다시 셋이다: 모든 경로를 진입 함수까지 본 것, 본 부분에는 없으나 호출한 쪽을 다 보지 못한 것, 호출이 없는 모델 동작 | `events_ungated_unevaluated.tsv` |
+| 기댄 규칙 | 조건이 걸린 사건을, 그 구성 조건이 기댄 규칙별로 센다: 복사된 값을 읽음(`copies_of_configuration_values_read`), 처음 0 을 뺌·남김, 호출 결과를 가정함, 복사하는 함수의 상수, 조건 때문에 뺀 복사, 쓰는 호출이 꺼짐, 순환이 끊긴 값으로 계산한 저장. `(no counted rule)` 은 어느 규칙에도 기대지 않은 사건이다(구성 객체를 정의된 자리에서 읽었거나 값을 내지 못했다). 한 사건이 여러 행에 들 수 있다 | `events_gated_rules.tsv` |
+| 앱-앱 연결 | 앱-앱 의존 행을 (순서 없는 앱 쌍, 자원 유형, 키)로 묶는다. 한 연결은 상태와 방향마다 행이 하나씩이다(SB 경로는 `subscribed` 와 `published` 로 둘). 행 수, 연결 수, 순서 없는 앱 쌍의 수를 같이 낸다 | `dependencies_app_app_connections.tsv` |
+
+### 3.11 둘째 대상에서 더한 것
+
+사례 대상(C1 빌드)을 돌리면서 더한 계약이다. 모두 더해진 필드이거나 새 파일이다. 개발 대상의 사건과 관계는 이 필드를 빼면 전과 같다.
+
+구성(Pass 4).
+
+- 코어 서비스의 둘째 선언 꼴. 매개변수 `core_object_table` 이 있으면 그 전역의 배열 초기값을 행으로 읽는다. 기본값은 없음이고 대상이 정한다(`target.yaml` 의 `analysis_params`).
+  - `{"global": 이름, "fields": {"ObjectType": i, "ObjectName": j, "FuncPtrUnion": k}, "core_task_types": [값...], "evidence": "파일:줄"}`.
+  - `ObjectType` 이 `core_task_types` 에 든 행이 코어 서비스다. 0 으로 찬 원소는 빈 행이고 그 수만큼 행 번호가 나아간다.
+  - 진입 함수는 `FuncPtrUnion` 필드 안의 함수다(공용체는 사실에 필드 하나짜리 구조체로 나온다).
+  - 서비스의 모듈은 표가 든 모듈이 아니라 진입 함수를 정의한 모듈이다. 정의가 하나가 아니면 문제로 적고 그 행을 쓰지 않는다.
+  - 이 규칙은 서비스마다 모듈이 따로일 때 맞는다. 한 모듈이 두 서비스의 진입 함수를 정의하면 먼저 나온 행이 그 모듈을 갖고, 뒤의 행은 문제(`module defines the entry functions of two core services`)로 적고 쓰지 않는다. 그 서비스의 호출에는 행위자가 붙지 않는다.
+  - 매개변수가 표와 맞지 않으면 문제로 적는다. `ObjectType` 자리의 값이 정수가 아닌 행이 있으면 그 행 번호와 수를 적는다(필드 위치가 틀렸다). `core_task_types` 의 값을 가진 행이 하나도 없으면 그것도 적는다.
+  - `contexts.json` 의 `configuration.core_object_table` 에 행 수와 `ObjectType` 별 행 수를 적는다.
+- 분석하지 않은 모듈. 시작 스크립트의 항목이 가리키는 모듈이 `modules.json` 의 `not_analysed` 에 있으면 문제로 적지 않고 `unresolved.json` 의 `modules_not_analysed` 와 `contexts.json` 의 `configuration.not_analysed` 에 적는다. 그 모듈의 코드는 사건에 없다.
+- 진입점이 없는 라이브러리. 라이브러리 항목의 진입점이 `startup_no_entry_symbol`(기본값 `NULL`)이면 초기화 함수가 없는 것이다. 기동 문맥의 뿌리를 만들지 않고 문제로 적지 않는다. 앱 항목에는 이 규칙을 쓰지 않는다. 근거는 `startup_no_entry_evidence` 다.
+
+키가 온 자리(Pass 4, 사건의 `resource`).
+
+- `key_rows`: `{"count": n, "rows": ["default table image CF.config_table[0]", ...]}`. 그 키 값을 읽은 테이블 이미지나 전역 초기값의 행이다. 핸들과 위치를 거친 키에도 따라간다. 계산해서 만든 키(`snprintf`, 산술)에는 없다. `rows` 는 `guard_values_shown` 개까지다.
+- `source_images`: `[{"table": "CF.config_table", "module": "tables/cf_def_config", "object": "CF_config_table", "files": [...]}]`. 키나 키 없는 행이 온 테이블 이미지의 모듈과 그 소스 파일이다. 파일 이름은 bitcode 안의 이름이다(3.1 절).
+- 전역 초기값의 소스 파일과 줄은 적지 못한다. 사실에 전역의 위치가 없다.
+
+루프(Pass 4, 사건의 `loop`. `in_loop` 인 호출에만).
+
+- `{"enclosing": [8, 1], "counters": [{"var": "F:iv8:0:1", "header": 8, "op": "lt", "taken": true, "bound": 25, "side": "lhs", "site": {...}}], "counters_of_other_loops": [...], "key_index_variables": ["F:iv1:0:1"]}`.
+- `enclosing` 은 그 호출을 둘러싼 루프의 머리 블록 번호다(facts 의 `loops`, 안쪽이 먼저). 머리에서 계수기를 검사하지 않는 루프(`do … while`, `for (;;)`)도 여기에 든다.
+- `counters` 는 그 호출의 조건 가운데, 둘러싼 루프의 계수기(`<함수>:iv<머리 블록>:<시작>:<걸음>`)를 검사하는 것이다. `bound` 는 견주는 값이 상수일 때 그 값이고, 상수가 아니면 `null` 이다.
+- `counters_of_other_loops` 는 둘러싸지 않는 루프의 계수기를 검사하는 조건이다. 호출 앞에서 이미 끝난 루프의 나가는 쪽 조건이 호출을 지배하면 여기에 든다(`taken` 이 거짓). 호출이 되풀이되는가에 대해서는 아무것도 말하지 않는다.
+- `key_index_variables` 는 키 인자의 경로에 메모리를 거치지 않고 닿는 첨자 변수다. 확장 표시(`:z`, `:s`)는 뗀다. 이름을 버퍼에 복사해 넘기거나 앞선 호출이 써 준 ID 를 넘기면 키는 메모리를 거치므로 비어 있다.
+- `loops` 가 없는 facts 에서는 `enclosing` 이 없고, 검사된 계수기를 모두 `counters` 에 적는다. 어느 것이 둘러싼 루프의 것인지 그때는 모른다.
+
+호출이 닿는 길(Pass 4, 사건의 `call_paths`. 호출이 있는 사건 모두).
+
+- `{"paths": 2, "from_a_task_entry_without_a_loop": 1, "through_a_loop_of_a_caller": 1, "from_a_callback": 0, "not_followed": 0, "loops_not_listed": 0, "ends": {"task entry": 2}}`.
+- 경로는 3.10 절 "호출한 쪽의 조건"과 같은 것이다: 호출이 든 함수에서 `caller_guard_depth` 까지 거슬러 오른 호출 지점의 사슬. 그 함수 자신의 루프는 여기에 넣지 않는다(`loop` 가 본다).
+
+| 수 | 뜻 |
+|---|---|
+| `from_a_task_entry_without_a_loop` | task 의 진입 함수(주 task, 자식 task, 기동)에서 시작하고, 호출 지점이 하나도 호출한 함수의 루프 안에 있지 않은 경로. 이 경로에서는 task 가 한 번 시작할 때 그 호출이 한 번 실행된다 |
+| `through_a_loop_of_a_caller` | 호출 지점 가운데 하나가 호출한 함수의 루프 안에 있는 경로 |
+| `from_a_callback` | 플랫폼이 다시 부르는 진입 함수(콜백)에서 시작하고 루프가 없는 경로 |
+| `not_followed` | 진입 함수에서 끝나지 않는 경로(포인터로 불리는 함수, 다른 모듈에서 불리는 함수, 호출 지점이 없는 함수, 한도, 재귀). 그 위는 보지 못했다 |
+| `loops_not_listed` | 호출 지점에 `loops` 가 없는 경로(전에 쓴 facts, 그 모듈에 정의된 API 함수로 가는 호출) |
+
+재시도 검사(Pass 5, `checks.consumer_on_failure`, `checks.consumer_loop`, `checks.consumer_call_paths`).
+
+- `consumer_on_failure` 의 `retries` 는 "결과를 검사하는 호출이, 자기 함수의 루프에서 같은 키 식으로 되풀이된다"는 뜻이다. 둘러싼 루프 가운데 키의 첨자가 아닌 것이 있을 때다. 테이블의 행을 돌며 이름을 하나씩 한 번 조회하는 루프는 재시도가 아니다. 그런 호출은 `returns_error` 다. 둘러싼 루프의 목록이 없으면(전에 쓴 facts) 전과 같이 `retries` 다.
+- 그 옆에 `checks.consumer_loop` 를 적는다: `{"reading": ..., "loops": n, "key_index_variables": [...], "loops_that_index_the_key": [{"header": b, "variables": [...]}], "loops_that_do_not_index_the_key": [{"header": b, "counters": [...]}]}`.
+
+| `reading` | 뜻 |
+|---|---|
+| `every_loop_indexes_the_key` | 둘러싼 루프마다, 걸음이 0 이 아닌 그 루프의 계수기가 키 인자의 경로에 있다. 루프는 바퀴마다 다른 행을 가리킨다. 이 루프들은 한 행의 호출을 되풀이하지 않는다 |
+| `a_loop_does_not_index_the_key` | 둘러싼 루프 가운데 키 인자의 경로에 계수기가 없는 것이 있다. 그 루프에서 호출이 되풀이된다. 바퀴마다 키가 같은지는 보이지 않는다. 메모리를 거쳐 읽는 키(복사한 이름, 앞선 호출이 쓴 ID)는 첨자 변수가 없어서 여기에 든다 |
+| `loops_not_listed` | facts 에 둘러싼 루프의 목록이 없다. 검사된 계수기만 `counters_tested` 에 적는다 |
+
+- `checks.consumer_call_paths` 는 사건의 `call_paths` 와 그 읽기다.
+
+| `reading` | 뜻 |
+|---|---|
+| `once_from_a_task_entry` | `from_a_task_entry_without_a_loop` 가 1 이상이다. 그 경로에서는 실패한 호출을 호출한 쪽이 다시 실행하지 않는다 |
+| `called_again` | 그런 경로가 없고, 루프를 지나는 경로나 콜백에서 시작하는 경로가 있다. 호출은 결과와 상관없이 다시 실행된다. 주기마다 한 번 시도하는 호출(타임아웃 0 의 대기)이 여기에 든다 |
+| `callers_not_seen` | 그런 경로가 없고, 나머지 경로는 진입 함수까지 따라가지 못했거나 루프의 목록이 없다 |
+
+- 등급은 두 검사를 쓴다. `required_candidate` 는 `consumer_on_failure` 가 `retries` 가 아니고 `consumer_call_paths` 가 `once_from_a_task_entry` 일 때만 올린다. 아니면 `not_required_because` 에 `consumer_retries`, `consumer_called_again`, `consumer_callers_not_seen` 을 적는다. 호출이 없는 모델 동작은 이 검사를 받지 않는다.
+- `once_from_a_task_entry` 는 "그런 경로가 하나 있다"는 말이다. 같은 호출에 다른 경로(명령 처리기에서 오는 경로)가 있어도 후보다. 후보는 그 경로에 대한 조건부 제약이고, 다른 경로의 수는 `checks.consumer_call_paths` 에 같이 남는다.
+- 이 검사가 보지 않는 것. 호출한 쪽 루프가 다른 키로 도는 루프인지는 보지 않는다(루프면 `called_again` 이다). 주소가 잡힌 진입 함수(자식 task 의 진입 함수, 콜백)는 "포인터로 불리는 함수"로 먼저 걸리므로 그 안의 호출은 `not_followed` 다. task 가 다시 시작되는 경우는 보지 않는다. 루프는 LoopInfo 의 자연 루프뿐이다. 모듈 밖에서 오는 호출과 포인터 호출 위는 보지 못한다(`not_followed`).
+- 수는 `infer_run.json` 의 `counts.consumer_loop_readings` 다.
+
+관계의 근거(Pass 5, `relations.jsonl`, `same_actor.jsonl`, `unprovided.jsonl` 의 `evidence`).
+
+```json
+{"provider": {"event": "bp#16/k0", "loc": {"file": "app_path/bp/fsw/src/bp_flow.c", "line": 132},
+              "function": "initialize_throttling", "key_source": "initializer of BP_Throttles",
+              "key_rows": {"count": 1, "rows": ["initializer of BP_Throttles[0]"]}},
+ "consumer": {"event": "cf#5/k0", "loc": {"file": "app_path/cf/fsw/src/cf_cfdp.c", "line": 993},
+              "function": "CF_CFDP_InitEngine", "key_source": "default table image CF.config_table",
+              "key_rows": {"count": 1, "rows": ["default table image CF.config_table[0]"]},
+              "source_images": [{"table": "CF.config_table", "module": "tables/cf_def_config",
+                                 "object": "CF_config_table", "files": ["mission_defs/tx/tables/cf_def_config.c"]}],
+              "configuration_guards": [{"at": "call", "site": {"file": "...", "line": 991}, "op": "ne", "taken": true,
+                                        "verdict": "holds", "lhs_values": [66], "rhs_values": [0], "basis": [...]}]}}
+```
+
+- 관계 한 줄로 제공 쪽 호출 지점, 사용 쪽 호출 지점, 키가 온 행, 테이블 소스 파일, 상태를 준 조건과 그 값을 볼 수 있다. 사건 파일과 잇지 않아도 된다.
+- `rows_without_key`: 같은 호출의 키 없는 행(있을 때). `guard_rows`: 행을 고정해 판정했을 때 그 행. `at` 은 `call`(자기 조건) 또는 `caller`(호출한 쪽의 조건)다.
+- `other_guards`: 그 호출의 조건 가운데 구성 조건이 아닌 것(실행 시점 조건, 평가하지 못한 조건)이다. 위치, `op`, `taken`, 무엇을 검사하는가(`lhs`, `rhs` 한 줄씩. 호출 결과면 `result of <함수> (<호출 id>)`), 루프 계수기면 `loop_counter`. 8 개까지 적고 넘으면 `other_guards_total` 에 수를 적는다. 제공 쪽이 "자기 조회가 실패했을 때만 만든다"는 조건이 여기에 보인다.
+- 전역 초기값에서 온 키의 소스 줄, 제공 쪽 조건(`provider_condition`: 모델이 적은 인자 조건)의 평가는 여기에 없다.
+- 제공 쪽이 없는 행(unknown, unprovided)의 `provider` 는 `null` 이다.
+
+키 없는 행의 흔적(Pass 5, `rows_without_key.jsonl`).
+
+- 키 값이 비어 사건이 되지 못한 행을 호출(행위자, 효과)마다 한 줄로 적는다. 그 행에는 키를 지어내지 않고, 관계도 만들지 않는다.
+- 사건의 `resource.rows_without_key` 가 있는 호출만이다(3.10 절 "이름이 빈 행"). 키에 풀지 못한 까닭이 따로 있는 호출은 여기에 없다(`zero_values_read`).
+- `call`, `actor`, `api`, `op`, `loc`, `resource`(`key` 는 `null`), `rows`, `source_images`, `states_needed`, `states_provided`, `events`(그 호출의 사건), `keys_of_other_rows`, `relations`(그 호출의 다른 행이 만든 관계의 수), `own_status_on_rows`(그 행에서 호출 자신의 조건이 어떻게 판정되는가. 행 대응을 한 경우만), `event_without_key`(모든 행이 비어 키 없는 사건이 하나 있을 때 그 id 와 상태).
+- 수는 `infer_run.json` 의 `counts.calls_with_rows_without_key`, `counts.rows_without_key` 다.
+
+두 빌드의 비교(`resdep crossbuild A B`).
+
+- 사건의 id 는 모듈 안의 호출 순서로 붙고, 줄 번호는 위에 줄이 더해지면 밀린다. 둘 다 체크아웃 사이에서 안정적이지 않다.
+- 사건은 (행위자, 모듈, 파일, 함수, API, 그 함수에서 같은 API 호출 가운데 줄 순서로 몇 번째인가, 효과, 자원 유형, 키)로 맞춘다. 모델 동작은 id 로 맞춘다. 줄은 맞추는 데 쓰지 않고 양쪽 것을 같이 적는다.
+- 관계는 (제공 사건의 열쇠, 사용 사건의 열쇠, 상태)로 맞춘다. 견주는 것은 등급, `match`, 층, `activity` 의 상태와 쪽, id 가 들지 않은 `checks` 항목, `consumer_loop` 와 `consumer_call_paths` 의 `reading` 이다.
+- 사건에서 견주는 것은 `resolution`, `source`, `op`, `in_loop`, `activity.status`, `why_unknown`, 키 없는 행의 수, `tasks`, 둘러싼 루프의 수(`loop.depth`), 둘러싼 루프의 검사된 계수기(`loop.counters`: 시작, 걸음, `op`, `bound`. 함수 이름과 머리 블록 번호는 빌드마다 달라질 수 있어 뺀다)다.
+- `cond`, `result.tests`, 조건 기록은 견주지 않는다. 그래서 맞추어진 사건이 "같다"는 것은 위 필드가 같다는 뜻이지 사건이 똑같다는 뜻이 아니다. 견준 필드의 목록은 출력의 `fields_compared` 에 있다.
+- 맞춘 수(`matched`)는 같은 것(`same`)과 다른 것(`different`)의 합이다. 한쪽에만 있는 것, 열쇠가 겹친 것의 수도 낸다.
 
 ## 4. 실행 문맥
 
-- 주 task 의 진입 함수: Startup Script 의 진입 기호, 코어 서비스 표의 `TaskMain`.
+- 주 task 의 진입 함수: Startup Script 의 진입 기호, 코어 서비스 표의 `TaskMain`(표 하나로 선언하는 cFE 에서는 `FuncPtrUnion` 안의 함수. 3.11 절).
 - 자식 task: `CFE_ES_CreateChildTask`, `OS_TaskCreate` 에 넘긴 함수 포인터.
 - 콜백: 타이머, 시간 동기 콜백, 테이블 검증 함수처럼 API 에 넘긴 함수 포인터. 어느 task 에서 불리는지는 모델에 적는다.
 - 함수마다 "어느 진입 함수에서 닿는가"를 직접 호출 그래프로 구한다. 간접 호출로만 닿는 함수는 `tasks: []` 와 까닭을 남긴다.
@@ -408,7 +591,7 @@ Pass 5 의 출력.
 - 테이블에 담긴 값: 앱이 테이블 주소에서 읽은 필드는, 그 테이블의 기본 이미지(`CFE_TBL_FileDef` 의 테이블 이름이 같은 것)의 초기값으로 푼다. 이렇게 푼 값은 `source` 에 "기본 테이블 이미지"라고 적고 `resolution` 을 `may` 로 둔다. 실행 중에 다른 테이블이 적재될 수 있기 때문이다.
 - 메시지 ID: IR 에 접힌 정수 값으로 맞춘다.
 - 핸들·ID: `api_out` 으로 그 값을 써 준 API 호출의 자원을 물려받는다.
-- 풀지 못한 키는 `resolution: unknown` 과 까닭을 남긴다. 버리지 않는다.
+- 풀지 못한 키는 `resolution: unknown` 과 까닭을 남긴다. 버리지 않는다. 대안이 모두 빈 문자열이나 0 이라 빠진 키는 풀지 못한 것이 아니라 비어 있는 것이므로 까닭을 `empty key` 로 따로 적는다(3.10 절 "이름이 빈 행").
 - 연결로 닿는 키: 수신은 파이프로 받는다. 그 파이프에 구독된 메시지 ID 들(모델 `links.subscription`)이 수신의 키 대안이 된다.
 - 약한 쓰기: 추출기가 `maybe_enclosing` 으로 적은 쓰기는, 같은 위치를 API 의 out 인자가 정확히 쓴 것이 있으면 뺀다(매개변수 `weak_sources`, 뺀 수를 센다).
 - 한 호출 지점이 돌려준 버퍼(예: `CFE_SB_AllocateMessageBuffer`)는 그 지점을 위치로 삼아 `CFE_MSG_Init` 의 묶음과 잇는다.
@@ -426,11 +609,16 @@ Pass 5 의 출력.
 
 ## 7. 시험
 
-- `tool/tests/fixtures/` 의 작은 C 파일을 그 자리에서 IR 로 만들어 기대 출력과 맞춘다. 보고서의 예(테이블 등록·공유, 함수 경계를 넘는 큐 이름, 별칭·ID 흐름·성공 경로 분기)를 그대로 fixture 로 둔다.
+- `tool/tests/extract/fixtures/` 의 작은 C 파일을 그 자리에서 IR 로 만들어 기대 출력(`tool/tests/extract/expected/`)과 맞춘다. 보고서의 예(테이블 등록·공유, 함수 경계를 넘는 큐 이름, 별칭·ID 흐름·성공 경로 분기)를 그대로 fixture 로 둔다.
+- 두 fixture 는 추출기의 facts 를 Pass 4–5 까지 넣어 본다: 조회를 둘러싼 루프(`m_loops_lookup.c`, `LoopReadingTests`)와 복사한 값의 카운트다운(`n_countdown.c`, `CountdownTests`). 손으로 만든 facts 만으로는 추출기가 실제로 내는 꼴(끝난 루프의 조건, 다른 위치를 거친 순환)을 놓치기 때문이다.
+- Pass 4–5 의 시험은 `tool/tests/resdep/` 에 있다. 손으로 만든 facts 를 쓴다. `test_scripts.py` 는 스크립트의 두 부분을 본다: `build_bitcode.py` 의 cpu 별 테이블 규칙, `dev_summary.py` 가 기록에 쓰는 경로.
 - 대상 구성 전체를 한 번 돌리는 smoke 시험을 둔다.
+- facts 의 형식 검사(`FactsDirTests`)는 `RESDEP_FACTS_DIR` 가 있을 때만 돈다. `run_dev.sh` 는 추출 단계 뒤에 방금 쓴 facts 로 이 검사를 돌린다. 묶음마다 실행한 수와 건너뛴 수를 `tests.tsv` 에 적는다. 건너뛴 시험은 실행한 수에 넣지 않는다.
 
 ## 8. 기록하는 매개변수
 
 분석의 한계값(값 추적 깊이, 호출 문맥 깊이, `phi` 대안의 수)은 실행 기록에 값과 함께, 그 한계에 닿아 `unknown` 이 된 횟수를 남긴다.
 
-조건 평가의 매개변수도 같다: `guard_initial_zero`(처음 0 을 판정에서 빼는 규칙. 기본값 `drop_when_copy_proven`), `caller_guard_depth`(호출한 쪽을 몇 단계 보는가), `max_rows`(행 조합의 수), `guard_values_shown`, `guard_writers_shown`. 값은 `run.json` 의 `params`, 횟수는 `run.json` 의 `activity` 에 있다(`initial_zero_sources_dropped`, `initial_zero_sources_kept`, `guard_weak_sources_dropped`, `bound_hits`, `callers.bound_hits`). 추출기의 `guard_depth` 가 조건의 피연산자를 자른 횟수는 `activity.guards_cut_by_guard_depth` 다. `stores` 절과 `calls` 의 `guards` 안에서 잘린 것은 추출기의 `bound_hits` 에 넣지 않는다(그 수는 API 인자와 호출의 guard 에 대한 것으로 둔다).
+대상이 정하는 매개변수(`core_object_table`, 근거 줄을 바꾸는 `startup_no_entry_evidence`)는 그 대상의 `target.yaml` `analysis_params` 에 근거 줄과 함께 적고, 실행할 때 `--param` 으로 넘긴다. 값은 `run.json` 의 `params` 에 남는다.
+
+조건 평가의 매개변수도 같다: `guard_initial_zero`(처음 0 을 판정에서 빼는 규칙. 기본값 `drop_when_copy_proven`), `caller_guard_depth`(호출한 쪽을 몇 단계 보는가), `max_rows`(행 조합의 수), `guard_values_shown`, `guard_writers_shown`. 값은 `run.json` 의 `params`, 횟수는 `run.json` 의 `activity` 에 있다(`unpinned_guard_reads` 의 `initial_zero_sources_dropped`, `initial_zero_sources_kept`, `guard_weak_sources_dropped`, 그리고 `bound_hits`, `callers.bound_hits`). 단위는 3.10 절 "수의 단위"에 있다. 추출기의 `guard_depth` 가 조건의 피연산자를 자른 횟수는 `activity.guards_cut_by_guard_depth` 다. `stores` 절과 `calls` 의 `guards` 안에서 잘린 것은 추출기의 `bound_hits` 에 넣지 않는다(그 수는 API 인자와 호출의 guard 에 대한 것으로 둔다).

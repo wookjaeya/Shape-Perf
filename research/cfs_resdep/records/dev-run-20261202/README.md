@@ -8,7 +8,7 @@ cFS 번들 v7.0.1, `native_std`, `cpu1`(앱 15, 라이브러리 1)의 모듈별 
 tool/scripts/run_dev.sh --records records/dev-run-20261202
 ```
 
-- 입력: `$W/targets/cfs-v7.0.1-native_std-cpu1`(modules.json, bc/), `model/cfs-v7.0.1`, `targets/cfs-v7.0.1-native_std-cpu1/cfe_es_startup.scr`. `$W` 는 `/home/user/work/resdep`.
+- 입력: `$W/targets/cfs-v7.0.1-native_std-cpu1`(modules.json, bc/), `model/cfs-v7.0.1`, `targets/cfs-v7.0.1-native_std-cpu1/cfe_es_startup.scr`. `$W` 는 저장소 밖의 작업 디렉터리(`RESDEP_WORK`)다.
 - 출력: `$W/run/dev/`(저장소 밖). `apis.json`, `facts/`, `pipeline/`(사건, 관계, 보고), `variant_indirect/`(변형 실행), `baselines/`, `compare.json`.
 - 차례: 추출기 빌드, 세 시험 묶음, 모델 검사 둘(`resdep model check`, `check_model.py`), `resdep model apis`, 모듈 77 개 추출(`run_target.py`), `resolve`, `infer`, `report`, 변형 실행, 기준선, 비교, sha256.
 - 시험: 추출기 16(fixture 11, 도구 4, 대상 facts 77 개의 형식 1), resdep 68, 기준선 23. 모두 통과. 같은 입력의 facts 는 병렬과 직렬에서 바이트까지 같다. 같은 스크립트를 다시 돌리면 사건과 관계 파일이 바이트까지 같다.

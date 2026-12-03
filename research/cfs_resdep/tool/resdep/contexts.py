@@ -83,6 +83,8 @@ class Contexts:
                                "new task", a.origin))
         if c.startup_actor:
             for lib in c.libs:
+                if not lib["entry"]:
+                    continue  # a library without an initialisation function runs nothing at start-up
                 self.add_root(Root(c.startup_actor, f"{c.startup_actor}:startup", lib["module"], lib["entry"],
                                    "startup", None, dict(lib["origin"], library=lib["name"])))
                 # one start-up context: further library entries are roots of the same task

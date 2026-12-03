@@ -4,8 +4,16 @@
 usage: dev_summary.py --out <run output dir> --records <dir>
 
 Reads the run outputs (pipeline/, variant_indirect/, extract_run.json, baselines/, compare.json,
-times.tsv, sha256.txt) and writes into <dir>: counts.json, params.json and TSV tables
-(events, relations, unresolved keys, bounds, baselines, times, sha256). Every file is small text.
+times.tsv, tests.tsv, sha256.txt) and writes into <dir>: counts.json, params.json and TSV tables
+(events, relations, unresolved keys, bounds, baselines, times, tests, sha256). Every file is small text.
+
+Tables of the activity statuses (docs/design.md 3.10), all taken from report.json:
+  relations_side_status.tsv              relations by the status of the provider side and of the consumer side
+  events_deciding_calls.tsv              gated events by the call and the guards that give the status
+  relations_deciding_calls.tsv           gated relations by the call of the side that gives the status
+  events_ungated_unevaluated.tsv         ungated events by the guards of the call path that were not evaluated
+  events_gated_rules.tsv                 gated events by the counted rules that their guards rest on
+  dependencies_app_app_connections.tsv   app-app dependency rows as (unordered pair, type, key) connections
 """
 import argparse
 import collections
@@ -48,6 +56,43 @@ def table(path, first, t, cols=None):
 
 
 LEVELS = ["association", "resource_dependency", "required_candidate", "unknown"]
+
+SPACE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the research space
+
+
+def record_path(path, work, space=SPACE):
+    """A path for a record file: `$RESDEP_WORK/...` under the work directory, relative under the research
+    space; any other absolute path keeps its last component only. A record never holds an absolute path of
+    the machine it was written on."""
+    if not isinstance(path, str) or not os.path.isabs(path):
+        return path
+    for base, name in ((work, "$RESDEP_WORK"), (space, "")):
+        if not base:
+            continue
+        b = os.path.normpath(base)
+        if path == b or path.startswith(b + os.sep):
+            rest = path[len(b):].lstrip(os.sep)
+            return (name + "/" + rest).rstrip("/") if name else (rest or ".")
+    return "(outside the work directory)/" + os.path.basename(path)
+
+
+def scrub_paths(obj, work, space=SPACE):
+    if isinstance(obj, dict):
+        return {k: scrub_paths(v, work, space) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [scrub_paths(v, work, space) for v in obj]
+    return record_path(obj, work, space)
+
+
+def write_params(path, run, ext, work, space=SPACE):
+    """params.json of the records: the parameters and the inputs of the run, with the paths of the inputs
+    written relative to $RESDEP_WORK or to the research space."""
+    params = scrub_paths({"pass4": run["params"], "extractor": ext["params"], "inputs": run["inputs"],
+                          "tool": run["tool"]}, work, space)
+    with open(path, "w") as f:
+        json.dump(params, f, indent=1, sort_keys=True)
+        f.write("\n")
+    return params
 
 
 def run_counts(d):
@@ -102,6 +147,32 @@ def main():
     rows += [["undecided", k, v] for k, v in (guards.get("undecided_by_reason") or {}).items()]
     tsv(os.path.join(rec, "guards.tsv"), ["kind", "reason", "count"], rows)
 
+    def cell(v):
+        if isinstance(v, list):
+            return ", ".join(str(x) for x in v)
+        if isinstance(v, dict):
+            return ", ".join(f"{k} {n}" for k, n in v.items())
+        return v
+
+    def rows_tsv(name, rows, cols):
+        tsv(os.path.join(rec, name), cols, [[cell(r.get(c)) for c in cols] for r in rows])
+
+    ra = rep["relations"]["activity"]
+    rows_tsv("relations_side_status.tsv", ra["by_side_status"], ["provider", "consumer", "status", "relations"])
+    rows_tsv("events_deciding_calls.tsv", rep["activity"]["events_by_deciding_call"],
+             ["status", "call", "module", "api", "loc", "guards", "events"])
+    rows_tsv("relations_deciding_calls.tsv", ra["by_deciding_call"],
+             ["status", "decided_by", "call", "module", "api", "loc", "guards", "relations"])
+    rows_tsv("events_ungated_unevaluated.tsv", rep["activity"]["ungated_events_by_unevaluated_guards"],
+             ["own_guards_not_evaluated", "callers", "events"])
+    rules = rep["activity"]["gated_events_by_counted_rule"]
+    gated = ["on", "off", "some", "undecided"]
+    tsv(os.path.join(rec, "events_gated_rules.tsv"), ["rule"] + gated + ["total"],
+        [[k] + [v.get(st, 0) for st in gated] + [sum(v.values())] for k, v in rules.items()])
+    aa = rep["relations"]["app_app_dependencies"]
+    rows_tsv("dependencies_app_app_connections.tsv", aa["list"],
+             ["actors", "type", "key", "rows", "states", "directions", "statuses"])
+
     un = rep["unresolved"]
     rows = [["first_reason", k, v] for k, v in un["by_reason"].items()]
     for cat, det in un["by_reason_detail_top"].items():
@@ -139,15 +210,25 @@ def main():
                                            "only_t", "only_t_api", "only_b"], rows)
 
     shutil.copyfile(os.path.join(out, "times.tsv"), os.path.join(rec, "times.tsv"))
+    tests = {}
+    tests_tsv = os.path.join(out, "tests.tsv")
+    if os.path.exists(tests_tsv):
+        shutil.copyfile(tests_tsv, os.path.join(rec, "tests.tsv"))
+        with open(tests_tsv) as f:
+            head = f.readline().rstrip("\n").split("\t")
+            for ln in f:
+                r = dict(zip(head, ln.rstrip("\n").split("\t")))
+                tests[r["suite"]] = {"executed": int(r["executed"]), "skipped": int(r["skipped"]),
+                                     "result": r["result"], "detail": r.get("detail") or None}
+        tests["total"] = {"executed": sum(t["executed"] for t in tests.values()),
+                          "skipped": sum(t["skipped"] for t in tests.values())}
     with open(os.path.join(out, "sha256.txt")) as f:
         lines = [ln.split() for ln in f if ln.strip()]
     tsv(os.path.join(rec, "sha256.tsv"), ["sha256", "file"], [[h, p] for h, p in lines])
 
-    params = {"pass4": run["params"], "extractor": ext["params"], "inputs": run["inputs"],
-              "tool": run["tool"]}
-    with open(os.path.join(rec, "params.json"), "w") as f:
-        json.dump(params, f, indent=1, sort_keys=True)
-        f.write("\n")
+    work = os.environ.get("RESDEP_WORK") or os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(SPACE))),
+                                                         "work", "resdep")
+    write_params(os.path.join(rec, "params.json"), run, ext, work)
 
     vev, vrel, vrep = run_counts(os.path.join(out, "variant_indirect"))
     lvl = lambda rs: dict(collections.Counter(r["level"] for r in rs))
@@ -166,11 +247,22 @@ def main():
                       "with_removals": rep["relations"]["with_removals"]},
         "same_actor": rep["same_actor"]["counts"],
         "unprovided": rep["unprovided"],
+        "tests": tests,
+        "app_app_dependencies": {k: v for k, v in aa.items() if k != "list"},
         "activity": {"events_by_status": rep["activity"]["events_by_status"],
                      "guards": {k: v for k, v in rep["activity"]["guards"].items()
                                 if k != "run_time_guards_by_reason"},
-                     "relations_by_status": rep["relations"]["activity"]["by_status"],
-                     "relations_status_level_layer": rep["relations"]["activity"]["status_level_layer"]},
+                     "ungated_events": rep["activity"]["ungated_events"],
+                     "gated_events_by_counted_rule": rules,
+                     "events_with_rows_without_key": rep["activity"]["events_with_rows_without_key"],
+                     "relations_by_status": ra["by_status"],
+                     "relations_by_side_status": ra["by_side_status"],
+                     "on_relations": ra["on_relations"],
+                     "relations_by_deciding_module": ra["by_deciding_module"],
+                     "relations_undecided_by_unevaluated_guards_of_an_ungated_side":
+                         ra["undecided_by_unevaluated_guards_of_an_ungated_side"],
+                     "relations_whose_providers_are_all_off": ra["providers_all_off"],
+                     "relations_status_level_layer": ra["status_level_layer"]},
         "variant_follow_resolved_indirect_calls": {
             "events": len(vev), "without_actor": vrep["events"]["without_actor"],
             "relations": len(vrel), "by_level": lvl(vrel)},

@@ -1,9 +1,10 @@
 """Mission configuration: applications from the startup script, core services from the
-CFE_<X>_ModuleEntry initializers, and the role of every module."""
+CFE_<X>_ModuleEntry initializers or from one table of typed rows (parameter core_object_table), and
+the role of every module."""
 
 import re
 
-from .startup import map_entry
+from .startup import entry_stem, map_entry
 
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -43,6 +44,9 @@ class Config:
         self.module_owner = {}
         self.startup_actor = None
         self.problems = []
+        # startup entries whose module the manifest lists as not analysed (their code is not in the facts)
+        self.not_analysed = []
+        self.core_object_table = None
 
     def actor(self, name):
         return self.apps.get(name) or self.cores.get(name)
@@ -59,12 +63,119 @@ class Config:
             "libraries": self.libs,
             "startup_actor": self.startup_actor,
             "module_roles": self.module_role,
+            "not_analysed": self.not_analysed,
+            "core_object_table": self.core_object_table,
             "problems": self.problems,
         }
 
 
-def build_config(entries, modules_json, facts, model, params):
+def object_table_rows(init):
+    """(index, element) of the rows of an array initializer; a run of zeros stands for that many empty rows
+    and is given once, with the index of its first row and its length as third item."""
+    pos = 0
+    for e in (init.get("elems") or []) if isinstance(init, dict) and init.get("k") == "array" else []:
+        n = int(e.get("n", 1) or 1) if isinstance(e, dict) and e.get("k") == "zeros" else 1
+        yield pos, e, n
+        pos += n
+
+
+def core_services_from_object_table(c, facts, params):
+    """Core services of a cFE that declares them as rows of one table (parameter core_object_table): the rows
+    whose ObjectType is one of the recorded core-task values. The name is the ObjectName string and the entry function
+    the function in the FuncPtrUnion field (a union: the facts show it as a struct with one member). The
+    service's module is the one module that defines the entry function, not the module that holds the table."""
+    tab = params.get("core_object_table")
+    if not tab:
+        return
+    fields = tab.get("fields") or {}
+    need = ("ObjectType", "ObjectName", "FuncPtrUnion")
+    if not isinstance(tab.get("global"), str) or any(not isinstance(fields.get(f), int) for f in need) \
+            or not isinstance(tab.get("core_task_types"), list) or not tab["core_task_types"] \
+            or any(not isinstance(t, int) for t in tab["core_task_types"]):
+        c.problems.append({"what": "parameter core_object_table is incomplete",
+                           "detail": "needs global, fields ObjectType/ObjectName/FuncPtrUnion (positions) and "
+                                     "core_task_types (a list of ObjectType values)"})
+        return
+    found = [(mname, m.globals[tab["global"]]) for mname, m in sorted(facts.modules.items())
+             if tab["global"] in m.globals and (m.globals[tab["global"]] or {}).get("init")]
+    if len(found) != 1:
+        c.problems.append({"what": "core object table not found in exactly one module", "global": tab["global"],
+                           "modules": [m for m, _g in found]})
+        return
+    mname, g = found[0]
+    by_type, rows = {}, 0
+    not_int, typed = [], 0   # rows whose ObjectType is not an integer; rows of one of core_task_types
+    for idx, e, n in object_table_rows(g["init"]):
+        rows += n
+        if not isinstance(e, dict) or e.get("k") != "struct":
+            by_type["0"] = by_type.get("0", 0) + n  # a row of zeros: ObjectType 0
+            continue
+        ot = struct_field(e, fields["ObjectType"])
+        tv = ot.get("v") if isinstance(ot, dict) and ot.get("k") == "int" else None
+        by_type[str(tv)] = by_type.get(str(tv), 0) + 1
+        if tv is None:
+            # the position given for ObjectType does not hold an integer in this row: the positions of the
+            # parameter do not fit the table
+            not_int.append(idx)
+            continue
+        if tv not in tab["core_task_types"]:
+            continue
+        typed += 1
+        nm = struct_field(e, fields["ObjectName"])
+        fp = struct_field(e, fields["FuncPtrUnion"])
+        while isinstance(fp, dict) and fp.get("k") == "struct" and len(fp.get("fields") or []) == 1:
+            fp = fp["fields"][0]
+        if not (isinstance(nm, dict) and nm.get("k") == "str" and nm.get("v")):
+            c.problems.append({"what": "core object table row without an ObjectName string", "module": mname,
+                               "global": tab["global"], "row": idx})
+            continue
+        if not (isinstance(fp, dict) and fp.get("k") == "fn"):
+            c.problems.append({"what": "core object table row without an entry function", "module": mname,
+                               "global": tab["global"], "row": idx, "name": nm["v"]})
+            continue
+        name, entry = nm["v"], fp["v"]
+        defs = facts.defined_in.get(entry) or []
+        if len(defs) != 1:
+            c.problems.append({"what": "entry function of a core object table row is not defined in exactly "
+                                       "one module", "row": idx, "name": name, "function": entry,
+                               "modules": list(defs)})
+            continue
+        owner = defs[0]
+        if name in c.cores:
+            c.problems.append({"what": "core service declared twice", "name": name, "row": idx})
+            continue
+        role = c.module_role.get(owner)
+        if role in (APP, LIB):
+            c.problems.append({"what": "module is both in the startup script and a core service", "module": owner})
+            continue
+        if role == CORE and c.module_owner.get(owner) != name:
+            c.problems.append({"what": "module defines the entry functions of two core services",
+                               "module": owner, "names": [c.module_owner.get(owner), name]})
+            continue
+        origin = {"global": tab["global"], "module": mname, "row": idx, "evidence": tab.get("evidence")}
+        c.cores[name] = Actor(name, "core", owner, entry, origin)
+        c.module_role[owner] = CORE
+        c.module_owner[owner] = name
+    if not_int:
+        c.problems.append({"what": "core object table rows whose ObjectType field is not an integer: the field "
+                                   "positions of core_object_table do not fit the table",
+                           "module": mname, "global": tab["global"], "field": fields["ObjectType"],
+                           "rows": not_int[:20], "count": len(not_int)})
+    if not typed:
+        c.problems.append({"what": "no row of the core object table has one of core_task_types: no core service "
+                                   "is taken from it",
+                           "module": mname, "global": tab["global"], "core_task_types": list(tab["core_task_types"]),
+                           "rows_by_object_type": dict(by_type)})
+    c.core_object_table = {"global": tab["global"], "module": mname, "rows": rows, "rows_by_object_type": by_type,
+                           "core_task_types": list(tab["core_task_types"]),
+                           "core_services": sorted(n for n, a in c.cores.items()
+                                                   if (a.origin or {}).get("global") == tab["global"])}
+
+
+def build_config(entries, modules_json, facts, model, params, not_analysed=None):
     c = Config()
+    not_analysed = not_analysed or {}
+    no_entry = params.get("startup_no_entry_symbol")
     c.entries = entries
     # tables first: their facts live under facts/tables
     for name in facts.tables:
@@ -81,13 +192,22 @@ def build_config(entries, modules_json, facts, model, params):
         e["module"] = mod
         e["mapped_by"] = how
         if mod is None:
+            na = not_analysed.get(entry_stem(e))
+            if na is not None:
+                # the manifest says why this module has no bitcode: recorded, and its code is not in the events
+                c.not_analysed.append({"line": e["line"], "type": e["type"], "name": e["name"],
+                                       "file": e["file"], "entry": e["entry"],
+                                       "module": na.get("name"), "reason": na.get("reason")})
+                continue
             c.problems.append({"what": "startup entry without module", "line": e["line"], "name": e["name"],
                                "detail": how})
             continue
+        # a library whose entry-point field is the "no function" text has no initialisation function
+        without_entry = bool(no_entry) and e["type"] == "CFE_LIB" and e["entry"] == no_entry
         if mod not in facts.modules:
             c.problems.append({"what": "module of startup entry has no facts", "line": e["line"],
                                "module": mod})
-        elif e["entry"] not in facts.modules[mod].functions:
+        elif not without_entry and e["entry"] not in facts.modules[mod].functions:
             c.problems.append({"what": "entry symbol not defined in the module", "line": e["line"],
                                "module": mod, "symbol": e["entry"]})
         origin = {"startup_line": e["line"], "type": e["type"], "file": e["file"], "priority": e["priority_value"],
@@ -102,7 +222,11 @@ def build_config(entries, modules_json, facts, model, params):
             c.module_role[mod] = APP
             c.module_owner[mod] = e["name"]
         else:
-            c.libs.append({"name": e["name"], "module": mod, "entry": e["entry"], "origin": origin})
+            lib = {"name": e["name"], "module": mod, "entry": None if without_entry else e["entry"],
+                   "origin": origin}
+            if without_entry:
+                lib["no_entry"] = {"symbol": e["entry"], "evidence": params.get("startup_no_entry_evidence")}
+            c.libs.append(lib)
             c.module_role.setdefault(mod, LIB)
 
     pat = re.compile(params["core_entry_global"])
@@ -130,6 +254,7 @@ def build_config(entries, modules_json, facts, model, params):
             else:
                 c.module_role.setdefault(mname, CORE_LIB)
                 c.module_owner.setdefault(mname, None)
+    core_services_from_object_table(c, facts, params)
     for mname in facts.modules:
         c.module_role.setdefault(mname, SUPPORT)
         c.module_owner.setdefault(mname, None)

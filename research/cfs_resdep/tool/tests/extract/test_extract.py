@@ -39,6 +39,9 @@ import subprocess
 import sys
 import unittest
 
+# two test classes run passes 4-5 (tool/resdep) on the facts of a fixture: no bytecode in the repository
+sys.dont_write_bytecode = True
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXTRACT = os.environ.get("RESDEP_EXTRACT", "")
 WORK = os.environ.get("RESDEP_TEST_WORK", "")
@@ -219,6 +222,13 @@ def check_guard(g, where, sids=None, gap_allowed=False):
     assert set(g) <= known, f"{where}: guard keys {sorted(set(g) - known)}"
 
 
+def check_loops(loops, where):
+    """Header blocks of the loops around a call, innermost first: positions of blocks, each once."""
+    assert isinstance(loops, list), f"{where}: loops is not a list"
+    assert all(isinstance(b, int) and not isinstance(b, bool) and b >= 0 for b in loops), f"{where}: loops {loops}"
+    assert len(set(loops)) == len(loops), f"{where}: a loop is listed twice: {loops}"
+
+
 def check_facts(d, module=None):
     """Structural check of one facts document against docs/design.md 3.3-3.5."""
     for key in ("module", "params", "functions", "calls", "api_calls", "globals", "param_flows"):
@@ -245,6 +255,10 @@ def check_facts(d, module=None):
         for g in c.get("guards", []):
             assert not c["indirect"], f"calls: guards on an indirect call in {c['caller']}"
             check_guard(g, f"calls {c['caller']}>{c['callee']}", sids)
+        # the loops of the caller around the call site: beside the guards of a direct call (design.md 3.3)
+        if "loops" in c:
+            assert not c["indirect"] and c["callee"] in names, f"calls: loops on {c['caller']}>{c['callee']}"
+            check_loops(c["loops"], f"calls {c['caller']}>{c['callee']}")
     ids = set()
     for i, c in enumerate(d["api_calls"]):
         w = c["id"]
@@ -263,6 +277,10 @@ def check_facts(d, module=None):
         for g in c["guards"]:
             check_guard(g, w, sids)
         assert isinstance(c["in_loop"], bool)
+        # the loops around the call, innermost first (optional: facts written before the field have none)
+        if "loops" in c:
+            check_loops(c["loops"], w)
+            assert c["in_loop"] == bool(c["loops"]), f"{w}: in_loop {c['in_loop']} with loops {c['loops']}"
     for g in d["globals"]:
         assert {"name", "constant", "init"} <= set(g)
         if g["init"] is not None:
@@ -427,6 +445,90 @@ class CheckerTests(unittest.TestCase):
             check_facts(d)
 
 
+class LoopReadingTests(unittest.TestCase):
+    """The loop reading of passes 4-5 on the facts of a real C fixture (m_loops_lookup.c): the readings are
+    taken from the loops that the extractor lists, and the guards of a finished loop do not change them."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, os.path.join(HERE, "..", ".."))
+        from resdep.infer import consumer_loop
+        from resdep.resolve import loop_record
+
+        class Effect:
+            key = {"kind": "arg", "index": 1}
+        facts = build_facts("m_loops_lookup.c", "m")
+        cls.by_fn = {}
+        for c in facts["api_calls"]:
+            if c["api"] != "OS_QueueGetIdByName":
+                continue
+            lp = loop_record(c, Effect)
+            ev = {"in_loop": c["in_loop"], "function": c["caller"], "loop": lp}
+            cls.by_fn[c["caller"]] = (lp, consumer_loop(ev) if lp else None)
+
+    def reading(self, fn):
+        return self.by_fn[fn][1]["reading"]
+
+    def test_finished_loops_do_not_count(self):
+        for fn in ("RowsWithInnerLoopBefore", "AfterALoop"):
+            lp, cl = self.by_fn[fn]
+            self.assertEqual(cl["reading"], "every_loop_indexes_the_key", fn)
+            self.assertEqual(len(lp["counters_of_other_loops"]), 1, fn)
+            self.assertFalse(lp["counters_of_other_loops"][0]["taken"], fn)
+            self.assertEqual(len(lp["enclosing"]), 1, fn)
+
+    def test_retry_loops_are_seen_with_or_without_a_tested_counter(self):
+        lp, cl = self.by_fn["RowsWithRetry"]
+        self.assertEqual(cl["reading"], "a_loop_does_not_index_the_key")
+        self.assertEqual([x["counters"] for x in cl["loops_that_do_not_index_the_key"]], [[]])
+        lp, cl = self.by_fn["RowsWithCountedRetry"]
+        self.assertEqual(cl["reading"], "a_loop_does_not_index_the_key")
+        self.assertEqual([[(c["op"], c["bound"]) for c in x["counters"]]
+                          for x in cl["loops_that_do_not_index_the_key"]], [[("lt", 25)]])
+        self.assertEqual(len(cl["loops_that_index_the_key"]), 1)
+
+    def test_copied_name_is_not_called_the_same_key(self):
+        lp, cl = self.by_fn["RowsThroughABuffer"]
+        self.assertEqual(lp["key_index_variables"], [])
+        self.assertEqual(cl["reading"], "a_loop_does_not_index_the_key")
+
+    def test_call_outside_the_loops_of_its_function(self):
+        self.assertEqual(self.by_fn["One"], (None, None))
+
+
+class CountdownTests(unittest.TestCase):
+    """Passes 4-5 on the facts of a real C fixture (n_countdown.c): a guard on a location that is counted down
+    after it was copied from the table is not decided, whichever way the countdown is written."""
+
+    def test_countdowns_are_not_decided(self):
+        sys.path.insert(0, os.path.join(HERE, "..", ".."))
+        sys.path.insert(0, os.path.join(HERE, "..", "resdep"))
+        import fixture as fx
+
+        class Raw(fx.Mod):
+            def __init__(self, name, doc):
+                super().__init__(name)
+                self.doc = doc
+
+            def to_json(self):
+                return self.doc
+        c = fx.Case()
+        c.add(Raw("count", build_facts("n_countdown.c", "count")))
+        c.add(fx.table_image("count_rows", "COUNT_Rows", "COUNT.Rows",
+                             fx.ARRAY(2, fx.STRUCT(fx.S("Q0"), fx.I(5)), fx.STRUCT(fx.S("Q1"), fx.I(5)))), kind="table")
+        c.add(fx.core_module("es", "CFE_ES", "CFE_ES_TaskMain"), kind="core")
+        c.app("count", "COUNT_Main", "COUNT")
+        out = c.run()
+        got = {e["resource"]["key"]: e["activity"] for e in out["events"] if e.get("api") == "CFE_TBL_Share"}
+        for key in ("A.Direct", "A.ViaTemp", "A.ViaFn", "A.ViaPtr", "A.Swap"):
+            a = got[key]
+            self.assertEqual((a["status"], a["guards"][0]["verdict"]), ("undecided", "undecided"), key)
+            self.assertIn("cyclic value", a["guards"][0]["reason"], key)
+        # the location that is only copied is decided by the table value
+        a = got["A.Kept"]
+        self.assertEqual((a["status"], a["guards"][0]["verdict"], a["guards"][0]["lhs_values"]), ("on", "holds", [5]))
+
+
 class FactsDirTests(unittest.TestCase):
     """Structural check of an existing facts directory (whole-target smoke run)."""
 
@@ -441,6 +543,8 @@ class FactsDirTests(unittest.TestCase):
                 doc = json.load(f)
             with self.subTest(facts=os.path.relpath(p, d)):
                 check_facts(doc)
+        # one line for the run record (run_dev.sh reads it): a skipped test prints nothing
+        sys.stderr.write(f"facts files checked: {len(files)}\n")
 
 
 if __name__ == "__main__":

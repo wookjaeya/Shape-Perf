@@ -392,10 +392,14 @@ class Mod:
                             "sure": sure, "guards": list(guards)})
         return self
 
-    def call(self, caller, callee, indirect=False, fn_args=(), args=None, target=None, guards=None):
+    def call(self, caller, callee, indirect=False, fn_args=(), args=None, target=None, guards=None, loops=()):
+        """loops: header blocks of the loops of the caller around the call site (the extractor lists them for a
+        direct call to a function of the module); None leaves the field out, as in facts written before it."""
         c = {"caller": caller, "callee": None if indirect else callee,
              "site": {"file": self.file, "line": 100 + len(self.calls), "col": 1},
              "indirect": indirect, "fn_args": [{"index": i, "fn": f} for i, f in fn_args]}
+        if loops is not None and not indirect:
+            c["loops"] = list(loops)
         if args is not None:
             c["args"] = [{"index": i, "value": v} for i, v in args]
         if target is not None:
@@ -405,8 +409,9 @@ class Mod:
         self.calls.append(c)
         return self
 
-    def api(self, caller, api, args, guards=(), in_loop=False, result=None, id=None):
-        """args: {index: AV}; the role is not used by resdep."""
+    def api(self, caller, api, args, guards=(), in_loop=False, result=None, id=None, loops=None):
+        """args: {index: AV}; the role is not used by resdep. loops: header blocks of the loops around the
+        call, innermost first (None: the field is left out, as in facts written before it existed)."""
         self.n += 1
         cid = id or f"{self.name}#{self.n}"
         site = {"file": self.file, "line": 200 + self.n, "col": 5}
@@ -415,6 +420,9 @@ class Mod:
             "args": [{"index": i, "role": "key", "value": v} for i, v in sorted(args.items())],
             "result": result if result is not None else {"used": True, "tests": [], "returned": False},
             "guards": list(guards), "in_loop": in_loop})
+        if loops is not None:
+            self.api_calls[-1]["loops"] = list(loops)
+            self.api_calls[-1]["in_loop"] = bool(loops)
         # the extractor also lists the direct call
         self.calls.append({"caller": caller, "callee": api, "site": site, "indirect": False, "fn_args": [
             {"index": i, "fn": v["v"]} for i, v in args.items() if isinstance(v, dict) and v.get("k") == "fn"]})
@@ -456,6 +464,7 @@ class Case:
         self.mods = []
         self.startup_lines = []
         self.kinds = {}
+        self.manifest = {}  # further keys of modules.json (not_analysed, cfs_dir, source_roots)
 
     def add(self, mod, kind="app"):
         self.mods.append(mod)
@@ -485,7 +494,7 @@ class Case:
                             "bitcode": f"bc/{m.name}.bc", "sha256": "0"})
         mj = os.path.join(self.tmp, "modules.json")
         with open(mj, "w") as f:
-            json.dump({"modules": modules}, f)
+            json.dump(dict(self.manifest, modules=modules), f)
         st = os.path.join(self.tmp, "cfe_es_startup.scr")
         with open(st, "w") as f:
             f.write("\n".join(self.startup_lines) + "\n!\nCFE_APP, ignored, X, Y, 1, 1, 0x0, 0;\n")
@@ -503,7 +512,7 @@ class Case:
             out["contexts"] = json.load(f)
         if infer:
             run_infer(p["model"], os.path.join(p["out"], "events.jsonl"), p["out"])
-            for k in ("relations", "same_actor", "unprovided"):
+            for k in ("relations", "same_actor", "unprovided", "rows_without_key"):
                 out[k] = _jsonl(os.path.join(p["out"], k + ".jsonl"))
         return out
 

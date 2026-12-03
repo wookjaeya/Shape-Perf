@@ -1,9 +1,11 @@
 """Pass 5: resource dependency inference over events (design.md 3.8)."""
 
 import os
+import re
 import time
 
 from . import VERSION
+from .facts import clean_file
 from .model import Model
 from .util import ResdepError, read_jsonl, write_json, write_jsonl
 
@@ -43,18 +45,183 @@ def find_effect(model, ev):
 
 
 def consumer_on_failure(ev):
-    """returns_error | retries | ignores | unknown, from the facts of the call's result."""
+    """returns_error | retries | ignores | unknown, from the facts of the call's result.
+
+    retries: the result is tested and the call is repeated by a loop of its own function for one key
+    expression: a loop around the call that has no counter on the path of the key argument (or the facts do
+    not list the loops around the call, so that this cannot be told). A loop that goes over the rows of a
+    table and looks each name up once is not a retry (design.md 3.11)."""
     r = ev.get("result")
     if not isinstance(r, dict):
         return "unknown"
     tests = r.get("tests") or []
     if ev.get("in_loop") and tests:
-        return "retries"
+        loop = consumer_loop(ev)
+        if loop is None or loop["reading"] != "every_loop_indexes_the_key":
+            return "retries"
     if tests or r.get("returned"):
         return "returns_error"
     if r.get("used") is False:
         return "ignores"
     return "unknown"
+
+
+def consumer_call_paths(ev):
+    """Whether the consumer's call is seen to be made once per start of a task (design.md 3.11): None for an
+    operation of the model (no call), else {"reading", ...the event's call_paths}.
+
+    once_from_a_task_entry: a call path leads from the entry function of a task to the call without a call
+                            site in a loop. On that path a failed call is not made again by a caller.
+    called_again:           no such path, and a path goes through a loop of a caller or starts at a callback:
+                            the call is made again whatever its result was.
+    callers_not_seen:       no such path, and the other paths were not followed to an entry function or do not
+                            list their loops.
+    The loops of the call's own function are read by consumer_loop."""
+    if ev.get("call") is None:
+        return None
+    cp = ev.get("call_paths")
+    if not isinstance(cp, dict):
+        return {"reading": "callers_not_seen", "note": "the event carries no call_paths"}
+    if cp.get("from_a_task_entry_without_a_loop"):
+        reading = "once_from_a_task_entry"
+    elif cp.get("through_a_loop_of_a_caller") or cp.get("from_a_callback"):
+        reading = "called_again"
+    else:
+        reading = "callers_not_seen"
+    return dict({"reading": reading}, **{k: v for k, v in cp.items() if k != "ends"})
+
+
+LOOP_COUNTER = re.compile(r"^(.+):iv(\d+):(-?\d+):(-?\d+)$")
+
+
+def consumer_loop(ev):
+    """What the event's `loop` record says about a consumer that is in a loop (design.md 3.11). The reading is
+    taken from the loops that the facts list around the call, not from the guards of the call.
+
+    every_loop_indexes_the_key:    each loop around the call has a counter with a step other than zero on the
+                                   path of the key argument: each pass of each loop names another row. These
+                                   loops do not repeat the call for one row.
+    a_loop_does_not_index_the_key: a loop around the call has no counter on the path of the key argument. The
+                                   call is repeated under that loop. Whether the key is the same on every pass
+                                   is not shown: a key that is read through memory (a buffer the name was
+                                   copied to, an id that an earlier call wrote) has no index variable at all.
+    loops_not_listed:              the facts do not list the loops around the call.
+    None: the call is not in a loop, or the event carries no record."""
+    lp = ev.get("loop") if isinstance(ev, dict) else None
+    if not ev.get("in_loop") or not isinstance(lp, dict):
+        return None
+    kvars = [v for v in lp.get("key_index_variables") or [] if isinstance(v, str)]
+    counters = [c for c in lp.get("counters") or [] if isinstance(c, dict)]
+    enclosing = lp.get("enclosing")
+
+    def short(c):
+        return {"var": c.get("var"), "op": c.get("op"), "taken": c.get("taken"), "bound": c.get("bound"),
+                "site": c.get("site")}
+    if not isinstance(enclosing, list) or not enclosing:
+        return {"reading": "loops_not_listed", "key_index_variables": kvars,
+                "counters_tested": [short(c) for c in counters]}
+    by_header = {}
+    for v in kvars:
+        m = LOOP_COUNTER.match(v)
+        if m and m.group(1) == ev.get("function") and int(m.group(4)) != 0:
+            by_header.setdefault(int(m.group(2)), []).append(v)
+    index = [{"header": b, "variables": by_header[b]} for b in enclosing if b in by_header]
+    rest = [{"header": b, "counters": [short(c) for c in counters if c.get("header") == b]}
+            for b in enclosing if b not in by_header]
+    return {"reading": "a_loop_does_not_index_the_key" if rest else "every_loop_indexes_the_key",
+            "loops": len(enclosing), "key_index_variables": kvars,
+            "loops_that_index_the_key": index, "loops_that_do_not_index_the_key": rest}
+
+
+OTHER_GUARDS_SHOWN = 8
+
+
+def _tested(av):
+    """One line on what an operand of a guard is, for a reader of the relation."""
+    if not isinstance(av, dict):
+        return None
+    k = av.get("k")
+    if k == "ret":
+        call = f" ({av['api_call']})" if av.get("api_call") else ""
+        return f"result of {av.get('callee')}{call}"
+    if k == "int":
+        return str(av.get("s", av.get("v")))
+    if k == "load":
+        loc = av.get("loc") or {}
+        base = loc.get("base")
+        return f"value read from {base}" if isinstance(base, str) else "value read through a pointer"
+    if k == "param":
+        return f"parameter {av.get('index')} of {av.get('func')}"
+    if k == "phi":
+        return "one of several values"
+    return str(k)
+
+
+def other_guards(ev, configuration_guards):
+    """The guards of the call that are not configuration guards (run-time conditions and guards that were not
+    evaluated): where they are, what they test and which way the call lies. A provider that creates only when
+    its own lookup fails shows here."""
+    left = [(_site_key(g.get("site")), g.get("op"), g.get("taken")) for g in configuration_guards]
+    out = []
+    for g in ev.get("cond") or []:
+        if not isinstance(g, dict):
+            continue
+        k = (_site_key(g.get("site")), g.get("op"), g.get("taken"))
+        if k in left:
+            left.remove(k)   # this one is a configuration guard, shown with its values
+            continue
+        site = g.get("site") or {}
+        rec = {"site": {"file": clean_file(site.get("file")), "line": site.get("line")}, "op": g.get("op"),
+               "taken": g.get("taken"), "lhs": _tested(g.get("lhs")), "rhs": _tested(g.get("rhs"))}
+        var = g.get("lvar") or g.get("rvar")
+        if isinstance(var, str) and LOOP_COUNTER.match(var[:-2] if var.endswith((":z", ":s")) else var):
+            rec["loop_counter"] = var
+        out.append(rec)
+    return out
+
+
+def _site_key(site):
+    site = site or {}
+    return (clean_file(site.get("file")), site.get("line"))
+
+
+def side_evidence(ev):
+    """Where one side of a relation comes from, so that the relation can be traced without the events file:
+    call site, function, source of the key with the rows and the table image files it was read from, the rows
+    of the same call that have no key, and the configuration guards with the values that decided them."""
+    if not isinstance(ev, dict):
+        return None
+    res = ev.get("resource") or {}
+    out = {"event": ev.get("id"), "loc": ev.get("loc"), "function": ev.get("function"),
+           "key_source": res.get("source")}
+    for k in ("key_rows", "rows_without_key", "source_images"):
+        if res.get(k):
+            out[k] = res[k]
+    act = ev.get("activity") or {}
+    guards = []
+    for where, gs in (("call", act.get("guards") or []), ("caller", (act.get("callers") or {}).get("guards") or [])):
+        for g in gs:
+            rec = {"at": where, "site": g.get("site"), "op": g.get("op"), "taken": g.get("taken"),
+                   "verdict": g.get("verdict"), "lhs_values": g.get("lhs_values"),
+                   "rhs_values": g.get("rhs_values"), "basis": g.get("basis")}
+            if g.get("call_site"):
+                rec["call_site"] = g["call_site"]
+            guards.append(rec)
+    if guards:
+        out["configuration_guards"] = guards
+    other = other_guards(ev, act.get("guards") or [])
+    if other:
+        out["other_guards"] = other[:OTHER_GUARDS_SHOWN]
+        if len(other) > OTHER_GUARDS_SHOWN:
+            out["other_guards_total"] = len(other)
+    corr = act.get("correlation")
+    if isinstance(corr, dict) and corr.get("proven"):
+        out["guard_rows"] = corr.get("rows")
+    return out
+
+
+def relation_evidence(provider, consumer):
+    return {"provider": side_evidence(provider), "consumer": side_evidence(consumer)}
 
 
 def _int_values(av):
@@ -159,8 +326,10 @@ def relation_activity(provider, consumer):
     open_sides = [k for k in ("provider", "consumer") if present.get(k) == "ungated" and uneval.get(k)]
     reason = None
     if status in ("on", "some") and open_sides:
-        reason = "; ".join(f"the {k} has no configuration guard and {uneval[k]} guard(s) on its call path "
-                           f"were not evaluated" for k in open_sides)
+        # worded from the side's own record: its status is that of one call path (the most lenient one), and
+        # the count is of the guards on that path
+        reason = "; ".join(f"the {k} is ungated on the call path its status was taken from and {uneval[k]} "
+                           f"guard(s) on that path were not evaluated" for k in open_sides)
         status, decided = "undecided", open_sides
     out = {"status": status, "provider": sides["provider"], "consumer": sides["consumer"],
            "decided_by": decided}
@@ -229,6 +398,7 @@ class Inference:
         self.relations = []
         self.same_actor = []
         self.unprovided = []
+        self.rows_without_key = []
         self.counts = {"events": len(events), "events_without_actor": 0, "events_unresolved": 0,
                        "events_without_model_effect": len(self.no_effect),
                        "same_actor_pairs": {"association": 0, "resource_dependency": 0, "required_candidate": 0},
@@ -293,8 +463,12 @@ class Inference:
         removed_by_model = [n for n in self.model.removed_by(c.type, s) if n in self.model.non_api_ops]
         tested = unmet_codes_tested(self.model, c.ev, c.effect, s)
         starts = provider_starts_consumer(p, c)
+        paths = consumer_call_paths(c.ev)
+        # a required order is a candidate only where a failed call is not seen to be made again: not by a loop
+        # of its function (retries) and not by its callers (a path from a task entry without a loop exists)
+        once = paths is None or paths["reading"] == "once_from_a_task_entry"
         required = (init_ok is False and not others and tolerated is not True and on_fail != "retries"
-                    and not tested and not starts)
+                    and not tested and not starts and once)
         level = "required_candidate" if required else "resource_dependency"
         # How the providers of the state stand with the default configuration. This is recorded beside the
         # necessity checks and is not one of them: other_providers and the level do not look at activity.
@@ -305,7 +479,10 @@ class Inference:
                        and any(st == s for st, _c in it.provides))
         checks = {
             "initial_state_satisfies": init_ok,
-            "providers_off": {"off": n_off, "of": len(provs), "all": bool(provs) and n_off == len(provs)},
+            # `all`: every provider is off. It is not said beside a provider without an actor: such an event is
+            # code that the tool could not attribute, and it is not known to be off.
+            "providers_off": {"off": n_off, "of": len(provs),
+                              "all": bool(provs) and n_off == len(provs) and not no_actor},
             "providers_without_actor": no_actor,
             "other_providers": len(others),
             "other_provider_actors": others,
@@ -316,6 +493,12 @@ class Inference:
             "state_can_be_removed": bool(removals),
             "removed_by_non_api_ops": removed_by_model,
         }
+        loop = consumer_loop(c.ev)
+        if loop:
+            # what consumer_on_failure read from the loops of the call's function
+            checks["consumer_loop"] = loop
+        if paths:
+            checks["consumer_call_paths"] = paths
         if not required:
             demoted_by = []
             if init_ok:
@@ -332,6 +515,8 @@ class Inference:
                 demoted_by.append("consumer_tests_unmet_code")
             if starts:
                 demoted_by.append("provider_starts_consumer")
+            if not once:
+                demoted_by.append("consumer_" + paths["reading"])
             checks["not_required_because"] = demoted_by
         rel = {
             "provider": p.id, "consumer": c.id,
@@ -348,6 +533,7 @@ class Inference:
             "removals": removals,
             "why_unknown": None,
             "activity": relation_activity(p.ev, c.ev),
+            "evidence": relation_evidence(p.ev, c.ev),
         }
         if same_actor:
             rel["same_task"] = bool(set(p.ev.get("tasks") or []) & set(c.ev.get("tasks") or []))
@@ -402,31 +588,38 @@ class Inference:
                                 "consumer_api": b.ev.get("api") or b.ev.get("non_api_op"),
                                 "checks": None, "removals": [], "why_unknown": None,
                                 "activity": relation_activity(a.ev, b.ev),
+                                "evidence": relation_evidence(a.ev, b.ev),
                                 "note": "no post/pre connection; provider and consumer are the two events in the order of events.jsonl",
                             })
-            # consumers without any provider in the configuration
-            # Consumers that no relation of this configuration provides for. Three kinds of rows, kept apart:
-            # no_provider (no event provides the state), providers_without_actor (the providing events are in
-            # code that no actor of the configuration runs, so they form no relation) and providers_off (every
-            # provider is off with the default configuration; the relations stay as they are).
+            # Consumers that no relation of this configuration provides for. The kinds of rows are kept apart:
+            # no_provider (no event provides the state), providers_without_actor (the tool found no actor for
+            # the providing events, so they form no relation), providers_off (every provider has an actor and is
+            # off with the default configuration; the relations stay as they are) and
+            # providers_off_or_without_actor (the providers that have an actor are all off, and others have no
+            # actor: it is not said that every provider is off).
             for c in group:
                 for s in c.pre:
                     provs = [it for it in group if it is not c and self.scope_ok(it, c, s)
                              and any(st == s for st, _ in it.provides)]
                     with_actor = [it for it in provs if it.actor]
+                    without = len(provs) - len(with_actor)
                     off = [it for it in with_actor if event_status(it.ev) == "off"]
                     if not provs:
                         kind, reason = "no_provider", "no event of the configuration provides the state"
                     elif not with_actor:
                         kind, reason = "providers_without_actor", \
-                            "the events that provide the state are in code that no actor of the configuration " \
-                            "runs (a module that the startup script does not start, or a function that no " \
-                            "execution context reaches); they form no relation"
-                    elif len(off) == len(with_actor):
+                            "the tool found no actor for the events that provide the state, so they form no " \
+                            "relation; why no actor was found is in provider_contexts (this does not say that " \
+                            "the code is not run)"
+                    elif len(off) != len(with_actor):
+                        continue
+                    elif without:
+                        kind, reason = "providers_off_or_without_actor", \
+                            f"every provider that has an actor is off with the default configuration " \
+                            f"({len(off)}); {without} provider(s) have no actor and are not known to be off"
+                    else:
                         kind, reason = "providers_off", \
                             "every provider of the state is off with the default configuration"
-                    else:
-                        continue
                     init_ok = self.initial_satisfies(rtype, key, s)
                     if init_ok:
                         continue
@@ -436,7 +629,14 @@ class Inference:
                     self.unprovided.append({
                         "kind": kind, "reason": reason,
                         "providers": [it.id for it in provs][:50],
-                        "providers_without_actor": len(provs) - len(with_actor), "providers_off": len(off),
+                        "providers_without_actor": without, "providers_off": len(off),
+                        # where the relations with the providers are: relations.jsonl, or same_actor.jsonl for a
+                        # provider of the consumer's own actor
+                        "providers_of_the_same_actor": sum(1 for it in with_actor if it.actor == c.actor),
+                        # why the tool found no actor for a provider (the context reason of its event)
+                        "provider_contexts": [{"event": it.id, "function": it.ev.get("function"),
+                                               "context_reason": it.ev.get("context_reason")}
+                                              for it in provs if not it.actor][:50],
                         "consumer": c.id, "consumer_actor": c.actor, "resource": {"type": rtype, "key": key},
                         "resolution": c.resolution, "state": s, "api": c.ev.get("api") or c.ev.get("non_api_op"),
                         "unmet_pre_tolerated": c.effect.tolerated(s) if c.effect else None,
@@ -444,6 +644,7 @@ class Inference:
                         "providers_with_unresolved_key": unresolved_providers,
                         "initial_state_in_model": init_ok is not None,
                         "activity": relation_activity(None, c.ev),
+                        "evidence": relation_evidence(None, c.ev),
                         "loc": c.ev.get("loc"),
                     })
         # consumers whose key is not resolved
@@ -470,8 +671,55 @@ class Inference:
                     "removals": [],
                     "why_unknown": (c.ev.get("resource") or {}).get("why_unknown") or "key not resolved",
                     "activity": relation_activity(None, c.ev),
+                    "evidence": relation_evidence(None, c.ev),
                 })
+        self.keyless_rows()
         return self
+
+    def keyless_rows(self):
+        """One record per call (actor, effect) that has rows without a key: rows of a table image or of an
+        initializer whose key value is empty or zero. Such a row names no resource, so it gives no event and no
+        relation, and no key is made up for it. The record is the trace of that row beside the relations of the
+        other rows of the same call."""
+        seen = {}
+        for it in self.items:
+            res = it.ev.get("resource") or {}
+            w = res.get("rows_without_key")
+            if not isinstance(w, dict) or not w.get("count"):
+                continue
+            k = (it.ev.get("call"), it.actor, it.ev.get("effect"), it.ev.get("module"))
+            rec = seen.get(k)
+            if rec is None:
+                act = it.ev.get("activity") or {}
+                on_rows = ((act.get("correlation") or {}).get("rows_without_key") or {}).get("own_status")
+                rec = seen[k] = {
+                    "call": it.ev.get("call"), "actor": it.actor, "api": it.ev.get("api"), "op": it.ev.get("op"),
+                    "effect": it.ev.get("effect"), "function": it.ev.get("function"), "loc": it.ev.get("loc"),
+                    "resource": {"type": it.type, "key": None},
+                    "rows": w, "source_images": res.get("source_images") or [],
+                    "states_needed": list(it.pre), "states_provided": [s for s, _c in it.provides],
+                    "events": [], "keys_of_other_rows": [],
+                    # status of the call's own guards with the row fixed, where the key and a guard share the
+                    # row (null: not evaluated per row)
+                    "own_status_on_rows": on_rows,
+                    "relations": 0,
+                    "note": "the rows name no resource: no event and no relation is formed for them",
+                }
+                self.rows_without_key.append(rec)
+            rec["events"].append(it.id)
+            if it.key is not None:
+                rec["keys_of_other_rows"].append(it.key)
+            else:
+                rec["event_without_key"] = {"id": it.id, "status": event_status(it.ev),
+                                            "why_unknown": res.get("why_unknown")}
+        ids = {}
+        for rec in self.rows_without_key:
+            for i in rec["events"]:
+                ids[i] = rec
+        for r in self.relations:
+            for side in ("provider", "consumer"):
+                if r.get(side) in ids and r.get("level") != "unknown":
+                    ids[r[side]]["relations"] += 1
 
 
 def run_infer(model_dir, events_path, outdir, options=None):
@@ -483,6 +731,7 @@ def run_infer(model_dir, events_path, outdir, options=None):
     write_jsonl(os.path.join(outdir, "relations.jsonl"), inf.relations)
     write_jsonl(os.path.join(outdir, "same_actor.jsonl"), inf.same_actor)
     write_jsonl(os.path.join(outdir, "unprovided.jsonl"), inf.unprovided)
+    write_jsonl(os.path.join(outdir, "rows_without_key.jsonl"), inf.rows_without_key)
     levels = {}
     for r in inf.relations:
         levels[r["level"]] = levels.get(r["level"], 0) + 1
@@ -490,10 +739,21 @@ def run_infer(model_dir, events_path, outdir, options=None):
     for r in inf.relations:
         st = r["activity"]["status"]
         by_activity[st] = by_activity.get(st, 0) + 1
-    by_kind = {}
+    by_kind, by_kind_actor = {}, {}
     for u in inf.unprovided:
         by_kind[u["kind"]] = by_kind.get(u["kind"], 0) + 1
+        # a consumer without an actor is itself in code that the tool could not attribute
+        d = by_kind_actor.setdefault("consumer_with_actor" if u.get("consumer_actor") else "consumer_without_actor", {})
+        d[u["kind"]] = d.get(u["kind"], 0) + 1
     all_off = sum(1 for r in inf.relations if ((r.get("checks") or {}).get("providers_off") or {}).get("all"))
+    loop_readings = {}
+    for r in inf.relations:
+        cl = (r.get("checks") or {}).get("consumer_loop")
+        if cl:
+            d = loop_readings.setdefault(cl["reading"], {})
+            lv = r["level"] + (" (consumer_retries)" if "consumer_retries" in
+                               ((r.get("checks") or {}).get("not_required_because") or []) else "")
+            d[lv] = d.get(lv, 0) + 1
     undecided_by_side = {}
     for r in inf.relations:
         if r["activity"].get("status_reason"):
@@ -504,7 +764,11 @@ def run_infer(model_dir, events_path, outdir, options=None):
            "options": inf.options,
            "counts": dict(inf.counts, relations=len(inf.relations), relations_by_level=levels,
                           unprovided=len(inf.unprovided), unprovided_by_kind=by_kind,
-                          same_actor_rows=len(inf.same_actor)),
+                          unprovided_by_consumer_actor=by_kind_actor,
+                          same_actor_rows=len(inf.same_actor),
+                          calls_with_rows_without_key=len(inf.rows_without_key),
+                          rows_without_key=sum(r["rows"]["count"] for r in inf.rows_without_key),
+                          consumer_loop_readings=loop_readings),
            "activity": {"relations_by_status": by_activity,
                         "relations_undecided_by_unevaluated_guards_of_an_ungated_side": undecided_by_side,
                         "relations_whose_providers_are_all_off": all_off,

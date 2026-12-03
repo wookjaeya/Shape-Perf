@@ -81,12 +81,27 @@ void Engine::emitFunctions(std::string &o) {
 
 static void putCallGuards(Engine &E, const CallBase *CB, DominatorTree &DT, std::string &o);
 
+// The loops around an instruction, innermost first, as the positions of their header blocks: the <b> of
+// the counter names "<function>:iv<b>:<c>:<s>". A loop is a natural loop of LoopInfo.
+static void putLoops(Engine &E, const Instruction *I, LoopInfo &LI, std::string &o) {
+  o += ",\"loops\":[";
+  bool first = true;
+  for (const Loop *L = LI.getLoopFor(I->getParent()); L; L = L->getParentLoop()) {
+    if (!first)
+      o += ",";
+    first = false;
+    o += std::to_string(E.blockOrd(L->getHeader()));
+  }
+  o += "]";
+}
+
 void Engine::emitCalls(std::string &o) {
   o += "\"calls\":[";
   bool first = true;
   KindScope ks(*this, 0);
   const Function *domF = nullptr;
   std::unique_ptr<DominatorTree> DT;
+  std::unique_ptr<LoopInfo> LI;
   for (const Function &F : M) {
     if (F.isDeclaration())
       continue;
@@ -130,12 +145,15 @@ void Engine::emitCalls(std::string &o) {
         if (&F != domF) {
           domF = &F;
           DT = std::make_unique<DominatorTree>(const_cast<Function &>(F));
+          LI = std::make_unique<LoopInfo>(*DT);
         }
         KindScope kg(*this, 1);
         bool wasCounting = counting;
         counting = false;
         putCallGuards(*this, CB, *DT, o);
         counting = wasCounting;
+        // the loops of the caller around the call site
+        putLoops(*this, CB, *LI, o);
       }
       o += "}";
     }
@@ -643,6 +661,7 @@ void Engine::emitApiCalls(std::string &o) {
     }
     o += ",\"in_loop\":";
     o += LI->getLoopFor(CB->getParent()) ? "true" : "false";
+    putLoops(*this, CB, *LI, o);
     o += "}";
   }
   o += "\n]";

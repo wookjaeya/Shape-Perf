@@ -33,8 +33,17 @@ by data, not by code: --target-yaml names a target description whose
   table_target: REGEX   how this cFE names the build target of a table image.
                         {cpus} is replaced by the alternation of the cpu names
                         and {stem} by the source file name without extension;
-                        the named group `cpu` gives the cpu of the image.
-                        Without it the rule is the prefix "tblobj_".
+                        the named group `cpu` gives the cpu of the image
+                        and is required when cpus are listed. The cpu names
+                        are tried longest first. Without table_target the
+                        rule is the prefix "tblobj_".
+  table_output: TEXT    a file that the table rule of this cFE writes for
+                        every table image, relative to the build directory
+                        of the unit; {target} and {stem} are replaced. With
+                        it a unit is a table image only when the target name
+                        matches table_target and that file exists, so an
+                        application whose target name happens to match is
+                        not taken for a table.
   source_roots: {NAME: text}
                         source trees outside the bundle root. Each is given
                         on the command line as --root NAME=DIR and is named
@@ -93,20 +102,30 @@ def target_of(entry: dict) -> str:
     return m.group(1) if m else "?"
 
 
-def table_cpu(target: str, rel_src: str, desc: dict | None):
-    """(is_table, cpu or None) of a build target under the table rule of the description."""
+def table_cpu(target: str, rel_src: str, desc: dict | None, build: str | None = None, rel_dir: str | None = None):
+    """(is_table, cpu or None) of a build target under the table rule of the description.
+
+    With `table_output` in the description and the build directory given, the target name is not enough: the
+    file that the table rule writes must exist under the build directory of the unit.
+    """
     if not desc or not desc.get("table_target"):
         return (target.startswith("tblobj_"), None)
     stem = os.path.splitext(os.path.basename(rel_src))[0]
-    cpus = "|".join(re.escape(c) for c in desc.get("cpus") or []) or r"[^_]+"
+    # longest name first: with cpus a and a_b, the target a_b_x_tbl is of cpu a_b when it can be
+    names = sorted(desc.get("cpus") or [], key=lambda c: (-len(c), c))
+    cpus = "|".join(re.escape(c) for c in names) or r"[^_]+"
     pat = desc["table_target"].replace("{cpus}", cpus).replace("{stem}", re.escape(stem))
     m = re.match(pat, target)
     if not m:
         return (False, None)
+    if desc.get("table_output") and build is not None and rel_dir is not None:
+        made = desc["table_output"].replace("{target}", target).replace("{stem}", stem)
+        if not os.path.isfile(os.path.join(build, rel_dir, made)):
+            return (False, None)
     return (True, m.groupdict().get("cpu"))
 
 
-def unit_cpu(target: str, rel_src: str, rel_dir: str, desc: dict | None):
+def unit_cpu(target: str, rel_src: str, rel_dir: str, desc: dict | None, build: str | None = None):
     """The cpu a unit belongs to, or None when it is built once for every cpu of the arch directory.
 
     A table image belongs to the cpu its target names; the units of <arch>/<cpu> (the core
@@ -114,18 +133,19 @@ def unit_cpu(target: str, rel_src: str, rel_dir: str, desc: dict | None):
     """
     if not desc or not desc.get("cpus"):
         return None
-    is_table, cpu = table_cpu(target, rel_src, desc)
+    is_table, cpu = table_cpu(target, rel_src, desc, build, rel_dir)
     if is_table and cpu:
         return cpu
     top = rel_dir.split(os.sep)[0]
     return top if top in desc["cpus"] else None
 
 
-def classify(rel_src: str, target: str, rel_dir: str, desc: dict | None = None, outside: bool = False):
+def classify(rel_src: str, target: str, rel_dir: str, desc: dict | None = None, outside: bool = False,
+             build: str | None = None):
     """Return (module_name, kind) or None when the unit is not flight code.
 
     rel_src is relative to the bundle root, or NAME/... for a unit of a declared source root
-    (then outside is True).
+    (then outside is True). build is the arch build directory (for the table_output check).
     """
     probe = "/" + rel_src + "/"
     probe_dir = "/" + rel_dir + "/"
@@ -134,7 +154,7 @@ def classify(rel_src: str, target: str, rel_dir: str, desc: dict | None = None, 
     for part in SKIP_PATH_PARTS:
         if part in probe or part in probe_dir:
             return None
-    if table_cpu(target, rel_src, desc)[0]:
+    if table_cpu(target, rel_src, desc, build, rel_dir)[0]:
         stem = os.path.splitext(os.path.basename(rel_src))[0]
         return ("tables/" + stem, "table")
     if outside:
@@ -154,6 +174,18 @@ def classify(rel_src: str, target: str, rel_dir: str, desc: dict | None = None, 
         return (target, "psp")
     # generated sources of the build tree (configuration tables, version tables)
     return (target, "generated")
+
+
+def table_units_problems(units) -> list:
+    """Problems of the table units: two units that would be one table module. `units` is the mapping
+    (module, unit name) -> (entry, kind, path); one table image has one source."""
+    by_module = {}
+    for (module, name), (_e, kind, _rel) in units.items():
+        if kind == "table":
+            by_module.setdefault(module, []).append(name)
+    return [f"table module {m}: {len(names)} units map to it ({sorted(names)}); a table image has one source "
+            f"(tables of several cpus are kept apart by the cpu of table_target)"
+            for m, names in sorted(by_module.items()) if len(names) > 1]
 
 
 def clang_command(entry: dict, clang: str, out_bc: str, cfs: str, extra_maps=()):
@@ -189,6 +221,25 @@ def under(path: str, root: str) -> bool:
     return path == root or path.startswith(root + os.sep)
 
 
+def check_table_rule(desc: dict, path: str = "target description") -> None:
+    """The table rule of a description is usable: a regular expression that names the cpu of an image when
+    several cpus share the build directory."""
+    if desc.get("table_output") is not None and not desc.get("table_target"):
+        raise DescriptionError(f"{path}: table_output needs table_target")
+    if desc.get("table_output") is not None and (not isinstance(desc["table_output"], str)
+                                                  or os.path.isabs(desc["table_output"])):
+        raise DescriptionError(f"{path}: table_output is a path relative to the build directory of the unit")
+    if not desc.get("table_target"):
+        return
+    try:
+        pat = re.compile(desc["table_target"].replace("{cpus}", "x").replace("{stem}", "x"))
+    except re.error as e:
+        raise DescriptionError(f"{path}: table_target is not a regular expression: {e}")
+    if desc.get("cpus") and "cpu" not in pat.groupindex:
+        raise DescriptionError(f"{path}: table_target has no named group `cpu`, and cpus {desc['cpus']} are "
+                               f"listed: the table images of the cpus could not be kept apart")
+
+
 def load_description(path: str) -> dict:
     """The `bitcode:` mapping of a target description, with the path of the startup script copy."""
     import yaml
@@ -202,6 +253,7 @@ def load_description(path: str) -> dict:
         "cpus": list(b.get("cpus") or []),
         "cpu": b.get("cpu"),
         "table_target": b.get("table_target"),
+        "table_output": b.get("table_output"),
         "source_roots": dict(b.get("source_roots") or {}),
         "module_members": {k: list(v) for k, v in (b.get("module_members") or {}).items()},
         "prebuilt_modules": list(b.get("prebuilt_modules") or []),
@@ -210,11 +262,7 @@ def load_description(path: str) -> dict:
     for name in desc["source_roots"]:
         if not ROOT_NAME_RE.match(name):
             raise DescriptionError(f"{path}: source root name {name!r} is not an identifier")
-    if desc["table_target"]:
-        try:
-            re.compile(desc["table_target"].replace("{cpus}", "x").replace("{stem}", "x"))
-        except re.error as e:
-            raise DescriptionError(f"{path}: table_target is not a regular expression: {e}")
+    check_table_rule(desc, path)
     for p in desc["prebuilt_modules"]:
         if not isinstance(p, dict) or not p.get("name"):
             raise DescriptionError(f"{path}: every prebuilt_modules item needs a name")
@@ -360,19 +408,19 @@ def main() -> int:
         rel_dir = os.path.relpath(os.path.realpath(e["directory"]), build)
         target = target_of(e)
         seen_targets.add(target)
-        c = classify(name, target, rel_dir, desc, outside)
+        c = classify(name, target, rel_dir, desc, outside, build)
         if c is None:
             skipped += 1
             continue
         if desc and cpu:
-            ucpu = unit_cpu(target, name, rel_dir, desc)
+            ucpu = unit_cpu(target, name, rel_dir, desc, build)
             if ucpu is not None and ucpu != cpu:
                 other_cpu[target] = other_cpu.get(target, 0) + 1
                 continue
         module = member_of.get(c[0], c[0]) if c[1] != "table" else c[0]
         units.setdefault((module, name), (e, c[1], rel_src))
 
-    problems = []
+    problems = table_units_problems(units)
     not_analysed = []
     members_checked = {}
     if desc:
@@ -413,7 +461,7 @@ def main() -> int:
                 not_analysed.append({"name": nme, "reason": "prebuilt: no unit in the compile database",
                                      "description": {k: v for k, v in p.items() if k != "name"}})
         if cpu and not any(unit_cpu(target_of(e), name_of(os.path.realpath(e["file"]))[0],
-                                    os.path.relpath(os.path.realpath(e["directory"]), build), desc) == cpu
+                                    os.path.relpath(os.path.realpath(e["directory"]), build), desc, build) == cpu
                            for e in db):
             problems.append(f"no unit of cpu {cpu!r} in the compile database")
     if problems:

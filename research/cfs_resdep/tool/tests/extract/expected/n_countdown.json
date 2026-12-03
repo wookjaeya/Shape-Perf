@@ -1,0 +1,20 @@
+{
+ "fixture": "n_countdown.c",
+ "module": "n",
+ "checks": [
+  {"note": "x--: the stored value is arithmetic on the cut of the cycle",
+   "section": "api_calls", "where": {"args": {"$contains": [{"index": 1, "value": {"k": "str", "v": "A.Direct"}}]}},
+   "match": {"guards": [{"lhs": {"k": "load", "from": {"$contains": [
+       {"store": {"k": "binop", "lhs": {"k": "unknown", "why": "cyclic value"}}, "in": "Tick"}]}}}]}},
+  {"note": "Tmp = x; x = Tmp - 1: the cut is the stored value of Tmp, below the subtraction",
+   "section": "api_calls", "where": {"args": {"$contains": [{"index": 1, "value": {"k": "str", "v": "A.ViaTemp"}}]}},
+   "match": {"guards": [{"lhs": {"k": "load", "from": {"$contains": [
+       {"store": {"k": "binop", "op": "sub",
+                  "lhs": {"k": "load", "from": {"$contains": [{"store": {"k": "unknown", "why": "cyclic value"}}]}}},
+        "in": "Tick"}]}}}]}},
+  {"note": "a location that is only copied has no such writer",
+   "section": "api_calls", "where": {"args": {"$contains": [{"index": 1, "value": {"k": "str", "v": "A.Kept"}}]}},
+   "match": {"guards": [{"lhs": {"k": "load", "from": [{"init": {"$any": true}}, {"api_out": {"$any": true}},
+                                                        {"store": {"k": "load"}, "in": "Init"}]}}]}}
+ ]
+}

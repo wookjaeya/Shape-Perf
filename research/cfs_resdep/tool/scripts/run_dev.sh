@@ -1,7 +1,8 @@
 #!/bin/sh
 # Reproduces the development run from the per-module bitcode: tests, model check, apis.json,
-# extractor over every module, passes 4-5, report, baselines, comparison, one variant run,
-# sha256 of the outputs and the step times.
+# extractor over every module, format check of the facts it wrote, passes 4-5, report, baselines,
+# comparison, one variant run, sha256 of the outputs, the step times and what the test suites ran
+# (tests.tsv: executed, skipped).
 #
 #   tool/scripts/run_dev.sh [--no-tests] [--records DIR]
 #
@@ -56,10 +57,29 @@ build() {
 }
 step build build
 
+# tests.tsv: what each test suite ran. A skipped test is counted as skipped, not as run.
+TESTS_TSV=$OUT/tests.tsv
+printf 'suite\texecuted\tskipped\tresult\tdetail\n' >"$TESTS_TSV"
+suite() {  # suite <name> <unittest command...>: shows the output and records executed/skipped/result
+    suite_name=$1; shift   # not "name": step keeps its own in that variable
+    suite_rc=0
+    "$@" >"$OUT/test_$suite_name.log" 2>&1 || suite_rc=$?
+    cat "$OUT/test_$suite_name.log"
+    python3 - "$suite_name" "$OUT/test_$suite_name.log" "$suite_rc" >>"$TESTS_TSV" <<'PY'
+import re, sys
+name, log, rc = sys.argv[1], open(sys.argv[2]).read(), int(sys.argv[3])
+ran = re.search(r"^Ran (\d+) tests?", log, re.M)
+skipped = re.search(r"skipped=(\d+)", log)
+detail = re.search(r"^facts files checked: \d+", log, re.M)
+ran, skipped = int(ran.group(1)) if ran else 0, int(skipped.group(1)) if skipped else 0
+print(f"{name}\t{ran - skipped}\t{skipped}\t{'ok' if rc == 0 else 'failed'}\t{detail.group(0) if detail else ''}")
+PY
+    return $suite_rc
+}
 if [ "$TESTS" = 1 ]; then
-    step test_extract sh "$SPACE/tool/tests/extract/run_tests.sh"
-    step test_resdep sh -c "cd '$SPACE/tool/tests/resdep' && python3 -m unittest discover -s . -p 'test_*.py'"
-    step test_baselines python3 -m unittest discover -s "$SPACE/tool/tests/baselines"
+    step test_extract suite extract sh "$SPACE/tool/tests/extract/run_tests.sh"
+    step test_resdep suite resdep sh -c "cd '$SPACE/tool/tests/resdep' && python3 -m unittest discover -s . -p 'test_*.py'"
+    step test_baselines suite baselines python3 -m unittest discover -s "$SPACE/tool/tests/baselines"
 fi
 
 step model_check resdep model check "$MODEL"
@@ -69,6 +89,11 @@ step apis resdep model apis "$MODEL" -o "$OUT/apis.json"
 rm -rf "$OUT/facts"
 step extract python3 "$SPACE/tool/tests/extract/run_target.py" --extract "$BUILD/resdep-extract" \
     --target "$TARGET" --apis "$OUT/apis.json" --out "$OUT/facts" >"$OUT/extract.txt"
+if [ "$TESTS" = 1 ]; then
+    # the format check of the extractor tests, on the facts that were just written (design.md 3.3-3.5, 3.10)
+    step test_facts_format suite facts_format env RESDEP_FACTS_DIR="$OUT/facts" \
+        sh "$SPACE/tool/tests/extract/run_tests.sh" FactsDirTests
+fi
 
 P=$OUT/pipeline
 mkdir -p "$P"

@@ -12,12 +12,12 @@
  },
  "inputs": {
   "facts": {
-   "dir": "/home/user/work/resdep/run/guards/facts",
+   "dir": "$RESDEP_WORK/run/guards/facts",
    "modules": 44,
    "tables": 33
   },
   "model": {
-   "dir": "/home/user/Shape-Perf/research/cfs_resdep/model/cfs-v7.0.1",
+   "dir": "model/cfs-v7.0.1",
    "files": {
     "es.yaml": "2bceb2d023ef71f5002a8f03a9773736ec1c88d847f2e167ce81cb95857cf8b5",
     "osal.yaml": "fd2852e5f0e0ce9b132d0fd1530c0830470556d87234a082215f32ab1571039e",
@@ -26,11 +26,11 @@
    }
   },
   "modules_json": {
-   "path": "/home/user/work/resdep/targets/cfs-v7.0.1-native_std-cpu1/modules.json",
+   "path": "$RESDEP_WORK/targets/cfs-v7.0.1-native_std-cpu1/modules.json",
    "sha256": "5ed5ba6c87325aaf8b77d362f9fbc55b5ab306041cecf55f6d65ff0d03bd0129"
   },
   "startup": {
-   "path": "/home/user/Shape-Perf/research/cfs_resdep/targets/cfs-v7.0.1-native_std-cpu1/cfe_es_startup.scr",
+   "path": "targets/cfs-v7.0.1-native_std-cpu1/cfe_es_startup.scr",
    "sha256": "9f934bad571a1fbb0645fc8ac654f8e8d70de21b2bfd955e147764ae6b03613f"
   }
  },

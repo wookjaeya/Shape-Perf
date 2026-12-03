@@ -1,0 +1,389 @@
+{
+ "analysis_params_of_the_target": {
+  "core_object_table": {
+   "core_task_types": [
+    1,
+    2
+   ],
+   "evidence": "cfe/modules/es/fsw/src/cfe_es_start.h:49-50,68-76; cfe/modules/es/fsw/src/cfe_es_start.c:716-768",
+   "fields": {
+    "FuncPtrUnion": 2,
+    "ObjectName": 1,
+    "ObjectType": 0
+   },
+   "global": "CFE_ES_ObjectTable"
+  },
+  "startup_no_entry_evidence": "cfe/modules/es/fsw/src/cfe_es_apps.c:456-457,921-925"
+ },
+ "apis_sha256": "9b8f7aedfdb8e0ba54b74d98beb432e7a486b17ae3879b63d55384bd3878a5fe",
+ "extractor": [
+  {
+   "modules": 35,
+   "params": {
+    "guard_depth": 2,
+    "max_alts": 16,
+    "max_depth": 8,
+    "max_nodes": 400,
+    "passes": [
+     "mem2reg",
+     "sroa"
+    ],
+    "zero_run": 4
+   }
+  }
+ ],
+ "inputs": {
+  "c1-bpxfer-post-1df262a-tx/V0": {
+   "dir": "$RESDEP_WORK/variants/c1-bpxfer-post-1df262a-tx/V0",
+   "facts": {
+    "extracted_for_the_variant": {},
+    "modules": 31,
+    "tables": 4
+   },
+   "modules_json_sha256": "fcb15b26197aa60504d4a7ba550837242ca2b30855a2e22d960e00cc26fe51c4",
+   "modules_sha256_list": "54e36f720d9ff589a4c7e3b05f00c59e2daecb9ab63079d15416e83232dc9719",
+   "startup_sha256": "8ddb9359fd2e897b57b1c9c9f0b92f4d8efe36a8b5b290aafef62805657ba0ef",
+   "variant_changes": []
+  },
+  "c1-bpxfer-post-1df262a-tx/V1": {
+   "dir": "$RESDEP_WORK/variants/c1-bpxfer-post-1df262a-tx/V1",
+   "facts": {
+    "extracted_for_the_variant": {
+     "tables/cf_def_config": "91be4bf7c28b10f33bb6735969af23587e320e932b9bba8ba8f490d64e208108"
+    },
+    "modules": 31,
+    "tables": 4
+   },
+   "modules_json_sha256": "b60d12bc3afa71fec692d21c6b19e66871c79f1261f2ac363f5ad375da356308",
+   "modules_sha256_list": "3bac1e715f1faefb6063cbb0f8d5c667ba4ddd54a91bc5fd35af03a252267e74",
+   "startup_sha256": "8ddb9359fd2e897b57b1c9c9f0b92f4d8efe36a8b5b290aafef62805657ba0ef",
+   "variant_changes": [
+    {
+     "changed_sha256": "a9570e3b215a007201d6e340e4be115d5dfc52d3e6b7105aa14d09e39bc78bc9",
+     "lines": [
+      {
+       "line": 40,
+       "new": "         \"\",",
+       "old": "         \"BP0_tsem\","
+      }
+     ],
+     "name_in_bitcode": "variant/V1/mission_defs/tx/tables/cf_def_config.c",
+     "pinned_sha256": "9872f4345715b07efd86f5adc87133dae67321aa0f2a2e2bf60765a8a37959fa",
+     "source": "mission_defs/tx/tables/cf_def_config.c"
+    }
+   ]
+  },
+  "c1-bpxfer-post-1df262a-tx/V2": {
+   "dir": "$RESDEP_WORK/variants/c1-bpxfer-post-1df262a-tx/V2",
+   "facts": {
+    "extracted_for_the_variant": {
+     "tables/cf_def_config": "6578bc7193a69d1814ec8a27944bab8a519cf2bf660f5eccd64f50547bcd96e3"
+    },
+    "modules": 31,
+    "tables": 4
+   },
+   "modules_json_sha256": "61f9189053bd565c1cf5ae7b3260c2c4147709cf9359de19bbc7af994d2006b3",
+   "modules_sha256_list": "a32d47a1975864d678255fb6c835de62398153e60d81be10bd2bf40c4cb205c9",
+   "startup_sha256": "8ddb9359fd2e897b57b1c9c9f0b92f4d8efe36a8b5b290aafef62805657ba0ef",
+   "variant_changes": [
+    {
+     "changed_sha256": "22a7b080968f758e5e2e261c7135aca0c8a792e2b73fd0959d490505c4c3d9c0",
+     "lines": [
+      {
+       "line": 40,
+       "new": "         \"\",",
+       "old": "         \"BP0_tsem\","
+      },
+      {
+       "line": 54,
+       "new": "      \"\", /* throttle sem for channel 2, empty string means no throttle */",
+       "old": "      \"BP1_tsem\", /* throttle sem for channel 2, empty string means no throttle */"
+      }
+     ],
+     "name_in_bitcode": "variant/V2/mission_defs/tx/tables/cf_def_config.c",
+     "pinned_sha256": "9872f4345715b07efd86f5adc87133dae67321aa0f2a2e2bf60765a8a37959fa",
+     "source": "mission_defs/tx/tables/cf_def_config.c"
+    }
+   ]
+  },
+  "c1-bpxfer-post-1df262a-tx/V3": {
+   "dir": "$RESDEP_WORK/variants/c1-bpxfer-post-1df262a-tx/V3",
+   "facts": {
+    "extracted_for_the_variant": {
+     "tables/cf_def_config": "e2d997ed4353505d1bb24e5ea77b460257be56ddfb12c61d5739172e5c205548"
+    },
+    "modules": 31,
+    "tables": 4
+   },
+   "modules_json_sha256": "d9a3f3d563545c74e7fd4846f579a5dc6e94f1638de0c0e7027d8bad97aef796",
+   "modules_sha256_list": "1434341b6515b446af5e9de73b9f852f9b8acd2432811cf5fc81306758edc110",
+   "startup_sha256": "8ddb9359fd2e897b57b1c9c9f0b92f4d8efe36a8b5b290aafef62805657ba0ef",
+   "variant_changes": [
+    {
+     "changed_sha256": "d0b52d0ecbc6f43d526dbeca30b5e7d213e00325b40320724348dc04217efbf3",
+     "lines": [
+      {
+       "line": 40,
+       "new": "         \"RESDEP_CTRL_NOPROV\",",
+       "old": "         \"BP0_tsem\","
+      }
+     ],
+     "name_in_bitcode": "variant/V3/mission_defs/tx/tables/cf_def_config.c",
+     "pinned_sha256": "9872f4345715b07efd86f5adc87133dae67321aa0f2a2e2bf60765a8a37959fa",
+     "source": "mission_defs/tx/tables/cf_def_config.c"
+    }
+   ]
+  },
+  "c1-bpxfer-post-1df262a-tx/V4a": {
+   "dir": "$RESDEP_WORK/variants/c1-bpxfer-post-1df262a-tx/V4a",
+   "facts": {
+    "extracted_for_the_variant": {},
+    "modules": 31,
+    "tables": 4
+   },
+   "modules_json_sha256": "32eae6c90dd37fb1a60688bffa9379da814dab8fc678c44e543a49aaae4e05e7",
+   "modules_sha256_list": "54e36f720d9ff589a4c7e3b05f00c59e2daecb9ab63079d15416e83232dc9719",
+   "startup_sha256": "a46254362bd35c4171b332061efae6fd188dedc8d075160120f068c9638c8fe5",
+   "variant_changes": [
+    {
+     "startup_remove_entry": {
+      "lines": [
+       7,
+       7
+      ],
+      "name": "BP",
+      "removed_text": "CFE_APP, bp,            BP_AppMain,         BP,           55,   16384, 0x0, 0;\n",
+      "type": "CFE_APP"
+     }
+    }
+   ]
+  },
+  "c1-bpxfer-post-1df262a-tx/V4b": {
+   "dir": "$RESDEP_WORK/variants/c1-bpxfer-post-1df262a-tx/V4b",
+   "facts": {
+    "extracted_for_the_variant": {},
+    "modules": 30,
+    "tables": 4
+   },
+   "modules_json_sha256": "e7abf5f74ae1f1a3a120f97694abfbc62938129cb05be0ac85a70335ce42e930",
+   "modules_sha256_list": "ded832540a20b3817a608711f7244761f917f0367a56f3cacea998ef87ccf162",
+   "startup_sha256": "8ddb9359fd2e897b57b1c9c9f0b92f4d8efe36a8b5b290aafef62805657ba0ef",
+   "variant_changes": [
+    {
+     "remove_module": "bp"
+    }
+   ]
+  },
+  "c1-bpxfer-pre-1df262a-tx/V0": {
+   "dir": "$RESDEP_WORK/variants/c1-bpxfer-pre-1df262a-tx/V0",
+   "facts": {
+    "extracted_for_the_variant": {},
+    "modules": 31,
+    "tables": 4
+   },
+   "modules_json_sha256": "b2f0cc898d51dede80b07a4208d2c7b90c748fc3b698f7f322fa7dead68d4e6e",
+   "modules_sha256_list": "cf67a40eff1c7ef11c832cfdd518009176477a8ec83dc8ace550e32bee33ccb5",
+   "startup_sha256": "8ddb9359fd2e897b57b1c9c9f0b92f4d8efe36a8b5b290aafef62805657ba0ef",
+   "variant_changes": []
+  },
+  "c1-bpxfer-pre-1df262a-tx/V1": {
+   "dir": "$RESDEP_WORK/variants/c1-bpxfer-pre-1df262a-tx/V1",
+   "facts": {
+    "extracted_for_the_variant": {
+     "tables/cf_def_config": "dcb7f75f6f80c5f657dcda2ba76f46f9d45398850b2a1445e584589921ea5c48"
+    },
+    "modules": 31,
+    "tables": 4
+   },
+   "modules_json_sha256": "fe651cf4d333580b0279252b4000f3aced6f759bc836cc8a3739e6b65d6e144e",
+   "modules_sha256_list": "46d2dd66d167548795b0eac7a2e5a24e8caa4ab6f3c77258437bc5ff6facb626",
+   "startup_sha256": "8ddb9359fd2e897b57b1c9c9f0b92f4d8efe36a8b5b290aafef62805657ba0ef",
+   "variant_changes": [
+    {
+     "changed_sha256": "a9570e3b215a007201d6e340e4be115d5dfc52d3e6b7105aa14d09e39bc78bc9",
+     "lines": [
+      {
+       "line": 40,
+       "new": "         \"\",",
+       "old": "         \"BP0_tsem\","
+      }
+     ],
+     "name_in_bitcode": "variant/V1/mission_defs/tx/tables/cf_def_config.c",
+     "pinned_sha256": "9872f4345715b07efd86f5adc87133dae67321aa0f2a2e2bf60765a8a37959fa",
+     "source": "mission_defs/tx/tables/cf_def_config.c"
+    }
+   ]
+  },
+  "c1-bpxfer-pre-1df262a-tx/V2": {
+   "dir": "$RESDEP_WORK/variants/c1-bpxfer-pre-1df262a-tx/V2",
+   "facts": {
+    "extracted_for_the_variant": {
+     "tables/cf_def_config": "07321d975c26702ff4108e25a857affff1cd2343a063b99dbd6c570e4e244992"
+    },
+    "modules": 31,
+    "tables": 4
+   },
+   "modules_json_sha256": "0f57c24869b6db12c1af7d4251da0e9008e548c26c0fb6dedc4be4ddff94273c",
+   "modules_sha256_list": "8d8bae17a659f429814c76ad3e6969e427427d4ce1fdfab8555b815690c431a6",
+   "startup_sha256": "8ddb9359fd2e897b57b1c9c9f0b92f4d8efe36a8b5b290aafef62805657ba0ef",
+   "variant_changes": [
+    {
+     "changed_sha256": "22a7b080968f758e5e2e261c7135aca0c8a792e2b73fd0959d490505c4c3d9c0",
+     "lines": [
+      {
+       "line": 40,
+       "new": "         \"\",",
+       "old": "         \"BP0_tsem\","
+      },
+      {
+       "line": 54,
+       "new": "      \"\", /* throttle sem for channel 2, empty string means no throttle */",
+       "old": "      \"BP1_tsem\", /* throttle sem for channel 2, empty string means no throttle */"
+      }
+     ],
+     "name_in_bitcode": "variant/V2/mission_defs/tx/tables/cf_def_config.c",
+     "pinned_sha256": "9872f4345715b07efd86f5adc87133dae67321aa0f2a2e2bf60765a8a37959fa",
+     "source": "mission_defs/tx/tables/cf_def_config.c"
+    }
+   ]
+  },
+  "c1-bpxfer-pre-1df262a-tx/V3": {
+   "dir": "$RESDEP_WORK/variants/c1-bpxfer-pre-1df262a-tx/V3",
+   "facts": {
+    "extracted_for_the_variant": {
+     "tables/cf_def_config": "92e4e04960a7f43dcaedbeabc205aaeebd448a141993d5a862e8d9c76859389c"
+    },
+    "modules": 31,
+    "tables": 4
+   },
+   "modules_json_sha256": "cfc3fafd0cbc8358fb99a56384784bb59b6d0c4e7b9ebad95563c95505a86ddd",
+   "modules_sha256_list": "47d8add9d915c783b2ddee5b7c8b42c0f8e4c1de2fbe87ccda21d98fce8cd177",
+   "startup_sha256": "8ddb9359fd2e897b57b1c9c9f0b92f4d8efe36a8b5b290aafef62805657ba0ef",
+   "variant_changes": [
+    {
+     "changed_sha256": "d0b52d0ecbc6f43d526dbeca30b5e7d213e00325b40320724348dc04217efbf3",
+     "lines": [
+      {
+       "line": 40,
+       "new": "         \"RESDEP_CTRL_NOPROV\",",
+       "old": "         \"BP0_tsem\","
+      }
+     ],
+     "name_in_bitcode": "variant/V3/mission_defs/tx/tables/cf_def_config.c",
+     "pinned_sha256": "9872f4345715b07efd86f5adc87133dae67321aa0f2a2e2bf60765a8a37959fa",
+     "source": "mission_defs/tx/tables/cf_def_config.c"
+    }
+   ]
+  },
+  "c1-bpxfer-pre-1df262a-tx/V4a": {
+   "dir": "$RESDEP_WORK/variants/c1-bpxfer-pre-1df262a-tx/V4a",
+   "facts": {
+    "extracted_for_the_variant": {},
+    "modules": 31,
+    "tables": 4
+   },
+   "modules_json_sha256": "25cc2d945b62b71413f01076ab8a93657d150d6c4bc82e38a387bb762ebfe492",
+   "modules_sha256_list": "cf67a40eff1c7ef11c832cfdd518009176477a8ec83dc8ace550e32bee33ccb5",
+   "startup_sha256": "a46254362bd35c4171b332061efae6fd188dedc8d075160120f068c9638c8fe5",
+   "variant_changes": [
+    {
+     "startup_remove_entry": {
+      "lines": [
+       7,
+       7
+      ],
+      "name": "BP",
+      "removed_text": "CFE_APP, bp,            BP_AppMain,         BP,           55,   16384, 0x0, 0;\n",
+      "type": "CFE_APP"
+     }
+    }
+   ]
+  },
+  "c1-bpxfer-pre-1df262a-tx/V4b": {
+   "dir": "$RESDEP_WORK/variants/c1-bpxfer-pre-1df262a-tx/V4b",
+   "facts": {
+    "extracted_for_the_variant": {},
+    "modules": 30,
+    "tables": 4
+   },
+   "modules_json_sha256": "4a27b488c7ed43d310ca7da65247a821aa7ab8ee78c693517dc14a2a94c6ee0a",
+   "modules_sha256_list": "3fa9a9819763740a28a69b44ca856ee9dd6f11a36a01e182bd2bf07770166a2b",
+   "startup_sha256": "8ddb9359fd2e897b57b1c9c9f0b92f4d8efe36a8b5b290aafef62805657ba0ef",
+   "variant_changes": [
+    {
+     "remove_module": "bp"
+    }
+   ]
+  }
+ },
+ "model": {
+  "dir": "model/cfs-v7.0.1",
+  "files": {
+   "es.yaml": "2bceb2d023ef71f5002a8f03a9773736ec1c88d847f2e167ce81cb95857cf8b5",
+   "osal.yaml": "fd2852e5f0e0ce9b132d0fd1530c0830470556d87234a082215f32ab1571039e",
+   "sb.yaml": "3a330897a885d6b7c7726c41e9ef27aef84e3cc69f6552e525d3c2bbac2c62ce",
+   "tbl.yaml": "b0873a5175069ce799e6dcd53b8a5d08f3065b1c70c391b941cdecab68e9a08d"
+  }
+ },
+ "outputs": "$RESDEP_WORK/run/c1",
+ "pass4": {
+  "caller_guard_depth": 3,
+  "content_out_whats": [
+   "table_address"
+  ],
+  "core_entry_evidence": "cfe/cmake/target/inc/target_objtab.h:47-55",
+  "core_entry_fields": {
+   "Name": 0,
+   "TaskMain": 2
+  },
+  "core_entry_global": "^CFE_[A-Z0-9_]+_ModuleEntry$",
+  "core_object_table": {
+   "core_task_types": [
+    1,
+    2
+   ],
+   "evidence": "cfe/modules/es/fsw/src/cfe_es_start.h:49-50,68-76; cfe/modules/es/fsw/src/cfe_es_start.c:716-768",
+   "fields": {
+    "FuncPtrUnion": 2,
+    "ObjectName": 1,
+    "ObjectType": 0
+   },
+   "global": "CFE_ES_ObjectTable"
+  },
+  "drop_zero_alternatives": true,
+  "follow_module_roles": [
+   "lib",
+   "core-lib",
+   "support"
+  ],
+  "follow_resolved_indirect_calls": false,
+  "guard_initial_zero": "drop_when_copy_proven",
+  "guard_values_shown": 8,
+  "guard_writers_shown": 16,
+  "load_source_whats": [
+   "source"
+  ],
+  "max_alts": 64,
+  "max_depth": 12,
+  "max_rows": 256,
+  "startup_no_entry_evidence": "cfe/modules/es/fsw/src/cfe_es_apps.c:456-457,921-925",
+  "startup_no_entry_symbol": "NULL",
+  "table_filedef_evidence": "cfe/modules/core_api/fsw/inc/cfe_tbl_filedef.h:58-113,149-150",
+  "table_filedef_fields": {
+   "Description": 2,
+   "ObjectName": 0,
+   "ObjectSize": 4,
+   "TableName": 1,
+   "TgtFilename": 3
+  },
+  "table_filedef_global": "CFE_TBL_FileDef",
+  "weak_sources": "drop_when_exact_api_out"
+ },
+ "pass5": {
+  "singleton_associations": "drop"
+ },
+ "tool": {
+  "name": "resdep",
+  "version": "0.1.0"
+ }
+}

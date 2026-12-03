@@ -9,6 +9,19 @@ DEFAULTS = {
     # Positions of the fields in Target_ObjectTable_t (the facts give struct fields by position).
     "core_entry_fields": {"Name": 0, "TaskMain": 2},
     "core_entry_evidence": "cfe/cmake/target/inc/target_objtab.h:47-55",
+    # Core services, second form: one table of typed rows instead of one global per service (a cFE that
+    # declares CFE_ES_ObjectTable[]). None: not used. A target that needs it gives the whole description,
+    # with the source lines it rests on (target.yaml `analysis_params`):
+    #   {"global": NAME, "fields": {"ObjectType": i, "ObjectName": j, "FuncPtrUnion": k},
+    #    "core_task_types": [VALUES of ObjectType whose rows are started as core applications],
+    #    "evidence": "file:lines"}
+    # The rows are the array elements of the initializer; runs of zeros are empty rows. The entry function is
+    # the function in the FuncPtrUnion field, and the service's module is the module that defines it.
+    "core_object_table": None,
+    # Startup script: an entry-point field with this text means "no initialisation function" for a library
+    # (CFE_ES_LoadModule does not look the symbol up and CFE_ES_LoadLibrary calls nothing).
+    "startup_no_entry_symbol": "NULL",
+    "startup_no_entry_evidence": "cfe/modules/es/fsw/src/cfe_es_apps.c:519-520,1017-1022",
     # Table images: the global that CFE_TBL_FILEDEF defines, and the positions of its fields.
     "table_filedef_global": "CFE_TBL_FileDef",
     "table_filedef_fields": {"ObjectName": 0, "TableName": 1, "Description": 2, "TgtFilename": 3, "ObjectSize": 4},

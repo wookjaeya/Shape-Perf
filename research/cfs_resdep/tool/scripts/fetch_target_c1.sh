@@ -4,6 +4,7 @@
 #   fetch_target_c1.sh <work-dir> [pre|post] [1df262a|1b0b338]
 #
 # Defaults: pre 1df262a (the main target, targets/c1-bpxfer-pre-1df262a-tx/target.yaml).
+# post 1df262a is targets/c1-bpxfer-post-1df262a-tx/target.yaml.
 #   pre  = CF 281a941, before the change that added a retry to the semaphore lookup
 #   post = CF 833fdbb, the change itself
 #   1df262a, 1b0b338 = the two cFS bundle commits of the time window; the BP workflow tracked the
@@ -132,9 +133,12 @@ Next:
   tool/scripts/build_bitcode.py \\
       --cfs-dir   $top/bundle \\
       --build-dir $top/ws/build/native/default \\
-      --target-yaml targets/c1-bpxfer-pre-1df262a-tx/target.yaml \\
+      --target-yaml targets/c1-bpxfer-$cfg-1df262a-tx/target.yaml \\
       --root app_path=$top/app_path \\
       --root mission_defs=$top/ws/bpxfer_defs \\
       --root build=$top/ws/build \\
-      --out <work>/targets/c1-bpxfer-$cfg-$cand-tx
+      --out <work>/targets/c1-bpxfer-$cfg-$cand-tx \\
+      --sha256-list <work>/targets/c1-bpxfer-$cfg-$cand-tx/modules.sha256
+(the two target descriptions are written for bundle 1df262a; a build of bundle 1b0b338 has the same shape
+and is built with the description of the same CF commit. --cpu rx gives the image of the other cpu.)
 EOF

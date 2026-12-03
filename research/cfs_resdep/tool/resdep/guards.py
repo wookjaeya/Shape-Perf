@@ -39,6 +39,7 @@ CAT_VALUE = "value not evaluated"
 CAT_WRITTEN = "written before the test"
 CAT_UNREAD = "configuration value not read"
 EXCLUDED, CERTAIN, POSSIBLE, ASSUMED = "excluded", "certain", "possible", "assumed"
+ENTRY_FUNCTION = "the function is an entry function"  # the one end of a call path above which nothing is called
 _IV01 = re.compile(r":iv\d+:0:1$")
 
 _IDS = re.compile(r"\s*\((?:[\w./-]+#\d+[^)]*)\)|\b[\w./-]+#\d+\b")
@@ -181,6 +182,8 @@ class GuardEvaluator:
                         "guards_by_kind": {"configuration": 0, "run-time": 0, "not evaluated": 0},
                         "configuration_guards_by_verdict": {HOLDS: 0, FAILS: 0, SOME: 0, UNDECIDED: 0},
                         # the function of the API call has callers that are not all known: by unit
+                        "functions_that_are_entry_functions": 0, "effects_in_entry_functions": 0,
+                        "events_in_entry_functions": 0,
                         "functions_without_known_callers_by_reason": {},
                         "effects_without_known_callers_by_reason": {},
                         "events_without_known_callers_by_reason": {},
@@ -191,7 +194,10 @@ class GuardEvaluator:
                         # at which the walk stopped, and the effects and events below such a stop
                         "recursive_call_chains": 0,
                         "bound_hits": {"caller_guard_depth": 0},
-                        "effects_below_caller_guard_depth": 0, "events_below_caller_guard_depth": 0},
+                        "effects_below_caller_guard_depth": 0, "events_below_caller_guard_depth": 0,
+                        # the callers of the function are known, and a call path above them ends somewhere else
+                        # than at an entry function (a pointer call, another module, no call site, the bound)
+                        "effects_with_caller_paths_not_followed": 0, "events_with_caller_paths_not_followed": 0},
             "correlation": {"calls_with_common_variable": 0, "effects_with_common_variable": 0,
                             "effects_pinned": 0, "rows_evaluated": 0,
                             "alternatives_decided_by_rows": 0, "alternatives_not_reproduced": 0,
@@ -199,6 +205,7 @@ class GuardEvaluator:
                             "effects_not_correlated_by_reason": {}, "events_not_correlated_by_reason": {}},
         }
         self.caller_info = {}   # (module, function, actor, depth) -> what is known of the call paths
+        self.reach_cache = {}   # (module, function, depth) -> {(end of the path, in a loop of a caller): paths}
         self.fn_counted = set()
         self.common_counted = set()
 
@@ -831,7 +838,16 @@ class GuardEvaluator:
                 c[name][reason] = c[name].get(reason, 0) + by
 
         extra = {}
-        if not info.get("known"):
+        if not info.get("known") and info.get("reason") == ENTRY_FUNCTION:
+            # An entry function has nothing above it: its callers are not unknown, there are none to look at.
+            # Counted under a name of its own.
+            extra["entry_function"] = True
+            if (module.name, fn) not in self.fn_counted:
+                self.fn_counted.add((module.name, fn))
+                bump("functions_that_are_entry_functions", 1)
+            bump("effects_in_entry_functions", 1)
+            bump("events_in_entry_functions", n)
+        elif not info.get("known"):
             why = info.get("reason") or "the callers are not followed"
             extra["callers_unknown"] = why
             if (module.name, fn) not in self.fn_counted:
@@ -839,20 +855,30 @@ class GuardEvaluator:
                 bump("functions_without_known_callers_by_reason", 1, why)
             bump("effects_without_known_callers_by_reason", 1, why)
             bump("events_without_known_callers_by_reason", n, why)
-        elif part is None:
-            # a call path without any guard leaves the event as it is; what the other paths carry is recorded
+        else:
+            # The status is taken from one call path (a path without any guard leaves the event as it is). What
+            # the paths carry is recorded when they are not all alike: a path without guards beside others, or
+            # guards that were not evaluated on some of the paths and not on all.
             paths = info["paths"]
+            total = sum(paths.values())
             uneval = sum(k for (_st, u), k in paths.items() if u)
             conf = sum(k for (st, _u), k in paths.items() if st != UNGATED)
-            if uneval or conf:
-                extra["caller_paths"] = {"paths": sum(paths.values()), "without_guards": paths.get((UNGATED, 0), 0),
+            if (part is None and (uneval or conf)) or (part is not None and 0 < uneval < total):
+                extra["caller_paths"] = {"paths": total, "without_guards": paths.get((UNGATED, 0), 0),
                                          "with_guards_not_evaluated": uneval, "with_configuration_guards": conf}
-            if uneval:
+            if 0 < uneval < total or (part is None and uneval):
                 bump("effects_with_unevaluated_guard_on_some_caller_path", 1)
                 bump("events_with_unevaluated_guard_on_some_caller_path", n)
         if info.get("below_depth_bound"):
             bump("effects_below_caller_guard_depth", 1)
             bump("events_below_caller_guard_depth", n)
+        if info.get("known"):
+            # the call paths that do not end at an entry function: the guards above their end were not seen
+            open_tops = {why: k for why, k in info["tops"].items() if why != ENTRY_FUNCTION}
+            if open_tops:
+                extra["caller_paths_not_followed"] = open_tops
+                bump("effects_with_caller_paths_not_followed", 1)
+                bump("events_with_caller_paths_not_followed", n)
         if part is not None:
             bump("effects_with_caller_guards", 1)
             bump("events_with_caller_guards", n)
@@ -1058,7 +1084,7 @@ class GuardEvaluator:
         if fn in self.ev.ctx.global_address_taken or fn in module.address_taken:
             return None, "the function is called through a pointer"
         if (module.name, fn) in self.ev.root_functions:
-            return None, "the function is an entry function"
+            return None, ENTRY_FUNCTION
         if module.is_external(fn):
             for om in self.ev.facts.modules.values():
                 if om is not module and om.calls_to.get(fn):
@@ -1082,21 +1108,23 @@ class GuardEvaluator:
         out = None
         # What is known of the call paths, kept beside the result (caller_info): "paths" counts every path
         # {(status, guards not evaluated): number}, also when a path without guards makes the result None.
+        # "tops" says where the paths end: {reason: number of paths}. A path that ends at an entry function was
+        # followed to its start; any other end means that the guards above it were not seen.
         info = {"known": False}
         sites, why = self._known_callers(module, fn)
         if sites is None:
-            info["reason"] = why
+            info.update(reason=why, tops={why: 1})
         elif depth > self.params["caller_guard_depth"]:
             st["bound_hits"]["caller_guard_depth"] += 1
             info.update(reason=f"the callers are not followed above caller_guard_depth="
                                f"{self.params['caller_guard_depth']}", cut="caller_guard_depth")
+            info["tops"] = {info["reason"]: 1}
         elif fn in seen:
             st["recursive_call_chains"] += 1
-            info.update(reason="the call chain is recursive", cut="recursion")
+            info.update(reason="the call chain is recursive", cut="recursion", tops={"the call chain is recursive": 1})
         else:
-            rank = {OFF: 0, UNDECIDED: 1, SOME: 2, ON: 3, UNGATED: 4}
             paths, guards, writers, basis = [], [], [], []
-            info = {"known": True, "sites": len(sites), "paths": {}, "below_depth_bound": False}
+            info = {"known": True, "sites": len(sites), "paths": {}, "below_depth_bound": False, "tops": {}}
             for c in sites:
                 env = Env(module, c["caller"], actor, 0, None, None, True)
                 self.test_fns.append(c["caller"])
@@ -1119,6 +1147,8 @@ class GuardEvaluator:
                 upinfo = self.caller_info.get((module.name, c["caller"], actor, depth + 1)) or {}
                 if upinfo.get("cut") == "caller_guard_depth" or upinfo.get("below_depth_bound"):
                     info["below_depth_bound"] = True
+                for why_top, k in (upinfo.get("tops") or {}).items():
+                    info["tops"][why_top] = info["tops"].get(why_top, 0) + k
                 for x, k in ((upinfo.get("paths") if upinfo.get("known") else None) or {(UNGATED, 0): 1}).items():
                     p = and_path(here, x)
                     info["paths"][p] = info["paths"].get(p, 0) + k
@@ -1136,11 +1166,79 @@ class GuardEvaluator:
                 writers += [w for w in act["other_writers"] if w not in writers]
             # a path without configuration guards and without unevaluated ones leaves the callee as it is
             if paths and (UNGATED, 0) not in paths:
-                best = max((path_status(*p) for p in paths), key=rank.get)
+                best = path_status(*max(paths, key=path_rank))
                 out = {"status": best, "paths": paths, "sites": len(sites), "guards": guards, "writers": writers,
                        "basis": basis}
         self.caller_cache[ck] = out
         self.caller_info[ck] = info
+        return out
+
+    # ------------------------------------------------------------------ how a call is reached
+
+    # kinds of entry functions that the platform runs once for each start of a task
+    TASK_ENTRY_KINDS = ("main", "child", "startup")
+
+    def _entry_kinds(self, module, fn):
+        return sorted({r.kind for r in self.ev.ctx.roots if (r.module, r.function) == (module.name, fn)})
+
+    def _reach(self, module, fn, depth, seen):
+        """{(end, looped): number of call paths} above `fn`. end: "task entry", "callback entry" or the reason
+        why the path was not followed to an entry function. looped: True when a call site of the path lies in
+        a loop of its caller, False when none does, None when a call site does not list its loops."""
+        ck = (module.name, fn, depth)
+        if ck in self.reach_cache:
+            return self.reach_cache[ck]
+        sites, why = self._known_callers(module, fn)
+        if sites is None:
+            if why == ENTRY_FUNCTION:
+                kinds = self._entry_kinds(module, fn)
+                why = "task entry" if kinds and all(k in self.TASK_ENTRY_KINDS for k in kinds) else "callback entry"
+            out = {(why, False): 1}
+        elif depth > self.params["caller_guard_depth"]:
+            out = {(f"the callers are not followed above caller_guard_depth={self.params['caller_guard_depth']}",
+                    False): 1}
+        elif fn in seen:
+            out = {("the call chain is recursive", False): 1}
+        else:
+            out = {}
+            for c in sites:
+                loops = c.get("loops")
+                here = bool(loops) if isinstance(loops, list) else None
+                for (end, up), k in self._reach(module, c["caller"], depth + 1, tuple(seen) + (fn,)).items():
+                    looped = True if (here or up) else (None if here is None or up is None else False)
+                    out[(end, looped)] = out.get((end, looped), 0) + k
+        self.reach_cache[ck] = out
+        return out
+
+    def call_paths(self, module, fn):
+        """How the function of an API call is reached, as far as the direct calls of its module show (design.md
+        3.11). The call paths are those of "guards in the callers": chains of call sites up to
+        caller_guard_depth. This says nothing about the loops of the function itself (the event's `loop`).
+
+        from_a_task_entry_without_a_loop: paths from the entry function of a task (main task, child task,
+            start-up) on which no call site lies in a loop: on such a path the call is made once per start.
+        through_a_loop_of_a_caller: paths with a call site inside a loop of the caller.
+        from_a_callback: paths from an entry function that the platform calls again (a callback), no loop.
+        not_followed: paths that do not end at an entry function (called through a pointer, from another module,
+            no call site, the depth bound, recursion); what is above them was not seen.
+        loops_not_listed: paths with a call site whose loops the facts do not list."""
+        tally = self._reach(module, fn, 1, ())
+        out = {"paths": sum(tally.values()), "from_a_task_entry_without_a_loop": 0, "through_a_loop_of_a_caller": 0,
+               "from_a_callback": 0, "not_followed": 0, "loops_not_listed": 0}
+        ends = {}
+        for (end, looped), k in sorted(tally.items(), key=str):
+            ends[end] = ends.get(end, 0) + k
+            if looped:
+                out["through_a_loop_of_a_caller"] += k
+            elif looped is None:
+                out["loops_not_listed"] += k
+            elif end == "task entry":
+                out["from_a_task_entry_without_a_loop"] += k
+            elif end == "callback entry":
+                out["from_a_callback"] += k
+            else:
+                out["not_followed"] += k
+        out["ends"] = ends
         return out
 
     def with_callers(self, act, part):
@@ -1150,9 +1248,11 @@ class GuardEvaluator:
         act = dict(act)
         own = act["status"]
         mine = (act[RAW], act.get("guards_not_evaluated", 0))
-        rank = {OFF: 0, UNDECIDED: 1, SOME: 2, ON: 3, UNGATED: 4}
-        status, path = max(((path_status(*p), p) for p in (and_path(mine, x) for x in part["paths"])),
-                           key=lambda sp: (rank[sp[0]], -sp[1][1]))
+        # The function is reached through any of its call paths, so the most lenient one gives the status
+        # (path_rank). A path whose guards all hold is taken before a path that has only guards that were not
+        # evaluated: of that path nothing is known.
+        path = max((and_path(mine, x) for x in part["paths"]), key=lambda p: (path_rank(p), -p[1]))
+        status = path_status(*path)
         act["status"] = status
         act.pop("status_reason", None)
         if status != path[0]:
@@ -1195,9 +1295,14 @@ def _reads_loc(av, loc):
 
 
 def _cyclic_operand(av, under_binop=False):
-    """True when an operand of an arithmetic operation in the value is the extractor's cut of a cycle
-    ({"k":"unknown","why":"cyclic value"}); the writers of what the value reads are not looked into. A bare
-    alternative that is the cut (`x = c ? x : 3`) keeps a value and computes nothing."""
+    """True when the value is computed from the extractor's cut of a cycle ({"k":"unknown","why":"cyclic
+    value"}): the cut is an operand of an arithmetic operation, directly or through the writers of a location
+    that the value reads. `Tmp = x; x = Tmp - 1` has the cut as the stored value of Tmp, below the subtraction;
+    `Tmp = x - 1; x = Tmp` has the subtraction in the writer of Tmp. The facts do not name the read that a cut
+    goes back to, so a copy of another location that counts on its own (`x = Ticks`, with `Ticks++` elsewhere)
+    looks the same as the second form and is treated the same way.
+    A bare alternative that is the cut (`x = c ? x : 3`, or `Tmp = x; x = Tmp`) keeps a value and computes
+    nothing."""
     if isinstance(av, list):
         return any(_cyclic_operand(a, under_binop) for a in av)
     if not isinstance(av, dict):
@@ -1209,6 +1314,10 @@ def _cyclic_operand(av, under_binop=False):
         return _cyclic_operand(av.get("lhs"), True) or _cyclic_operand(av.get("rhs"), True)
     if k == "phi":
         return _cyclic_operand(av.get("alts") or [], under_binop)
+    if k == "load":
+        for src in av.get("from") or []:
+            if isinstance(src, dict) and _cyclic_operand(src.get("store", src.get("copy_from")), under_binop):
+                return True
     return False
 
 
@@ -1251,6 +1360,17 @@ def and_status(a, b):
 def and_path(a, b):
     """Two parts of one call path, each (status, guards not evaluated)."""
     return and_status(a[0], b[0]), a[1] + b[1]
+
+
+def path_rank(path):
+    """How lenient a call path (status, guards not evaluated) is, for the choice among the paths of a function:
+    off < undecided < a path without configuration guards that has guards that were not evaluated < some < on <
+    a path without any guard. Of a path that has only unevaluated guards nothing is known, so it does not take
+    the place of a path whose configuration guards were all evaluated."""
+    st = path_status(*path)
+    if st == UNGATED and path[1]:
+        return 1.5
+    return {OFF: 0, UNDECIDED: 1, SOME: 2, ON: 3, UNGATED: 4}[st]
 
 
 def path_status(status, unevaluated):

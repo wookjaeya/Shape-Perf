@@ -1,0 +1,27 @@
+{
+ "fixture": "m_loops_lookup.c",
+ "module": "m",
+ "checks": [
+  {"note": "a counted loop that ends before the lookup is not around it; its exit guard still dominates the call",
+   "section": "api_calls", "where": {"caller": "RowsWithInnerLoopBefore"},
+   "match": {"in_loop": true, "loops": [1],
+             "guards": {"$contains": [{"lvar": "RowsWithInnerLoopBefore:iv1:0:1", "op": "lt", "taken": true},
+                                      {"lvar": "RowsWithInnerLoopBefore:iv3:0:1", "op": "lt", "taken": false}]}}},
+  {"note": "the name is copied to a buffer: one loop around the call",
+   "section": "api_calls", "where": {"caller": "RowsThroughABuffer"}, "match": {"in_loop": true, "loops": [1]}},
+  {"note": "do-while retry inside the row loop: two loops, innermost first; no guard tests a counter of the inner one",
+   "section": "api_calls", "where": {"caller": "RowsWithRetry"}, "match": {"in_loop": true, "loops": [3, 1]}},
+  {"note": "counted retry inside the row loop",
+   "section": "api_calls", "where": {"caller": "RowsWithCountedRetry"},
+   "match": {"in_loop": true, "loops": [3, 1],
+             "guards": {"$contains": [{"lvar": "RowsWithCountedRetry:iv3:0:1", "op": "lt", "taken": true,
+                                       "rhs": {"k": "int", "v": 25}}]}}},
+  {"note": "a loop before the row loop",
+   "section": "api_calls", "where": {"caller": "AfterALoop"}, "match": {"in_loop": true, "loops": [5]}},
+  {"note": "no loop in the function of the call",
+   "section": "api_calls", "where": {"caller": "One"}, "match": {"in_loop": false, "loops": []}},
+  {"note": "the call site of that function is in a loop of the caller",
+   "section": "calls", "where": {"caller": "LOOPS_Main", "callee": "One"}, "match": {"loops": [1]}},
+  {"section": "calls", "where": {"caller": "LOOPS_Main", "callee": "AfterALoop"}, "match": {"loops": []}}
+ ]
+}

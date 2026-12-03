@@ -82,6 +82,56 @@ def load_modules_json(path):
     return out
 
 
+def load_manifest(path):
+    """The whole modules.json document (a list of modules alone is read as {"modules": list})."""
+    from .util import load_json
+    d = load_json(path, "modules.json")
+    return d if isinstance(d, dict) else {"modules": d}
+
+
+def not_analysed_modules(manifest):
+    """{name: record} of the modules that the manifest lists as not analysed (`not_analysed`: modules of the
+    startup script that have no bitcode, each with a reason)."""
+    out = {}
+    for n in manifest.get("not_analysed") or []:
+        if isinstance(n, dict) and isinstance(n.get("name"), str):
+            out[n["name"]] = n
+    return out
+
+
+def source_names(manifest, module):
+    """Names of a module's sources as they are inside the bitcode. The manifest lists sources relative to
+    `cfs_dir`; a source under one of `source_roots` is named <in_bitcode><path below the root>, and an entry
+    `sources_in_bitcode` of the module (a rebuilt unit of a variant) is taken as it is."""
+    given = module.get("sources_in_bitcode")
+    if isinstance(given, list) and given:
+        return [str(x) for x in given]
+    cfs = manifest.get("cfs_dir")
+    roots = [r for r in manifest.get("source_roots") or []
+             if isinstance(r, dict) and r.get("dir") and r.get("in_bitcode") is not None]
+    out = []
+    for s in module.get("sources") or []:
+        name = str(s)
+        if isinstance(cfs, str) and roots and not os.path.isabs(name):
+            full = os.path.normpath(os.path.join(cfs, name))
+            for r in roots:
+                d = os.path.normpath(r["dir"])
+                if full.startswith(d + os.sep):
+                    name = str(r["in_bitcode"]) + full[len(d) + 1:]
+                    break
+        out.append(name)
+    return out
+
+
+def entry_stem(entry):
+    """File field of a startup entry without directory and module suffix."""
+    stem = os.path.basename(entry.get("file") or "")
+    for s in MODULE_SUFFIXES:
+        if stem.endswith(s):
+            return stem[: -len(s)]
+    return stem
+
+
 def map_entry(entry, modules):
     """Map the file field of an entry to a module name. Returns (module or None, how)."""
     f = entry.get("file")
@@ -89,12 +139,7 @@ def map_entry(entry, modules):
         return None, "entry has no file field"
     if f in modules:
         return f, "name"
-    base = os.path.basename(f)
-    stem = base
-    for s in MODULE_SUFFIXES:
-        if stem.endswith(s):
-            stem = stem[: -len(s)]
-            break
+    stem = entry_stem(entry)
     if stem in modules:
         return stem, "file name without directory and suffix"
     for name, m in modules.items():

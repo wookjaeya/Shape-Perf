@@ -184,8 +184,7 @@ static const Function *fnOfVar(const Value *V) {
   return nullptr;
 }
 
-std::string Engine::ivPrefix(const PHINode *PN) {
-  const BasicBlock *BB = PN->getParent();
+unsigned Engine::blockOrd(const BasicBlock *BB) {
   auto it = blockOrd_.find(BB);
   if (it == blockOrd_.end()) {
     unsigned n = 0;
@@ -193,7 +192,11 @@ std::string Engine::ivPrefix(const PHINode *PN) {
       blockOrd_[&B2] = n++;
     it = blockOrd_.find(BB);
   }
-  return PN->getFunction()->getName().str() + ":iv" + std::to_string(it->second) + ":";
+  return it->second;
+}
+
+std::string Engine::ivPrefix(const PHINode *PN) {
+  return PN->getFunction()->getName().str() + ":iv" + std::to_string(blockOrd(PN->getParent())) + ":";
 }
 
 // i = phi(c0, i + s) with constant c0 and s.

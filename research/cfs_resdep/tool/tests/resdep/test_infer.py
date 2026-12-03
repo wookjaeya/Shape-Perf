@@ -142,7 +142,13 @@ class InferTest(unittest.TestCase):
         u, = [x for x in self.out["unprovided"] if x["consumer"] == "beta#orphan"]
         self.assertEqual((u["kind"], u["providers"], u["providers_without_actor"], u["state"]),
                          ("providers_without_actor", ["eps#q"], 1, "created"))
-        self.assertIn("no actor of the configuration", u["reason"])
+        # the reason says what the tool found, not that the code is not run
+        self.assertIn("the tool found no actor", u["reason"])
+        self.assertNotIn("no actor of the configuration runs", u["reason"])
+        ctx, = u["provider_contexts"]
+        self.assertEqual((ctx["event"], ctx["function"]), ("eps#q", ev["function"]))
+        self.assertEqual(ctx["context_reason"], ev["context_reason"])
+        self.assertTrue(ctx["context_reason"])
         import json, os
         with open(os.path.join(self.out["paths"]["out"], "infer_run.json")) as fh:
             counts = json.load(fh)["counts"]
@@ -168,17 +174,28 @@ class ProvidersOff(unittest.TestCase):
     """A consumer whose providers are all off with the default configuration is flagged; nothing is removed
     and the necessity checks do not look at activity."""
 
-    def build(self, second_provider):
+    def build(self, second_provider, unattributed=False, same_actor=False):
         c = Case()
         a = c.add(Mod("alpha"))
         a.fn("ALPHA_Main")
         a.glob("ALPHA_Mode", I(5))   # a non-zero initializer is a configuration value
         off = {"lhs": LOAD("@ALPHA_Mode", frm=[{"init": I(5)}], bits=32), "op": "eq", "rhs": I(4), "taken": True,
                "site": {"file": "a.c", "line": 9, "col": 1}, "bits": 32}
-        a.api("ALPHA_Main", "OS_QueueCreate", {0: ADDR("@Q"), 1: S("Q1")}, guards=[off], id="alpha#q")
+        if not same_actor:
+            a.api("ALPHA_Main", "OS_QueueCreate", {0: ADDR("@Q"), 1: S("Q1")}, guards=[off], id="alpha#q")
         b = c.add(Mod("beta"))
         b.fn("BETA_Main")
+        if same_actor:
+            # the only provider is of the consumer's own actor, and off
+            b.glob("BETA_Mode", I(5))
+            b.api("BETA_Main", "OS_QueueCreate", {0: ADDR("@Q"), 1: S("Q1")}, id="beta#q",
+                  guards=[dict(off, lhs=LOAD("@BETA_Mode", frm=[{"init": I(5)}], bits=32))])
         b.api("BETA_Main", "OS_QueueGetIdByName", {0: ADDR("@B"), 1: S("Q1")}, id="beta#get")
+        if unattributed:
+            # a module that the startup script does not start: its create has no actor and is not gated
+            e = c.add(Mod("eps"))
+            e.fn("EPS_Init")
+            e.api("EPS_Init", "OS_QueueCreate", {0: ADDR("@E"), 1: S("Q1")}, id="eps#q")
         if second_provider:
             d = c.add(Mod("delta"))
             d.fn("DELTA_Main")
@@ -207,6 +224,37 @@ class ProvidersOff(unittest.TestCase):
             irun = json.load(fh)
         self.assertEqual(irun["activity"]["relations_whose_providers_are_all_off"], 1)
         self.assertEqual(irun["counts"]["unprovided_by_kind"], {"providers_off": 1})
+        self.assertEqual((u["providers_of_the_same_actor"], u["provider_contexts"]), (0, []))
+
+    def test_off_provider_beside_a_provider_without_actor(self):
+        """The provider that has an actor is off, and another event creates the same queue in code that the tool
+        could not attribute: "every provider is off" is not said."""
+        out = self.build(False, unattributed=True)
+        r, = [x for x in out["relations"] if x["consumer"] == "beta#get"]
+        self.assertEqual(r["checks"]["providers_off"], {"off": 1, "of": 1, "all": False})
+        self.assertEqual(r["checks"]["providers_without_actor"], 1)
+        u, = out["unprovided"]
+        self.assertEqual((u["kind"], u["providers"], u["providers_off"], u["providers_without_actor"]),
+                         ("providers_off_or_without_actor", ["alpha#q", "eps#q"], 1, 1))
+        self.assertEqual(u["reason"], "every provider that has an actor is off with the default configuration (1); "
+                                      "1 provider(s) have no actor and are not known to be off")
+        self.assertEqual([x["event"] for x in u["provider_contexts"]], ["eps#q"])
+        import json, os
+        with open(os.path.join(out["paths"]["out"], "infer_run.json")) as fh:
+            irun = json.load(fh)
+        self.assertEqual(irun["activity"]["relations_whose_providers_are_all_off"], 0)
+        self.assertEqual(irun["counts"]["unprovided_by_kind"], {"providers_off_or_without_actor": 1})
+        self.assertEqual(irun["counts"]["unprovided_by_consumer_actor"],
+                         {"consumer_with_actor": {"providers_off_or_without_actor": 1}})
+
+    def test_off_provider_of_the_same_actor(self):
+        """The relation with a provider of the consumer's own actor is in same_actor.jsonl; the row says so."""
+        out = self.build(False, same_actor=True)
+        self.assertEqual([x for x in out["relations"] if x["consumer"] == "beta#get"], [])
+        r, = [x for x in out["same_actor"] if x["consumer"] == "beta#get"]
+        self.assertEqual((r["provider"], r["checks"]["providers_off"]), ("beta#q", {"off": 1, "of": 1, "all": True}))
+        u, = out["unprovided"]
+        self.assertEqual((u["kind"], u["providers"], u["providers_of_the_same_actor"]), ("providers_off", ["beta#q"], 1))
 
     def test_one_provider_off_and_one_not(self):
         out = self.build(True)

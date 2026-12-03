@@ -64,6 +64,18 @@ def _cmd_report(a):
     return 0
 
 
+def _cmd_crossbuild(a):
+    from .crossbuild import run_crossbuild
+    res = run_crossbuild(a.a, a.b, a.output)
+    for name in ("events", "relations", "unprovided"):
+        p = res[name]
+        print(f"{name}: a {p['a']}, b {p['b']}, matched {p['matched']}, same {p['same']}, "
+              f"different {len(p['different'])}, only a {len(p['only_a'])}, only b {len(p['only_b'])}")
+    if a.output:
+        print(f"wrote {a.output}")
+    return 0
+
+
 def _params(a):
     out = {}
     for item in getattr(a, "param", None) or []:
@@ -112,6 +124,12 @@ def build_parser():
     pp = sub.add_parser("report", help="summary tables (Markdown and JSON) of an output directory")
     pp.add_argument("outdir")
     pp.set_defaults(func=_cmd_report)
+    px = sub.add_parser("crossbuild", help="compare the outputs of two builds by location and key, not by "
+                                           "event id")
+    px.add_argument("a", help="output directory of the first build")
+    px.add_argument("b", help="output directory of the second build")
+    px.add_argument("-o", "--output", help="JSON file for the full comparison")
+    px.set_defaults(func=_cmd_crossbuild)
     return p
 
 

@@ -29,9 +29,9 @@ python3 -m resdep report $W/out
 | `run.json` | 입력 경로와 sha256, 매개변수, 한계에 닿은 횟수(추출기 것과 Pass 4 것), `activity`(조건의 갈래·판정·까닭별 수, 행 대응의 수) |
 | `relations.jsonl` | 관계(3.8 절). 행위자가 다른 쌍만. 관계마다 `activity` |
 | `same_actor.jsonl` | 같은 행위자 안의 쌍. 결과가 아니라 범위를 보이는 부산물 |
-| `unprovided.jsonl` | 구성 안에 제공자가 없는 사용 사건 |
-| `infer_run.json` | Pass 5 의 개수, 관계의 상태 × level × 층 |
-| `report.md`, `report.json` | 자원 유형·동작·층·수준·해소별 표, 미해결 까닭, 한계 도달 횟수, 켜짐·꺼짐 상태별 표와 `off` 관계 목록 |
+| `unprovided.jsonl` | 관계로 채워지지 않는 사용 사건. 행의 `kind`: `no_provider`(만드는 사건이 없음), `providers_without_actor`(만드는 사건은 있으나 도구가 그 행위자를 찾지 못함. 실행되지 않는다는 말이 아니다), `providers_off`(제공자가 모두 행위자가 있고 기본 구성에서 꺼짐), `providers_off_or_without_actor`(행위자가 있는 제공자는 모두 꺼졌고 행위자 없는 제공 사건이 더 있음) |
+| `infer_run.json` | Pass 5 의 개수, 관계의 상태 × level × 층, `unprovided_by_kind` |
+| `report.md`, `report.json` | 자원 유형·동작·층·수준·해소별 표, 미해결 까닭, 한계 도달 횟수, 켜짐·꺼짐 상태별 표와 `off` 관계 목록, 상태가 무엇에 기대는지 보이는 표(아래 "보고서의 표") |
 
 ## Pass 4 규칙
 
@@ -45,10 +45,11 @@ python3 -m resdep report $W/out
 - `snprintf` 류는 풀린 인자를 형식에 넣는다. `strcat` 류와 상수가 아닌 형식은 풀지 않는다.
 - 다른 모듈에서 부르는 함수의 매개변수는 호출 지점의 인자 값(`calls[].args`)이 facts 에 있을 때만 푼다. 구성 안에 다른 호출자가 없으면 그 대안은 비어 있다고 본다.
 - 0 과 빈 문자열은 자원 키가 아니므로 대안에서 빼고 센다(`drop_zero_alternatives`). 핸들 자리의 초기값과 0 저장(`memset`)도 핸들이 아니므로 센다.
+- 키 값이 빈 행은 사건을 만들지 않고 키도 지어내지 않는다. 남은 사건의 `resource.rows_without_key` 에 그 행의 수와 위치를 적는다. 대안이 모두 비어 있으면 그 사건의 까닭은 `empty key` 다(`unsupported pattern` 이 아니다). 키에 풀지 못한 까닭이 따로 있으면 그 행을 키 없는 행이라 부르지 않고 `resource.zero_values_read` 에 적는다.
 - 같은 테이블 이름의 이미지가 여럿이면, 그 테이블에 적재하는 호출(모델의 `what: source` 인자)의 상수 파일 이름과 `TgtFilename` 이 같은 이미지만 쓴다. 고르지 못하면 모두 쓰고 센다.
 - 집합체 초기값에서 크기가 있는 읽기(`bits`)는 첫 멤버를 읽는다. 멤버가 하나인 구조체(`CFE_SB_MsgId_t` 등)는 그 멤버의 값이다.
 - 함수에 넘긴 버퍼나 포인터(`passed_to`)는 그 함수가 쓸 수 있으므로 `run-time value` 의 부분으로 남긴다.
-- 풀지 못한 키는 버리지 않는다. 까닭의 갈래: `parameter with unknown callers`, `external input`, `run-time value`, `unsupported pattern`, `bound hit`, `no execution context`.
+- 풀지 못한 키는 버리지 않는다. 까닭의 갈래: `parameter with unknown callers`, `external input`, `run-time value`, `unsupported pattern`, `bound hit`, `no execution context`, `empty key`.
 - 모델의 `also` 는 같은 호출의 사건으로 따로 낸다(`id` 에 `+also<i>`). 모델의 `non_api_ops` 가운데 키가 시작 스크립트의 필드이거나 상수인 것도 사건으로 낸다(`startup:<줄>:<이름>`, `model:<이름>`).
 
 ## 조건 평가 (`guards.py`, 3.10 절)
@@ -59,10 +60,12 @@ python3 -m resdep report $W/out
 - 판정은 `holds`, `fails`, `some`, `undecided`. 폭(`bits`), 부호(`unsigned`), 확장(`lext`, `rext`), 자르기(`trunc`), `switch` 를 facts 에서 읽는다. 기록이 없어서 답이 갈릴 수 있으면 `undecided` 다.
 - 갈래는 읽기가 성공했는가가 아니라 무엇을 읽는가로 정한다. 테이블 이미지에 닿았으나 값을 내지 못한 읽기는 구성 조건의 `undecided` 다.
 - 구성 값을 복사해 둔 위치는 복사된 값으로 판정한다. 복사를 지배하는 조건(facts 의 `stores`)이 읽는 행에서 성립하지 않으면 그 복사는 원천이 아니다. 처음 0 은 복사가 그 행에 대해 실행된다고 증명될 때만 뺀다(`guard_initial_zero`, 증명 규칙은 3.10 절). 복사하는 함수 안의 상수 저장은 가능한 값에 넣는다.
-- 검사하는 함수 안에서 그 위치를 쓰거나, 어디서든 자기 값으로 계산해 쓰면(`x--`) 판정은 `undecided` 다. 다른 함수의 쓰기는 `other_writers` 에 적는다. 범위를 정하지 못한 쓰기는 `weak: true` 다.
+- 검사하는 함수 안에서 그 위치를 쓰거나, 어디서든 자기 값으로 계산해 쓰면(`x--`) 판정은 `undecided` 다. 추출기가 순환을 끊은 값(`unknown: cyclic value`)으로 계산한 저장도 같다. facts 가 그 순환이 어느 읽기인지 적지 않으므로 자기 참조라고 부르지 않고 `writes_computed_from_a_cyclic_value` 로 센다. 다른 함수의 쓰기는 `other_writers` 에 적는다. 범위를 정하지 못한 쓰기는 `weak: true` 다.
 - 쓰는 것이 처음 0 과 `off` 인 API 호출의 out 인자뿐인 위치는 0 으로 읽는다.
 - 호출한 쪽의 조건: 함수의 호출 지점이 모두 모듈 안의 직접 호출이면 그 지점의 `guards` 도 평가해 `activity.callers` 에 적고 상태에 합친다(`caller_guard_depth` 단계까지).
-- 구성 조건이 모두 성립해도 평가하지 못한 조건이 있으면 `on` 이 아니라 `undecided` 다.
+- 구성 조건이 `on` 이나 `some` 을 주어도 호출 경로에 평가하지 못한 조건이 있으면 `undecided` 다. `off` 와 `ungated` 는 그대로다.
+- 호출 지점을 다 알지 못하는 사건에는 `callers_unknown`, 조건 없는 경로 옆에 다른 경로가 있던 사건에는 `caller_paths`, 진입 함수에서 끝나지 않는 경로가 있는 사건에는 `caller_paths_not_followed` 가 붙는다.
+- 수의 단위는 이름에 있다: `functions_*` 는 (모듈, 함수), `effects_*` 는 호출의 효과(행위자마다), `events_*` 는 사건, `unpinned_guard_reads` 는 행을 고정하지 않은 평가에서 본 원천이다(3.10 절 "수의 단위").
 - 행 대응: 키와 조건이 같은 첨자 변수(`{"index":"*","var":...}`)를 쓸 때만 그 변수를 행에 고정해 대안마다 판정한다. 쓰기의 `dst` 와 묶는 호출의 위치 인자로만 고정을 넘긴다. 행을 고정해도 조건의 값이 달라지지 않으면 증명된 것이 아니다. 증명하지 못하면 `some` 과 까닭(`correlation.reason`)이 남는다.
 - 사건의 상태: `ungated`(구성 조건 없음), `off`(하나 이상 `fails`), `on`(모두 `holds`), `some`, `undecided`.
 - `on` 은 실행 시점 조건과 나중에 적재되는 테이블에 대해 아무것도 말하지 않는다. 초기화가 검사보다 먼저 실행되고 그 API 호출이 성공한다고 가정한다(3.10 절 "가정").
@@ -82,6 +85,29 @@ python3 -m resdep report $W/out
 - 상태를 없애는 사건(`removes`)은 그 상태에 기대는 관계의 `removals` 에 붙인다.
 - `match` 는 두 사건이 모두 `must` 이면 `must`, 아니면 `may`. 층은 `app-app`, `core-app`, `core-core`(같은 행위자는 `same-app`).
 - 관계의 `activity`: 한쪽 사건이 `off` 면 `off`, 둘 다 `ungated` 면 `ungated`, `off`·`some`·`undecided` 가 없고 한쪽이 `on` 이면 `on`, 그 밖은 `undecided` 또는 `some`. 상태를 준 쪽을 `decided_by` 에 적는다. `off` 관계를 지우지 않고 level 도 바꾸지 않는다.
+- 관계의 `on` 은 구성 조건을 가진 쪽이 성립한다는 뜻이다. 구성 조건이 없는 쪽은 아무것도 확인해 주지 않는다. 그쪽의 호출 경로에 평가하지 못한 조건이 있으면 `on`·`some` 대신 `undecided` 이고, 까닭(`status_reason`)과 쪽(`decided_by`, `guards_not_evaluated`)을 적는다.
+- 필요성 검사(`other_providers`, `required_candidate`)는 켜짐·꺼짐을 보지 않는다. 제공자의 상태는 `checks.providers_off`(`off`, `of`, `all`)와 `checks.providers_without_actor` 에 따로 적는다. 행위자 없는 제공 사건이 있으면 `all` 은 거짓이다.
+- `unprovided.jsonl` 은 세 갈래다(`kind`): 만드는 사건이 없음, 만드는 사건이 모두 행위자가 없음, 제공자가 모두 꺼짐. 마지막은 표시일 뿐이고 관계는 그대로 있다.
+
+## 보고서의 표
+
+`report.json` 과 `report.md` 에 있고, `tool/scripts/run_dev.sh --records` 가 TSV 로도 쓴다(3.10 절 "표가 보여 주는 것").
+
+| 표 | `report.json` | TSV |
+|---|---|---|
+| 관계의 쪽별 상태 | `relations.activity.by_side_status`, `on_relations` | `relations_side_status.tsv` |
+| 상태를 정한 호출 | `activity.events_by_deciding_call`, `relations.activity.by_deciding_call`, `by_deciding_module` | `events_deciding_calls.tsv`, `relations_deciding_calls.tsv` |
+| 조건 없는 사건과 평가하지 못한 조건 | `activity.ungated_events`, `ungated_events_by_unevaluated_guards` | `events_ungated_unevaluated.tsv` |
+| 조건이 걸린 사건이 기댄 규칙 | `activity.gated_events_by_counted_rule` | `events_gated_rules.tsv` |
+| 앱-앱 의존 행의 연결 | `relations.app_app_dependencies` | `dependencies_app_app_connections.tsv` |
+
+## 둘째 대상에서 더한 것 (3.11 절)
+
+- `config.py`: 코어 서비스를 표 하나의 행으로 선언하는 cFE 를 읽는다(매개변수 `core_object_table`). `modules.json` 의 `not_analysed` 에 든 모듈은 문제로 적지 않고 따로 적는다. 진입점이 `NULL` 인 라이브러리는 기동 문맥의 뿌리를 만들지 않는다.
+- `values.py`, `resolve.py`: 사건의 `resource.key_rows`(키를 읽은 행), `resource.source_images`(테이블 이미지의 모듈과 소스 파일), `loop`(호출을 둘러싼 루프, 그 계수기를 검사하는 조건, 키의 첨자 변수), `call_paths`(호출이 든 함수가 어떻게 불리는가).
+- `infer.py`: 관계의 `evidence`(양쪽 호출 지점, 키가 온 행, 테이블 소스, 상태를 준 조건과 값), 구성 조건이 아닌 조건(`other_guards`), `checks.consumer_loop`(둘러싼 루프가 키의 첨자인가), `checks.consumer_call_paths`(호출이 task 진입 함수에서 루프 없이 닿는가), 새 출력 `rows_without_key.jsonl`(키가 비어 사건이 되지 못한 행).
+- 등급: `consumer_on_failure` 의 `retries` 는 자기 함수의 루프가 같은 키 식으로 호출을 되풀이할 때만이다. 행을 돌며 한 번씩 조회하는 루프는 `returns_error` 다. `required_candidate` 는 `consumer_call_paths` 가 `once_from_a_task_entry` 일 때만 올린다(`docs/design.md` 3.11).
+- `crossbuild.py`: `python3 -m resdep crossbuild A B [-o 파일]`. 두 빌드의 출력을 id 나 줄이 아니라 자리와 키로 맞추어 견준다.
 
 ## 매개변수
 
@@ -101,6 +127,8 @@ python3 -m resdep report $W/out
 | `caller_guard_depth` | 호출한 쪽의 조건을 몇 단계 위까지 보는가 |
 | `max_rows` | 행 대응에서 시도하는 행 조합 수의 한계 |
 | `guard_values_shown`, `guard_writers_shown` | 사건에 적는 값과 쓰기의 수(전체 수는 따로 적는다) |
+| `core_object_table` | 코어 서비스를 표 하나로 선언하는 cFE 의 표(전역 이름, 필드 위치, 코어 앱인 `ObjectType` 값, 근거). 기본값은 없음. 대상의 `target.yaml` `analysis_params` 가 준다 |
+| `startup_no_entry_symbol` | 라이브러리 항목에서 "초기화 함수 없음"을 뜻하는 진입점 글(기본값 `NULL`, 근거 `startup_no_entry_evidence`) |
 
 ## 시험
 

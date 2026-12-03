@@ -46,8 +46,18 @@ class Vals:
         self.counts = {}
         # {(source, row indexes)}: rows of a table image or of an initializer whose value at the path that was
         # read is zero or the empty string, while the row itself is not all zero. A set: one row is one entry
-        # however often the value is merged.
+        # however often the value is merged. While a value is read this holds every such row; the key template
+        # (Evaluator.normalize) keeps only the rows of the zero alternatives that it drops.
         self.empty_rows = {}
+        # {(type name, value): {(source, row indexes): True}}: the rows of a table image or of an initializer
+        # that a value was read from. Kept through merges and through the key template; a value that is
+        # computed (formatted, arithmetic) has no entry.
+        self.rows = {}
+
+    def note_rows(self, value, source, idxs):
+        d = self.rows.setdefault((type(value).__name__, value), {})
+        for i in idxs:
+            d[(source, i)] = True
 
     def add(self, alt):
         k = (type(alt.value).__name__, alt.value)
@@ -73,6 +83,8 @@ class Vals:
         for k, n in other.counts.items():
             self.count(k, n)
         self.empty_rows.update(other.empty_rows)
+        for k, d in other.rows.items():
+            self.rows.setdefault(k, {}).update(d)
         return self
 
     def list(self):
@@ -190,7 +202,7 @@ def _element_at(arr, idx):
     return {"k": "zeros", "n": 1}
 
 
-def read_path(init, path, bits=None, rows=None, keep_zero=False, extents=None, empty_rows=None):
+def read_path(init, path, bits=None, rows=None, keep_zero=False, extents=None, empty_rows=None, value_rows=None):
     """Values at `path` inside an initializer. Returns (values, skipped zero rows, problems).
 
     empty_rows: a list that receives the indexes (one per variable index step) of the rows whose value at the
@@ -200,13 +212,16 @@ def read_path(init, path, bits=None, rows=None, keep_zero=False, extents=None, e
     member, repeatedly: a load from the start of an aggregate reads its first member.
     rows:      {index variable: row}; a variable index step that carries a pinned variable reads that row only.
     keep_zero: rows that are all zero are read as the value 0 instead of being skipped.
-    extents:   {index variable: length}, filled with the lengths of the arrays that each variable indexes."""
+    extents:   {index variable: length}, filled with the lengths of the arrays that each variable indexes.
+    value_rows: a list that receives (value, indexes) for every value read below a variable index step."""
     values, problems = [], []
     skipped = [0]
 
     def note_empty(value, idx):
         if empty_rows is not None and idx and value in (0, "") and idx not in empty_rows:
             empty_rows.append(idx)
+        if value_rows is not None and idx and (value, idx) not in value_rows:
+            value_rows.append((value, idx))
 
     def leaf(node, idx=()):
         k = node.get("k") if isinstance(node, dict) else None
@@ -243,6 +258,7 @@ def read_path(init, path, bits=None, rows=None, keep_zero=False, extents=None, e
             note_empty(0, idx)
         elif k == "fn":
             values.append(node.get("v"))
+            note_empty(node.get("v"), idx)
         else:
             problems.append(f"value at the path is {k!r}, not a scalar")
 
@@ -708,10 +724,12 @@ class Evaluator:
         if not g or g.get("init") is None:
             v.why(CAT_UNSUPPORTED, f"no initializer of {name} in the facts")
             return
-        empty = None if env.guard else []
-        vals, skipped, problems = read_path(g["init"], path, bits, env.rows, env.guard, self.extents, empty)
+        empty, vrows = (None, None) if env.guard else ([], [])
+        vals, skipped, problems = read_path(g["init"], path, bits, env.rows, env.guard, self.extents, empty, vrows)
         for r in empty or []:
             v.empty_rows[(f"initializer of {name}", r)] = True
+        for x, r in vrows or []:
+            v.note_rows(x, f"initializer of {name}", [r])
         if env.guard and not is_zero(g["init"]):
             v.count(CONFIG_READ + f"initializer of {name}")
         for p in problems:
@@ -867,11 +885,13 @@ class Evaluator:
                     if not g or g.get("init") is None:
                         v.why(CAT_UNSUPPORTED, f"object {img['object']} of image {img['module']} not in the facts")
                         continue
-                    empty = None if env.guard else []
+                    empty, vrows = (None, None) if env.guard else ([], [])
                     vals, skipped, problems = read_path(g["init"], path, bits, env.rows, env.guard, self.extents,
-                                                        empty)
+                                                        empty, vrows)
                     for r in empty or []:
                         v.empty_rows[(f"default table image {kalt.value}", r)] = True
+                    for x, r in vrows or []:
+                        v.note_rows(x, f"default table image {kalt.value}", [r])
                     if env.guard:
                         v.count(CONFIG_READ + f"default table image {kalt.value}")
                     for p in problems:
@@ -1082,17 +1102,24 @@ class Evaluator:
             v.why(*r)
         for k, n in raw.counts.items():
             v.count(k, n)
-        v.empty_rows.update(raw.empty_rows)
         for a in raw.list():
             if self.params["drop_zero_alternatives"] and a.value in (0, ""):
                 v.count("zero_alternatives_dropped")
                 self.stats["zero_alternatives_dropped"] += 1
+                # the rows that this alternative was read from: a zero that was read on the way to another
+                # value (and is not an alternative of the key) is not a row without a key
+                for src_row in raw.rows.get((type(a.value).__name__, a.value)) or {}:
+                    if src_row in raw.empty_rows:
+                        v.empty_rows[src_row] = True
                 continue
             if "{app}" in template and not actor:
                 v.why(CAT_CONTEXT, "the key names the calling application, which is not known")
                 continue
             text = template.replace("{app}", actor or "").replace("{value}", fmt_value(a.value))
             v.add(Alt(text, a.may, a.source))
+            d = raw.rows.get((type(a.value).__name__, a.value))
+            if d:
+                v.rows.setdefault((type(text).__name__, text), {}).update(d)
         return v
 
     # ------------------------------------------------------------------ links

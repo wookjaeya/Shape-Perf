@@ -43,6 +43,238 @@ def _cross_table(title, d, columns=None):
     return "\n".join(lines) + "\n"
 
 
+GATED = ("on", "off", "some", "undecided")
+DECIDING_VERDICT = {"off": "fails", "on": "holds", "some": "some", "undecided": "undecided"}
+DEPENDENCY_LEVELS = ("resource_dependency", "required_candidate")
+NO_RULE = "(no counted rule)"
+ANY_RULE = "(one or more counted rules)"
+ENTRY_FUNCTION = "the function is an entry function"
+NO_FUNCTION = "no calling function (operation of the model)"
+NO_EVENT = "(no event)"   # the side of a relation that has no event: the provider of an unknown row
+WHOLE_PATHS = "none on any caller path (every path was followed to an entry function)"
+
+
+def _status(x):
+    return (x.get("activity") or {}).get("status") or "ungated"
+
+
+def _where(site):
+    site = site or {}
+    return f"{site.get('file')}:{site.get('line')}"
+
+
+def _config_guards(ev):
+    """(guard record, where it stands) of the configuration guards of an event: its own and those of the call
+    sites of its function."""
+    a = ev.get("activity") or {}
+    out = [(g, _where(g.get("site"))) for g in a.get("guards") or []]
+    out += [(g, f"{_where(g.get('site'))} [call site in {g.get('caller')}]")
+            for g in (a.get("callers") or {}).get("guards") or []]
+    return out
+
+
+def deciding_guards(ev):
+    """Where the status of a gated event comes from: the guards whose verdict gives the status (fails for off,
+    holds for on, ...), or the count of the guards that were not evaluated when that is the reason."""
+    a = ev.get("activity") or {}
+    st = _status(ev)
+    want = DECIDING_VERDICT.get(st)
+    sites = sorted({w for g, w in _config_guards(ev) if g.get("verdict") == want})
+    if a.get("status_reason"):
+        sites.append(f"not evaluated: {a['status_reason']}")
+    if not sites:
+        sites = sorted({f"{w} ({g.get('verdict')})" for g, w in _config_guards(ev)})
+    return sites
+
+
+def _call_of(ev):
+    """(call id, module, API, file:line) that the rows of the deciding-call tables are grouped by."""
+    return (ev.get("call") or ev.get("id"), ev.get("module"), ev.get("api") or ev.get("non_api_op"),
+            _where(ev.get("loc")))
+
+
+def _unevaluated_class(ev):
+    """(own, callers) for the table of the ungated events: whether guards of the call itself were not evaluated,
+    and what is known of the guards on the call paths above its function (design.md 3.10)."""
+    a = ev.get("activity") or {}
+    own = "yes" if a.get("guards_not_evaluated") else "no"
+    cp = a.get("caller_paths") or {}
+    # from the list of the paths when the event carries it (the paths are not all alike), else from the path
+    # that the status was taken from (every path is like it)
+    if cp.get("with_guards_not_evaluated") and cp["with_guards_not_evaluated"] < (cp.get("paths") or 0):
+        callers = "some caller path has a guard that was not evaluated"
+    elif (a.get("callers") or {}).get("guards_not_evaluated"):
+        callers = "every caller path has a guard that was not evaluated"
+    elif cp.get("with_guards_not_evaluated"):
+        callers = "some caller path has a guard that was not evaluated"
+    elif not ev.get("function"):
+        callers = NO_FUNCTION
+    elif a.get("callers_unknown") and a["callers_unknown"] != ENTRY_FUNCTION:   # (older events name the entry here)
+        callers = "callers not seen: " + a["callers_unknown"]
+    elif a.get("caller_paths_not_followed"):
+        callers = "none on the part of the caller paths that was followed (a path does not end at an entry function)"
+    else:
+        # the function is an entry function, or every chain of call sites above it ends at one
+        callers = WHOLE_PATHS
+    return own, callers
+
+
+def activity_tables(events, relations):
+    """Tables that show what the activity statuses rest on (design.md 3.10, "what the tables show").
+
+    Every table is counted from events.jsonl and relations.jsonl as they are; nothing is estimated."""
+    ev_by_id = {e.get("id"): e for e in events}
+    out = {}
+
+    # events by deciding call
+    rows = {}
+    for e in events:
+        st = _status(e)
+        if st not in GATED:
+            continue
+        k = (st,) + _call_of(e) + ("; ".join(deciding_guards(e)),)
+        rows[k] = rows.get(k, 0) + 1
+    out["events_by_deciding_call"] = [
+        {"status": k[0], "call": k[1], "module": k[2], "api": k[3], "loc": k[4], "guards": k[5], "events": n}
+        for k, n in sorted(rows.items(), key=lambda kv: (GATED.index(kv[0][0]), -kv[1], str(kv[0])))]
+
+    # ungated events by the guards that were not evaluated
+    rows = {}
+    for e in events:
+        if _status(e) == "ungated":
+            k = _unevaluated_class(e)
+            rows[k] = rows.get(k, 0) + 1
+    out["ungated_events_by_unevaluated_guards"] = [
+        {"own_guards_not_evaluated": k[0], "callers": k[1], "events": n} for k, n in sorted(rows.items())]
+    def total(pred):
+        return sum(n for k, n in rows.items() if pred(*k))
+
+    on_path = ("every", "some")
+    out["ungated_events"] = {
+        "total": sum(rows.values()),
+        "with_a_guard_not_evaluated": total(lambda own, c: own == "yes" or c.startswith(on_path)),
+        "with_own_guard_not_evaluated": total(lambda own, c: own == "yes"),
+        "with_guard_not_evaluated_on_every_caller_path": total(lambda own, c: c.startswith("every")),
+        "with_guard_not_evaluated_on_some_caller_path": total(lambda own, c: c.startswith("some")),
+        "no_guard_not_evaluated_and_every_path_followed_to_an_entry_function":
+            total(lambda own, c: own == "no" and c == WHOLE_PATHS),
+        "no_guard_not_evaluated_on_the_part_seen_and_callers_not_all_seen":
+            total(lambda own, c: own == "no" and not c.startswith(on_path) and c not in (WHOLE_PATHS, NO_FUNCTION)),
+        "operations_of_the_model_without_a_call": total(lambda own, c: c == NO_FUNCTION),
+    }
+
+    # gated events by the counted rules that their configuration guards rest on
+    rules = {}
+    for e in events:
+        st = _status(e)
+        if st not in GATED:
+            continue
+        names = set()
+        for g, _w in _config_guards(e):
+            names |= set(g.get("counts") or {})
+        for name in sorted(names) or [NO_RULE]:
+            rules.setdefault(name, {}).setdefault(st, 0)
+            rules[name][st] += 1
+        if names:
+            rules.setdefault(ANY_RULE, {}).setdefault(st, 0)
+            rules[ANY_RULE][st] += 1
+    out["gated_events_by_counted_rule"] = {k: rules[k] for k in sorted(rules)}
+
+    if relations is None:
+        return out
+
+    # relations by the status of each side
+    rows = {}
+    for r in relations:
+        a = r.get("activity") or {}
+        k = tuple(NO_EVENT if a.get(side) is None else str(a[side]) for side in ("provider", "consumer")) + (_status(r),)
+        rows[k] = rows.get(k, 0) + 1
+    out["relations_by_side_status"] = [
+        {"provider": k[0], "consumer": k[1], "status": k[2], "relations": n}
+        for k, n in sorted(rows.items(), key=lambda kv: (-kv[1], kv[0]))]
+    on = [k for k in rows if k[2] == "on"]
+    out["on_relations"] = {
+        "total": sum(rows[k] for k in on),
+        "both_sides_on": sum(rows[k] for k in on if k[0] == "on" and k[1] == "on"),
+        "one_side_on_other_without_configuration_guards": sum(rows[k] for k in on if "ungated" in k[:2]),
+        "one_side_on_no_provider_event": sum(rows[k] for k in on if k[0] == NO_EVENT),
+    }
+
+    # relations by deciding call
+    rows, by_module = {}, {}
+    for r in relations:
+        st = _status(r)
+        if st not in GATED:
+            continue
+        a = r.get("activity") or {}
+        sides = a.get("decided_by") or []
+        calls, mods, apis, locs, guards = [], [], [], [], []
+        for side in sides:
+            e = ev_by_id.get(r.get(side)) or {}
+            c = _call_of(e)
+            calls.append(str(c[0])); mods.append(str(c[1])); apis.append(str(c[2])); locs.append(c[3])
+            if a.get("status_reason"):
+                n = (a.get("guards_not_evaluated") or {}).get(side)
+                guards.append(f"no configuration guard; not evaluated: {n} guard(s) on the call path")
+            else:
+                guards.append("; ".join(deciding_guards(e)))
+        k = (st, "+".join(sides), " + ".join(calls), " + ".join(mods), " + ".join(apis), " + ".join(locs),
+             " | ".join(guards))
+        rows[k] = rows.get(k, 0) + 1
+        m = by_module.setdefault(st, {})
+        m[k[3]] = m.get(k[3], 0) + 1
+    out["relations_by_deciding_call"] = [
+        {"status": k[0], "decided_by": k[1], "call": k[2], "module": k[3], "api": k[4], "loc": k[5], "guards": k[6],
+         "relations": n}
+        for k, n in sorted(rows.items(), key=lambda kv: (GATED.index(kv[0][0]), -kv[1], str(kv[0])))]
+    out["relations_by_deciding_module"] = {
+        st: dict(sorted(by_module[st].items(), key=lambda kv: (-kv[1], kv[0]))) for st in GATED if st in by_module}
+
+    # app-app dependency rows as connections: one per unordered pair of actors, resource type and key
+    conns = {}
+    dep = [r for r in relations if r.get("level") in DEPENDENCY_LEVELS and r.get("layer") == "app-app"]
+    for r in dep:
+        pair = tuple(sorted((str(r.get("provider_actor")), str(r.get("consumer_actor")))))
+        res = r.get("resource") or {}
+        c = conns.setdefault((pair, str(res.get("type")), str(res.get("key"))),
+                             {"rows": 0, "states": set(), "directions": set(), "statuses": {}})
+        c["rows"] += 1
+        c["states"].add(str(r.get("state")))
+        c["directions"].add(f"{r.get('provider_actor')}>{r.get('consumer_actor')}")
+        c["statuses"][_status(r)] = c["statuses"].get(_status(r), 0) + 1
+    out["app_app_dependencies"] = {
+        "rows": len(dep),
+        "connections": len(conns),
+        "unordered_actor_pairs": len({k[0] for k in conns}),
+        "ordered_actor_pairs": len({(r.get("provider_actor"), r.get("consumer_actor")) for r in dep}),
+        "connections_by_type": _count(conns, lambda k: k[1]),
+        "rows_by_status": _count(dep, _status),
+        "list": [{"actors": list(k[0]), "type": k[1], "key": k[2], "rows": c["rows"], "states": sorted(c["states"]),
+                  "directions": sorted(c["directions"]), "statuses": dict(sorted(c["statuses"].items()))}
+                 for k, c in sorted(conns.items())],
+    }
+    return out
+
+
+def _rows_table(title, rows, cols, note=None):
+    lines = [f"### {title}", ""]
+    if note:
+        lines += [note, ""]
+    lines += ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+    def cell(v):
+        if isinstance(v, list):
+            return ", ".join(str(x) for x in v)
+        if isinstance(v, dict):
+            return ", ".join(f"{k} {n}" for k, n in v.items())
+        return str(v)
+
+    for r in rows:
+        lines.append("| " + " | ".join(cell(r.get(c)) for c in cols) + " |")
+    if not rows:
+        lines.append("| (none) |" + " |" * (len(cols) - 1))
+    return "\n".join(lines) + "\n"
+
+
 def run_report(outdir):
     ev_path = os.path.join(outdir, "events.jsonl")
     if not os.path.exists(ev_path):
@@ -93,11 +325,16 @@ def run_report(outdir):
             "events_status_x_layer": _cross(events, lambda e: (e.get("activity") or {}).get("status") or "ungated",
                                             lambda e: e.get("layer")),
             "guards": {k: v for k, v in (run.get("activity") or {}).items() if k != "evaluator"},
+            "events_with_rows_without_key": sum(1 for e in events if (e.get("resource") or {}).get("rows_without_key")),
         },
         "bound_hits": (run.get("bound_hits") or {}),
         "params": run.get("params"),
         "extractor_params": run.get("extractor_params"),
     }
+    tables = activity_tables(events, relations)
+    for k in ("events_by_deciding_call", "ungated_events", "ungated_events_by_unevaluated_guards",
+              "gated_events_by_counted_rule"):
+        data["activity"][k] = tables[k]
     if relations is not None:
         lev = lambda r: r.get("level")
         data["relations"] = {
@@ -143,7 +380,16 @@ def run_report(outdir):
             "off": [off_row(r) for r in relations if act(r) == "off"],
             "same_actor_by_status": _count(same, act),
             "unprovided_by_status": _count(unprov, act),
+            "by_side_status": tables["relations_by_side_status"],
+            "on_relations": tables["on_relations"],
+            "by_deciding_call": tables["relations_by_deciding_call"],
+            "by_deciding_module": tables["relations_by_deciding_module"],
+            "undecided_by_unevaluated_guards_of_an_ungated_side":
+                ((irun.get("activity") or {}).get("relations_undecided_by_unevaluated_guards_of_an_ungated_side")),
+            "providers_all_off": sum(1 for r in relations
+                                     if ((r.get("checks") or {}).get("providers_off") or {}).get("all")),
         }
+        data["relations"]["app_app_dependencies"] = tables["app_app_dependencies"]
         data["same_actor"] = {
             "rows": len(same),
             "counts": (irun.get("counts") or {}).get("same_actor_pairs"),
@@ -152,6 +398,7 @@ def run_report(outdir):
         }
         data["unprovided"] = {
             "total": len(unprov),
+            "by_kind": _count(unprov, lambda r: r.get("kind")),
             "by_type_state": _count(unprov, lambda r: f"{(r.get('resource') or {}).get('type')}.{r.get('state')}"),
             "tolerated": sum(1 for r in unprov if r.get("unmet_pre_tolerated") is True),
             "with_unresolved_providers": sum(1 for r in unprov if r.get("providers_with_unresolved_key")),
@@ -185,12 +432,40 @@ def run_report(outdir):
         md.append(_table("Row correlation", {k: v for k, v in (g.get("correlation") or {}).items()
                                              if not isinstance(v, dict)}))
         md.append(_table("Not correlated, by reason (one count per effect of a call)",
-                         (g.get("correlation") or {}).get("not_correlated_by_reason") or {}))
+                         (g.get("correlation") or {}).get("effects_not_correlated_by_reason") or {}))
+        md.append(_table("Not correlated, by reason (one count per event)",
+                         (g.get("correlation") or {}).get("events_not_correlated_by_reason") or {}))
+        up = g.get("unpinned_guard_reads") or {}
         md.append(f"Guards whose operands the extractor cut at guard_depth: {g.get('guards_cut_by_guard_depth')} "
-                  f"in {g.get('calls_with_guard_cut_by_guard_depth')} calls. Initial zeros left out of verdicts "
-                  f"(the copy is proven to run for the row): {g.get('initial_zero_sources_dropped')}; kept as a "
-                  f"possible value: {g.get('initial_zero_sources_kept')}. Bound hits: {g.get('bound_hits')}.\n")
-        md.append(_table("Events with a guard that rests on a counted rule", g.get("events_by_counted_rule") or {}))
+                  f"in {g.get('calls_with_guard_cut_by_guard_depth')} calls. Counted while each guard is evaluated "
+                  f"without pinned rows (sources, not events): initial zeros left out of verdicts (the copy is "
+                  f"proven to run for the row) {up.get('initial_zero_sources_dropped')}; kept as a possible value "
+                  f"{up.get('initial_zero_sources_kept')}. Bound hits: {g.get('bound_hits')}.\n")
+        md.append(_table("Events with a guard that rests on a counted rule (all events)",
+                         g.get("events_by_counted_rule") or {}))
+        md.append(_cross_table("Gated events by the counted rules of their configuration guards (an event is in "
+                               "every row whose rule one of its guards rests on)",
+                               a["gated_events_by_counted_rule"], list(GATED)))
+        md.append(f"`{NO_RULE}`: no configuration guard of the event reads a copied location or rests on an "
+                  f"assumption that is counted; the guards read configuration objects where they are defined, or "
+                  f"got no value. `{ANY_RULE}` and `{NO_RULE}` add up to the gated events.\n")
+        md.append(_rows_table("Gated events by deciding call", a["events_by_deciding_call"],
+                              ["status", "call", "api", "loc", "guards", "events"],
+                              "The guards named are those whose verdict gives the status (fails for off, holds for "
+                              "on). One row per call and set of guards; `events` counts key alternatives and actors."))
+        ue = a["ungated_events"]
+        md.append(_rows_table("Ungated events by the guards that were not evaluated",
+                              a["ungated_events_by_unevaluated_guards"],
+                              ["own_guards_not_evaluated", "callers", "events"],
+                              f"Ungated events: {ue['total']}. With a guard that was not evaluated: "
+                              f"{ue['with_a_guard_not_evaluated']} (own call {ue['with_own_guard_not_evaluated']}, "
+                              f"every caller path {ue['with_guard_not_evaluated_on_every_caller_path']}, some caller "
+                              f"path {ue['with_guard_not_evaluated_on_some_caller_path']}; an event can be in two of "
+                              f"these). No such guard and every caller path followed to an entry function: "
+                              f"{ue['no_guard_not_evaluated_and_every_path_followed_to_an_entry_function']}. No such "
+                              f"guard on the part that was seen, callers not all seen: "
+                              f"{ue['no_guard_not_evaluated_on_the_part_seen_and_callers_not_all_seen']}. Operations "
+                              f"of the model (no call, no guard): {ue['operations_of_the_model_without_a_call']}."))
         c = g.get("callers") or {}
         if c:
             md.append("### Guards in the callers\n")
@@ -200,10 +475,23 @@ def run_report(outdir):
             md.append(_table("Configuration guards of call sites by verdict",
                              c.get("configuration_guards_by_verdict") or {}))
             md.append(_table("Events whose status the callers changed", c.get("events_changed") or {}))
-            md.append(_table("Effects whose function has callers that are not all known, by reason",
-                             c.get("effects_without_known_callers_by_reason") or {}))
-            md.append(f"Effects with guards in the callers: {c.get('effects_with_caller_guards')}. "
-                      f"Bound hits: {c.get('bound_hits')}.\n")
+            md.append(f"In entry functions (nothing is above them): {c.get('functions_that_are_entry_functions')} "
+                      f"functions, {c.get('effects_in_entry_functions')} effects, "
+                      f"{c.get('events_in_entry_functions')} events.\n")
+            for unit in ("functions", "effects", "events"):
+                md.append(_table(f"{unit.capitalize()} whose callers are not all known, by reason "
+                                 f"(one count per {unit[:-1]})",
+                                 c.get(f"{unit}_without_known_callers_by_reason") or {}))
+            md.append(f"With guards in the callers: {c.get('effects_with_caller_guards')} effects, "
+                      f"{c.get('events_with_caller_guards')} events. With a guard that was not evaluated on some "
+                      f"caller path, beside a path without guards: "
+                      f"{c.get('effects_with_unevaluated_guard_on_some_caller_path')} effects, "
+                      f"{c.get('events_with_unevaluated_guard_on_some_caller_path')} events. Below a call chain cut "
+                      f"at caller_guard_depth: {c.get('effects_below_caller_guard_depth')} effects, "
+                      f"{c.get('events_below_caller_guard_depth')} events. With a caller path that does not end at "
+                      f"an entry function: {c.get('effects_with_caller_paths_not_followed')} effects, "
+                      f"{c.get('events_with_caller_paths_not_followed')} events. Bound hits (one per function, "
+                      f"actor and depth at which the walk stopped): {c.get('bound_hits')}.\n")
     u = data["unresolved"]
     md.append(f"## Unresolved keys ({u.get('keys')})\n")
     md.append(_table("By reason (first reason of each key)", u.get("by_reason") or {}))
@@ -222,10 +510,33 @@ def run_report(outdir):
         md.append(_table("Why a resource dependency is not a required candidate", r["not_required_because"]))
         md.append(f"Relations with removals attached: {r['with_removals']}. "
                   f"Actor pairs with a resource dependency: {r['actor_pairs']}.\n")
+        aa = r["app_app_dependencies"]
+        md.append(_rows_table("App-app dependencies as connections", aa["list"],
+                              ["actors", "type", "key", "rows", "states", "directions", "statuses"],
+                              f"Dependency rows between two applications: {aa['rows']}. One connection is one "
+                              f"unordered pair of actors with one resource type and key: {aa['connections']} "
+                              f"connections between {aa['unordered_actor_pairs']} unordered pairs of applications "
+                              f"({aa['ordered_actor_pairs']} ordered pairs). A connection has one row for each state "
+                              f"and direction."))
         ra = r["activity"]
         md.append("### Relations by activity status\n")
         md.append("A relation is `off` when the event of one side is off with the default configuration. "
-                  "Off relations stay in relations.jsonl and keep their level.\n")
+                  "Off relations stay in relations.jsonl and keep their level. A relation is `on` when the sides "
+                  "that have configuration guards are on; a side without configuration guards confirms nothing.\n")
+        onr = ra["on_relations"]
+        md.append(_rows_table("Relations by the status of each side", ra["by_side_status"],
+                              ["provider", "consumer", "status", "relations"],
+                              f"On relations: {onr['total']}. Both sides on: {onr['both_sides_on']}. One side on and "
+                              f"the other without configuration guards: "
+                              f"{onr['one_side_on_other_without_configuration_guards']}. Made undecided by guards "
+                              f"that were not evaluated on the path of a side without configuration guards: "
+                              f"{ra['undecided_by_unevaluated_guards_of_an_ungated_side'] or {}}."))
+        md.append(_rows_table("Gated relations by deciding call", ra["by_deciding_call"],
+                              ["status", "decided_by", "call", "api", "loc", "guards", "relations"],
+                              "The call of the side that gives the status. A relation that both sides decide is one "
+                              "row with both calls."))
+        md.append(_cross_table("Gated relations by the module of the deciding call",
+                               ra["by_deciding_module"]))
         md.append(_cross_table("Activity status by level", ra["status_x_level"]))
         md.append(_cross_table("Activity status by layer", ra["status_x_layer"]))
         lines = ["### Activity status by level and layer", "", "| status | level | layer | count |", "|---|---|---|---:|"]
@@ -254,6 +565,11 @@ def run_report(outdir):
         md.append(_table("By resource type", s["by_type"]))
         p = data["unprovided"]
         md.append(f"## Consumers without a provider in the configuration ({p['total']})\n")
+        md.append(_table("By kind (no_provider: no event provides the state; providers_without_actor: the "
+                         "tool found no actor for the providing events, which does not say that their code is "
+                         "not run; providers_off: every provider has an actor and is off with the default "
+                         "configuration; providers_off_or_without_actor: the providers that have an actor are "
+                         "off and others have no actor)", p["by_kind"]))
         md.append(f"Tolerated by the API: {p['tolerated']}. With providers whose key is unresolved: "
                   f"{p['with_unresolved_providers']}.\n")
         md.append(_table("By resource type and state", p["by_type_state"]))

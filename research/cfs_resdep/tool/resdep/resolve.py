@@ -2,16 +2,18 @@
 configuration and writes events.jsonl (design.md 3.7)."""
 
 import os
+import re
 import time
 
 from . import VERSION
 from .config import APP, CORE, IDENT, build_config
 from .contexts import Contexts
 from .facts import FactsSet, clean_file
-from .guards import NO_GUARDS, STATUSES, GuardEvaluator
+from .guards import NO_GUARDS, STATUSES, GuardEvaluator, chain_vars
 from .model import Model
 from .params import make as make_params
-from .startup import ENTRY_TYPES, load_modules_json, parse_startup
+from .startup import (ENTRY_TYPES, load_manifest, load_modules_json, not_analysed_modules, parse_startup,
+                      source_names)
 from .util import sha256_file, write_json, write_jsonl
 from .values import CAT_EMPTY, CATEGORIES, Evaluator, Vals
 
@@ -28,16 +30,91 @@ def _reasons_text(reasons):
 
 
 def _rows_without_key(vals, shown):
-    """Record of the rows whose key value is zero or the empty string, for an event whose key lost such
-    alternatives: the rows name no resource and give no event of their own (no key is made up for them)."""
+    """(rows without key, zero values read) for an event whose key lost zero or empty alternatives.
+
+    The rows are those that the dropped alternatives were read from. When nothing else about the key is
+    unresolved they are rows without a key: they name no resource and give no event of their own (no key is
+    made up for them). When the key is unresolved for another reason as well (a table that could not be told
+    apart from others, a run-time value), the tool does not know that the rows are rows of the key: they are
+    recorded as zero values that were read, and nothing is said about what they name."""
     if not vals.empty_rows or not vals.counts.get("zero_alternatives_dropped"):
+        return None, None
+    rows = [_row_text(src, idx) for src, idx in vals.empty_rows]
+    rec = {"count": len(rows), "rows": rows[:shown]}
+    return (None, rec) if vals.reasons else (rec, None)
+
+
+def _row_text(src, idx):
+    return f"{src}[{']['.join(str(i) for i in idx)}]"
+
+
+def _key_rows(vals, value, shown):
+    """Record of the rows of a table image or of an initializer that a key value was read from."""
+    d = vals.rows.get((type(value).__name__, value))
+    if not d:
         return None
-    rows = [f"{src}[{']['.join(str(i) for i in idx)}]" for src, idx in vals.empty_rows]
+    rows = sorted(_row_text(src, idx) for src, idx in d)
     return {"count": len(rows), "rows": rows[:shown]}
 
 
+IMAGE_SOURCE = "default table image "
+
+# name of a loop counter in the facts (design.md 3.10): <function>:iv<header block>:<start>:<step>
+LOOP_COUNTER = re.compile(r"^(.+):iv(\d+):(-?\d+):(-?\d+)$")
+
+
+def counter_name(var):
+    """A variable name without the mark of an extension (:z, :s)."""
+    return var[:-2] if isinstance(var, str) and var.endswith((":z", ":s")) else var
+
+
+def loop_record(call, effect):
+    """What the facts show about the loops around a call that is in a loop (design.md 3.11).
+
+    enclosing:            the header blocks of the loops around the call, innermost first (the facts' `loops`).
+                          Absent when the facts do not list them (facts written before the field existed).
+    counters:             guards of the call that test a loop counter of one of those loops, with the value the
+                          counter is compared with (`bound` is null when that value is not a constant).
+    counters_of_other_loops: guards of the call that test a counter of a loop that is not around the call (a
+                          loop that ended before the call). They say nothing about a repetition of the call.
+    key_index_variables:  the index variables on the path of the key argument, reached without going through
+                          memory.
+    Without `enclosing` every tested counter is listed under `counters`: which of them belong to a loop
+    around the call is then not known."""
+    if not call.get("in_loop"):
+        return None
+    fn = call.get("caller")
+    enclosing = call.get("loops")
+    enclosing = [b for b in enclosing if isinstance(b, int)] if isinstance(enclosing, list) and enclosing else None
+    counters, others = [], []
+    for g in call.get("guards") or []:
+        for var_key, other in (("lvar", "rhs"), ("rvar", "lhs")):
+            var = counter_name(g.get(var_key))
+            m = LOOP_COUNTER.match(var) if isinstance(var, str) else None
+            if not m:
+                continue
+            o = g.get(other)
+            bound = o.get("s", o.get("v")) if isinstance(o, dict) and o.get("k") == "int" else None
+            rec = {"var": var, "header": int(m.group(2)), "op": g.get("op"), "taken": g.get("taken"),
+                   "bound": bound, "side": "lhs" if var_key == "lvar" else "rhs", "site": _loc(g.get("site"))}
+            if enclosing is None or (m.group(1) == fn and rec["header"] in enclosing):
+                counters.append(rec)
+            else:
+                others.append(rec)
+    kf = effect.key
+    kav = next((a.get("value") for a in call.get("args") or [] if a.get("index") == kf.get("index")), None) \
+        if kf.get("kind") == "arg" else None
+    kvars = sorted({counter_name(v) for v in chain_vars(kav)}) if kav is not None else []
+    out = {"counters": counters, "key_index_variables": kvars}
+    if enclosing is not None:
+        out["enclosing"] = enclosing
+        if others:
+            out["counters_of_other_loops"] = others
+    return out
+
+
 class Pass4:
-    def __init__(self, model, facts, config, contexts, params):
+    def __init__(self, model, facts, config, contexts, params, module_sources=None):
         self.model = model
         self.facts = facts
         self.config = config
@@ -50,6 +127,25 @@ class Pass4:
         self.unresolved = []
         self.apis_not_in_model = {}
         self.non_api_skipped = []
+        # {module name: names of its sources inside the bitcode}, from the manifest
+        self.module_sources = module_sources or {}
+
+    def source_images(self, texts):
+        """The table images that source texts ("default table image <table>", with or without a row) name:
+        table name, module of the image, object and the source files of that module. This is what ties a key
+        or a guard value to a file of the mission configuration."""
+        out, seen = [], set()
+        for t in texts:
+            if not isinstance(t, str) or not t.startswith(IMAGE_SOURCE):
+                continue
+            table = t[len(IMAGE_SOURCE):].split("[", 1)[0]
+            for img in self.ev.images.get(table) or []:
+                if (table, img["module"]) in seen:
+                    continue
+                seen.add((table, img["module"]))
+                out.append({"table": table, "module": img["module"], "object": img["object"],
+                            "files": list(self.module_sources.get(img["module"]) or [])})
+        return out
 
     def actor_kind(self, actor):
         return self.config.actor_kind(actor) if actor else None
@@ -68,7 +164,7 @@ class Pass4:
         res = vals.resolution()
         keys = [a.value for a in alts]
         partial = _reasons_text(vals.reasons) if alts else None
-        without = _rows_without_key(vals, self.params["guard_values_shown"])
+        without, zero_read = _rows_without_key(vals, self.params["guard_values_shown"])
         if not alts:
             reasons = list(vals.reasons)
             dropped = vals.counts.get("zero_alternatives_dropped", 0)
@@ -81,13 +177,20 @@ class Pass4:
             ev = dict(base)
             ev["id"] = base["id"]
             empty = reasons[0][0] == CAT_EMPTY
+            # the count is of distinct values (the empty string is one value however many rows have it)
+            suffix = f": {dropped} distinct value(s) dropped" + (f", in {without['count']} row(s)" if without else "")
             ev["resource"] = {"type": effect.resource, "key": None, "resolution": "unknown", "source": None,
-                              "alts": [], "why_unknown": _reasons_text(reasons) + (f": {dropped} dropped" if empty else ""),
+                              "alts": [], "why_unknown": _reasons_text(reasons) + (suffix if empty else ""),
                               "reasons": [{"category": c, "detail": d} for c, d in (reasons if empty else vals.reasons)]}
             if dropped:
                 ev["resource"]["counts"] = dict(vals.counts)
             if without:
                 ev["resource"]["rows_without_key"] = without
+                images = self.source_images(without["rows"])
+                if images:
+                    ev["resource"]["source_images"] = images
+            if zero_read:
+                ev["resource"]["zero_values_read"] = zero_read
             ev.update(extra)
             self.events.append(ev)
             self.unresolved.append({"event": ev["id"], "api": base.get("api"), "non_api_op": base.get("non_api_op"),
@@ -106,6 +209,15 @@ class Pass4:
                 ev["resource"]["counts"] = dict(vals.counts)
             if without:
                 ev["resource"]["rows_without_key"] = without
+            if zero_read:
+                ev["resource"]["zero_values_read"] = zero_read
+            krows = _key_rows(vals, a.value, self.params["guard_values_shown"])
+            if krows:
+                ev["resource"]["key_rows"] = krows
+            images = self.source_images([a.source] + (krows["rows"] if krows else [])
+                                        + (without["rows"] if without else []))
+            if images:
+                ev["resource"]["source_images"] = images
             ev.update(extra)
             self.events.append(ev)
 
@@ -140,6 +252,10 @@ class Pass4:
                             "in_loop": bool(call.get("in_loop")), "result": call.get("result"),
                             "loc": _loc(call.get("site")),
                         }
+                        loop = loop_record(call, effect)
+                        if loop:
+                            extra["loop"] = loop
+                        extra["call_paths"] = self.ge.call_paths(m, call["caller"])
                         self.emit(base, effect, vals, extra, (m, call, effect, actor))
 
     def non_api_events(self):
@@ -250,9 +366,16 @@ def run_resolve(model_dir, facts_dir, modules_path, startup_path, outdir, params
     facts = FactsSet.load(facts_dir)
     modules_json = load_modules_json(modules_path)
     entries = parse_startup(startup_path)
-    config = build_config(entries, modules_json, facts, model, params)
+    manifest = load_manifest(modules_path)
+    config = build_config(entries, modules_json, facts, model, params, not_analysed_modules(manifest))
     ctx = Contexts(facts, config, model, params).build()
-    p4 = Pass4(model, facts, config, ctx, params).run()
+    module_sources = {}
+    for name, m in modules_json.items():
+        names = source_names(manifest, m)
+        module_sources[name] = names
+        if m.get("kind") == "table":
+            module_sources.setdefault("tables/" + name, names)
+    p4 = Pass4(model, facts, config, ctx, params, module_sources).run()
 
     os.makedirs(outdir, exist_ok=True)
     write_jsonl(os.path.join(outdir, "events.jsonl"), p4.events)
@@ -279,6 +402,7 @@ def run_resolve(model_dir, facts_dir, modules_path, startup_path, outdir, params
         "apis_not_in_model": dict(sorted(p4.apis_not_in_model.items())),
         "non_api_ops_skipped": p4.non_api_skipped,
         "configuration_problems": config.problems,
+        "modules_not_analysed": config.not_analysed,
         "context_problems": ctx.problems,
         "table_image_problems": p4.ev.image_problems,
     }

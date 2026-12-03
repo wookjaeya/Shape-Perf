@@ -676,5 +676,62 @@ class Callers(unittest.TestCase):
         f.run()
         self.assertEqual(f.act(cid)["status"], "ungated")
 
+    # ---- a guard that was not evaluated counts on the path it is on, in whichever function it stands
+
+    def _layout(self, outer, inner, more=None):
+        f = self.fix()
+        known = lambda v: GUARD(f.mode(), "eq", I(v))
+        unknown = GUARD(ADDR("@GAMMA_Data", F(3)), "ne", I(0, 64))  # an address compared: not evaluated
+        pick = {"K": known(3), "X": known(4), "U": unknown}
+        f.g.call("GAMMA_Loop", "GAMMA_Send", guards=[pick[c] for c in outer])
+        if more is not None:
+            f.g.call("GAMMA_Main", "GAMMA_Send", guards=[pick[c] for c in more])
+        cid = f.share([pick[c] for c in inner], caller="GAMMA_Send")
+        f.run()
+        return f, cid
+
+    def test_unevaluated_guard_on_either_side_of_the_call(self):
+        for outer, inner, want in (("", "KU", "undecided"), ("U", "K", "undecided"), ("K", "U", "undecided"),
+                                   ("U", "X", "off"), ("X", "U", "off"), ("U", "", "ungated"),
+                                   ("KU", "", "undecided"), ("KU", "K", "undecided")):
+            f, cid = self._layout(outer, inner)
+            a = f.act(cid)
+            self.assertEqual(a["status"], want, (outer, inner))
+            self.assertNotIn("_status_before_unevaluated", a)
+            if want == "undecided":
+                self.assertIn("not evaluated", a["status_reason"], (outer, inner))
+                rel = [r for r in f.out["relations"] if r["consumer"].startswith(cid)]
+                self.assertTrue(rel and all(r["activity"]["status"] == "undecided" for r in rel), (outer, inner))
+        f, cid = self._layout("U", "K")
+        self.assertEqual(f.act(cid)["callers"]["guards_not_evaluated"], 1)
+
+    def test_unevaluated_guard_on_one_of_two_paths(self):
+        # reached through the path whose guards all hold: the other path does not take that away
+        f, cid = self._layout("U", "K", more="K")
+        self.assertEqual(f.act(cid)["status"], "on")
+        f, cid = self._layout("KU", "", more="K")
+        self.assertEqual(f.act(cid)["status"], "on")
+        # both paths have a guard that was not evaluated
+        f, cid = self._layout("U", "K", more="KU")
+        self.assertEqual(f.act(cid)["status"], "undecided")
+        # one path is off, the other has a guard that was not evaluated
+        f, cid = self._layout("X", "K", more="U")
+        self.assertEqual(f.act(cid)["status"], "undecided")
+        # a path without any guard leaves the callee as it is
+        f, cid = self._layout("U", "K", more="")
+        self.assertEqual(f.act(cid)["status"], "on")
+        self.assertNotIn("callers", f.act(cid))
+
+    def test_unevaluated_guard_two_levels_up(self):
+        f = self.fix()
+        f.g.fn("GAMMA_Mid", linkage="internal")
+        f.g.call("GAMMA_Loop", "GAMMA_Mid", guards=[GUARD(ADDR("@GAMMA_Data", F(3)), "ne", I(0, 64))])
+        f.g.call("GAMMA_Mid", "GAMMA_Send", guards=[GUARD(f.mode(), "eq", I(3))])
+        cid = f.share([], caller="GAMMA_Send")
+        f.run()
+        a = f.act(cid)
+        self.assertEqual((a["status"], a["callers"]["own_status"]), ("undecided", "ungated"))
+
+
 if __name__ == "__main__":
     unittest.main()

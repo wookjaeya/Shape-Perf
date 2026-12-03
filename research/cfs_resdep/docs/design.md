@@ -305,9 +305,10 @@ Pass 5 의 출력.
 호출한 쪽의 조건. API 호출이 든 함수의 호출 지점이 모두 그 모듈 안의 직접 호출이면, 호출 지점의 `guards` 를 같은 방법으로 평가해 사건에 더한다(`activity.callers`).
 
 - 호출 지점을 모두 아는 경우만이다. 주소가 잡힌 함수, 진입 함수, 다른 모듈에서 불리는 함수, 호출 지점이 없는 함수는 보지 않는다(까닭별 수 `callers.effects_without_known_callers_by_reason`).
-- 호출 지점이 여럿이면 가장 너그러운 것을 쓴다(`ungated` > `on` > `some` > `undecided` > `off`). 조건 없는 호출 지점이 하나라도 있으면 호출한 쪽은 아무 말도 하지 않는다.
+- 판정의 단위는 호출 경로다. 경로는 API 호출이 든 함수에서 한도까지 거슬러 오른 호출 지점의 사슬 하나이고, 그 위의 조건(자기 함수의 것과 각 호출 지점의 것)은 모두 통과해야 한다. 경로의 상태는 `off` > `undecided` > `some` > `on` > `ungated` 순으로 합친다.
+- 평가하지 못한 조건은 그것이 놓인 경로 전체에 센다. 자기 함수에 있든 호출한 쪽에 있든 같다. 구성 조건이 모두 `holds` 인 경로에 평가하지 못한 조건이 하나라도 있으면 그 경로는 `on` 이 아니라 `undecided` 다(`status_reason`, 호출한 쪽에서 온 수는 `callers.guards_not_evaluated`).
+- 경로가 여럿이면 함수는 그 가운데 어느 것으로든 불리므로 가장 너그러운 경로를 쓴다(`ungated` > `on` > `some` > `undecided` > `off`). 조건도 없고 평가하지 못한 조건도 없는 경로가 하나라도 있으면 호출한 쪽은 아무 말도 하지 않는다.
 - 위로 `caller_guard_depth` 단계까지 본다(닿은 수를 센다).
-- 사건의 상태는 자기 조건의 상태와 호출한 쪽 상태를 함께 만족해야 하는 것으로 합친다(`off` > `undecided` > `some` > `on` > `ungated`).
 - 호출한 쪽의 조건에는 행 대응을 하지 않는다. 키의 행과 호출한 쪽 조건의 행이 같다는 증명이 없으므로, 섞여 있으면 `some` 이다.
 
 행 대응의 증명 규칙. 키의 대안과 조건의 값이 같은 테이블의 행에서 올 때, 대응을 가정하지 않는다.
@@ -348,7 +349,7 @@ Pass 5 의 출력.
 ```
 
 - `ungated`: 구성 조건이 하나도 없다. `off`: 구성 조건 하나 이상이 `fails`. `on`: 구성 조건이 있고 모두 `holds`. 그 밖은 `undecided`(하나라도 `undecided`) 또는 `some`.
-- 구성 조건이 모두 `holds` 여도 평가하지 못한 조건(`guards_not_evaluated`)이 있으면 `on` 이 아니라 `undecided` 다(`status_reason`). 그 조건이 성립하지 않는 구성 조건일 수 있기 때문이다. `off` 는 그대로다. 구성 조건이 없으면 `ungated` 로 남고 `guards_not_evaluated` 에 수가 남는다.
+- 구성 조건이 모두 `holds` 여도 호출 경로 위에 평가하지 못한 조건(자기 함수의 `guards_not_evaluated`, 호출한 쪽의 `callers.guards_not_evaluated`)이 있으면 `on` 이 아니라 `undecided` 다(`status_reason`). 그 조건이 성립하지 않는 구성 조건일 수 있기 때문이다. `off` 는 그대로다. 구성 조건이 없으면 `ungated` 로 남고 `guards_not_evaluated` 에 수가 남는다.
 - `callers` 가 있으면 `status` 는 자기 조건과 호출한 쪽을 합친 것이고, `callers.own_status` 가 자기 조건만의 상태다.
 - `guards` 에는 구성 조건만 든다. 값은 `guard_values_shown` 개까지 적고 넘으면 `values_total` 에 수를 적는다. `other_writers` 는 `guard_writers_shown` 개까지다.
 - 키 대안마다 나뉜 사건(`x#4/k0`)은 행 대응이 증명되면 대안마다 상태가 다를 수 있다.

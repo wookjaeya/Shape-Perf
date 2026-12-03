@@ -27,6 +27,7 @@ STATUSES = (ON, OFF, SOME, UNDECIDED, UNGATED)
 RUNTIME_CATS = (CAT_RUNTIME, CAT_EXTERNAL, CAT_PARAM, CAT_CONTEXT)
 COMPARE = ("eq", "ne", "lt", "le", "gt", "ge")
 CONFIG_PREFIXES = ("default table image ", "initializer of ")
+RAW = "_status_before_unevaluated"  # private to this module, never written out
 CAT_STATE = "program state"
 CAT_CHOICE = "constant chosen by control flow"
 CAT_VALUE = "value not evaluated"
@@ -787,7 +788,7 @@ class GuardEvaluator:
                     c["events_changed"][f"{act['status']} -> {new['status']}"] = \
                         c["events_changed"].get(f"{act['status']} -> {new['status']}", 0) + 1
                 out[k] = new
-        return out
+        return {k: {f: v for f, v in act.items() if f != RAW} for k, act in out.items()}
 
     def _own_activities(self, module, call, effect, actor, alt_values):
         recs = self.call_guards(module, call, actor)
@@ -938,12 +939,11 @@ class GuardEvaluator:
                      UNDECIDED if any(s == UNDECIDED for s in row_statuses) else SOME
         else:
             status = status_of(verdicts)
-        note = None
-        if status == ON and unevaluated:
-            # a guard that could not be evaluated may be a configuration guard that fails
-            status, note = UNDECIDED, f"{unevaluated} guard(s) of the call were not evaluated"
+        # a guard that could not be evaluated may be a configuration guard that fails
+        raw, status = status, path_status(status, unevaluated)
+        note = f"{unevaluated} guard(s) of the call were not evaluated" if status != raw else None
         wshown = self.params["guard_writers_shown"]
-        act = {"status": status, "basis": "; ".join(basis) if basis else None, "guards": guards,
+        act = {"status": status, RAW: raw, "basis": "; ".join(basis) if basis else None, "guards": guards,
                "other_writers": writers[:wshown]}
         if len(writers) > wshown:
             act["other_writers_total"] = len(writers)
@@ -973,8 +973,11 @@ class GuardEvaluator:
 
     def caller_part(self, module, fn, actor, depth=1, seen=()):
         """What the guards in the callers of `fn` say (design.md 3.10): None when they say nothing, else
-        {"status", "sites", "guards", "writers", "basis"}. The function is reached through any of its call
-        sites, so the status is the most permissive one of the sites."""
+        {"status", "paths", "sites", "guards", "writers", "basis"}. A path is one chain of call sites up to
+        the bound: (status of its configuration guards, number of its guards that were not evaluated). The
+        guards of one path must all let the call through; the function is reached through any path. The
+        paths are kept apart because a guard that was not evaluated counts against the path it is on, in
+        whichever function of the path it stands."""
         ck = (module.name, fn, actor, depth)
         if ck in self.caller_cache:
             return self.caller_cache[ck]
@@ -991,7 +994,7 @@ class GuardEvaluator:
             st["recursive_call_chains"] += 1
         else:
             rank = {OFF: 0, UNDECIDED: 1, SOME: 2, ON: 3, UNGATED: 4}
-            best, guards, writers, basis = None, [], [], []
+            paths, guards, writers, basis = [], [], [], []
             for c in sites:
                 env = Env(module, c["caller"], actor, 0, None, None, True)
                 self.test_fns.append(c["caller"])
@@ -1009,10 +1012,12 @@ class GuardEvaluator:
                         if r["kind"] == "configuration":
                             st["configuration_guards_by_verdict"][r["verdict"]] += 1
                 act = self._activity([[r] for r in recs], recs)
-                status = act["status"]
+                here = (act[RAW], act.get("guards_not_evaluated", 0))
                 up = self.caller_part(module, c["caller"], actor, depth + 1, tuple(seen) + (fn,))
+                for path in ([and_path(here, x) for x in up["paths"]] if up is not None else [here]):
+                    if path not in paths:
+                        paths.append(path)
                 if up is not None:
-                    status = and_status(status, up["status"])
                     guards += [g for g in up["guards"] if g not in guards]
                     writers += [w for w in up["writers"] if w not in writers]
                     basis += [b for b in up["basis"] if b not in basis]
@@ -1021,10 +1026,11 @@ class GuardEvaluator:
                     guards.append(g)
                     basis += [b for b in g.get("basis") or [] if b not in basis]
                 writers += [w for w in act["other_writers"] if w not in writers]
-                if best is None or rank[status] > rank[best]:
-                    best = status
-            if best is not None and best != UNGATED:
-                out = {"status": best, "sites": len(sites), "guards": guards, "writers": writers, "basis": basis}
+            # a path without configuration guards and without unevaluated ones leaves the callee as it is
+            if paths and (UNGATED, 0) not in paths:
+                best = max((path_status(*p) for p in paths), key=rank.get)
+                out = {"status": best, "paths": paths, "sites": len(sites), "guards": guards, "writers": writers,
+                       "basis": basis}
         self.caller_cache[ck] = out
         return out
 
@@ -1034,10 +1040,19 @@ class GuardEvaluator:
             return act
         act = dict(act)
         own = act["status"]
-        act["status"] = and_status(own, part["status"])
+        mine = (act[RAW], act.get("guards_not_evaluated", 0))
+        rank = {OFF: 0, UNDECIDED: 1, SOME: 2, ON: 3, UNGATED: 4}
+        status, path = max(((path_status(*p), p) for p in (and_path(mine, x) for x in part["paths"])),
+                           key=lambda sp: (rank[sp[0]], -sp[1][1]))
+        act["status"] = status
+        act.pop("status_reason", None)
+        if status != path[0]:
+            act["status_reason"] = f"{path[1]} guard(s) on the call path were not evaluated"
         shown = self.params["guard_writers_shown"]
         act["callers"] = {"status": part["status"], "own_status": own, "call_sites": part["sites"],
                           "guards": part["guards"]}
+        if path[1] - mine[1]:
+            act["callers"]["guards_not_evaluated"] = path[1] - mine[1]
         basis = [b for b in (act.get("basis") or "").split("; ") if b]
         basis += [b for b in part["basis"] if b not in basis]
         act["basis"] = "; ".join(basis) if basis else None
@@ -1104,6 +1119,16 @@ def and_status(a, b):
         if s in (a, b):
             return s
     return UNGATED
+
+
+def and_path(a, b):
+    """Two parts of one call path, each (status, guards not evaluated)."""
+    return and_status(a[0], b[0]), a[1] + b[1]
+
+
+def path_status(status, unevaluated):
+    """Status of a path: `on` needs every guard of the path evaluated."""
+    return UNDECIDED if status == ON and unevaluated else status
 
 
 def widen(v, bits, width, ext):

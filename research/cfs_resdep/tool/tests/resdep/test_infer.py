@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 
 from fixture import ADDR, F, I, LOAD, OUT, RET, S, Case, Mod, core_module
 
@@ -267,6 +268,31 @@ class ProvidersOff(unittest.TestCase):
         self.assertEqual((rows["alpha#q"]["activity"]["status"], rows["delta#q"]["activity"]["status"]),
                          ("off", "ungated"))
         self.assertEqual(out["unprovided"], [])
+
+
+class ProviderRunsBeforeConsumer(unittest.TestCase):
+    """The rule of pass 5 on events (the pass-4 field runs_before_actors is set by the configuration)."""
+
+    @staticmethod
+    def item(actor, kind, before=None):
+        ev = {"actor_kind": kind}
+        if before is not None:
+            ev["runs_before_actors"] = before
+        return SimpleNamespace(ev=ev, actor=actor)
+
+    def test_rule(self):
+        from resdep.infer import provider_runs_before_consumer as rule
+        before = self.item("platform", "platform", True)
+        self.assertTrue(rule(before, self.item("SCH_LAB", "app")))
+        self.assertTrue(rule(before, self.item("CFE_TIME", "core")))
+        # not before: a platform event whose tasks go on, an event without the field, the same actor, a consumer
+        # that is also platform code, an actor that is not known
+        self.assertFalse(rule(self.item("platform", "platform", False), self.item("SCH_LAB", "app")))
+        self.assertFalse(rule(self.item("platform", "platform"), self.item("SCH_LAB", "app")))
+        self.assertFalse(rule(before, self.item("platform", "platform", True)))
+        self.assertFalse(rule(before, self.item(None, None)))
+        # only platform code is covered, whatever else an event says
+        self.assertFalse(rule(self.item("SCH_LAB", "app", True), self.item("HS", "app")))
 
 
 if __name__ == "__main__":

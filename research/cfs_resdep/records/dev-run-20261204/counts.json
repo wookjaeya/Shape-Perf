@@ -1,0 +1,506 @@
+{
+ "activity": {
+  "events_by_status": {
+   "off": 69,
+   "on": 85,
+   "some": 2,
+   "undecided": 2,
+   "ungated": 1548
+  },
+  "events_with_rows_without_key": 43,
+  "gated_events_by_counted_rule": {
+   "(no counted rule)": {
+    "off": 30,
+    "on": 60,
+    "some": 1
+   },
+   "(one or more counted rules)": {
+    "off": 39,
+    "on": 25,
+    "some": 1,
+    "undecided": 2
+   },
+   "constants_of_the_copying_function": {
+    "off": 17
+   },
+   "copies_excluded_by_their_guards": {
+    "off": 19
+   },
+   "copies_of_configuration_values_read": {
+    "off": 38,
+    "on": 25,
+    "some": 1,
+    "undecided": 2
+   },
+   "copy_guards_on_call_results_assumed": {
+    "off": 19,
+    "on": 25,
+    "some": 1
+   },
+   "initial_zero_sources_dropped": {
+    "on": 22
+   },
+   "initial_zero_sources_kept": {
+    "off": 38,
+    "on": 3,
+    "some": 1,
+    "undecided": 2
+   },
+   "writers_that_are_off_calls": {
+    "off": 10
+   },
+   "writes_computed_from_a_cyclic_value": {
+    "off": 4
+   }
+  },
+  "guards": {
+   "bound_hits": {
+    "max_alts": 0,
+    "max_rows": 0
+   },
+   "callers": {
+    "bound_hits": {
+     "caller_guard_depth": 95
+    },
+    "configuration_guards_by_verdict": {
+     "fails": 4,
+     "holds": 4,
+     "some": 2,
+     "undecided": 4
+    },
+    "effects_below_caller_guard_depth": 252,
+    "effects_in_entry_functions": 100,
+    "effects_with_caller_guards": 16,
+    "effects_with_caller_paths_not_followed": 500,
+    "effects_with_unevaluated_guard_on_some_caller_path": 37,
+    "effects_without_known_callers_by_reason": {
+     "no call site of the function in its module": 17,
+     "the function is called from another module": 36,
+     "the function is called through a pointer": 104
+    },
+    "events_below_caller_guard_depth": 386,
+    "events_changed": {
+     "ungated -> off": 4,
+     "ungated -> undecided": 2
+    },
+    "events_in_entry_functions": 158,
+    "events_with_caller_guards": 17,
+    "events_with_caller_paths_not_followed": 639,
+    "events_with_unevaluated_guard_on_some_caller_path": 42,
+    "events_without_known_callers_by_reason": {
+     "no call site of the function in its module": 17,
+     "the function is called from another module": 36,
+     "the function is called through a pointer": 121
+    },
+    "functions_that_are_entry_functions": 15,
+    "functions_without_known_callers_by_reason": {
+     "no call site of the function in its module": 11,
+     "the function is called from another module": 21,
+     "the function is called through a pointer": 38
+    },
+    "guards_by_kind": {
+     "configuration": 14,
+     "not evaluated": 78,
+     "run-time": 1511
+    },
+    "recursive_call_chains": 0
+   },
+   "calls_with_guard_cut_by_guard_depth": 72,
+   "calls_with_guards": 538,
+   "configuration_guards_by_verdict": {
+    "fails": 24,
+    "holds": 7,
+    "some": 6,
+    "undecided": 10
+   },
+   "correlation": {
+    "alternatives_decided_by_rows": 49,
+    "alternatives_not_reproduced": 0,
+    "calls_with_common_variable": 6,
+    "effects_not_correlated_by_reason": {
+     "the guarded value is not tied to the row of the key": 3,
+     "the key is not read through a variable index": 6
+    },
+    "effects_pinned": 6,
+    "effects_with_common_variable": 6,
+    "effects_with_rows_without_key": 1,
+    "events_not_correlated_by_reason": {
+     "the guarded value is not tied to the row of the key": 14,
+     "the key is not read through a variable index": 14
+    },
+    "rows_evaluated": 640
+   },
+   "events_by_counted_rule": {
+    "constants_of_the_copying_function": 17,
+    "copies_excluded_by_their_guards": 19,
+    "copies_of_configuration_values_read": 66,
+    "copy_guards_on_call_results_assumed": 45,
+    "initial_zero_sources_dropped": 22,
+    "initial_zero_sources_kept": 44,
+    "writers_that_are_off_calls": 10,
+    "writes_computed_from_a_cyclic_value": 4
+   },
+   "events_by_status": {
+    "off": 69,
+    "on": 85,
+    "some": 2,
+    "undecided": 2,
+    "ungated": 1548
+   },
+   "guards": 1297,
+   "guards_by_kind": {
+    "configuration": 47,
+    "not evaluated": 12,
+    "run-time": 1238
+   },
+   "guards_cut_by_guard_depth": 96,
+   "not_evaluated_guards_by_reason": {
+    "bound hit: extractor guard_depth": 3,
+    "unsupported pattern: pointer without a recorded writer": 2,
+    "unsupported pattern: read through a pointer of kind 'int'": 2,
+    "value not evaluated: an address is compared": 5
+   },
+   "undecided_by_reason": {
+    "written before the test: the location is written at apps/hs/fsw/src/hs_app.c:N with a value computed from a cyclic value (a read that was being described; the facts do not name it)": 2,
+    "written before the test: the location is written at apps/hs/fsw/src/hs_monitors.c:N in the function of the test": 6,
+    "written before the test: the location is written at apps/sbn/fsw/src/sbn_app.c:N in the function of the test": 2
+   },
+   "unpinned_guard_reads": {
+    "guard_weak_sources_dropped": 119,
+    "initial_zero_sources_dropped": 0,
+    "initial_zero_sources_kept": 37
+   }
+  },
+  "on_relations": {
+   "both_sides_on": 0,
+   "one_side_on_no_provider_event": 3,
+   "one_side_on_other_without_configuration_guards": 260,
+   "total": 263
+  },
+  "relations_by_deciding_module": {
+   "off": {
+    "cf": 3,
+    "hs": 270,
+    "lc": 3
+   },
+   "on": {
+    "ds": 165,
+    "hs": 5,
+    "sbn": 5,
+    "sch_lab": 88
+   },
+   "some": {
+    "sch_lab": 2
+   },
+   "undecided": {
+    "md": 2
+   }
+  },
+  "relations_by_side_status": [
+   {
+    "consumer": "ungated",
+    "provider": "ungated",
+    "relations": 1072,
+    "status": "ungated"
+   },
+   {
+    "consumer": "ungated",
+    "provider": "on",
+    "relations": 188,
+    "status": "on"
+   },
+   {
+    "consumer": "off",
+    "provider": "ungated",
+    "relations": 176,
+    "status": "off"
+   },
+   {
+    "consumer": "ungated",
+    "provider": "(no event)",
+    "relations": 118,
+    "status": "ungated"
+   },
+   {
+    "consumer": "ungated",
+    "provider": "off",
+    "relations": 95,
+    "status": "off"
+   },
+   {
+    "consumer": "on",
+    "provider": "ungated",
+    "relations": 72,
+    "status": "on"
+   },
+   {
+    "consumer": "off",
+    "provider": "(no event)",
+    "relations": 5,
+    "status": "off"
+   },
+   {
+    "consumer": "on",
+    "provider": "(no event)",
+    "relations": 3,
+    "status": "on"
+   },
+   {
+    "consumer": "some",
+    "provider": "ungated",
+    "relations": 2,
+    "status": "some"
+   },
+   {
+    "consumer": "undecided",
+    "provider": "ungated",
+    "relations": 2,
+    "status": "undecided"
+   }
+  ],
+  "relations_by_status": {
+   "off": 276,
+   "on": 263,
+   "some": 2,
+   "undecided": 2,
+   "ungated": 1190
+  },
+  "relations_status_level_layer": {
+   "off": {
+    "association": {
+     "core-app": 209
+    },
+    "resource_dependency": {
+     "core-app": 62
+    },
+    "unknown": {
+     "None": 5
+    }
+   },
+   "on": {
+    "association": {
+     "app-app": 158,
+     "core-app": 36
+    },
+    "resource_dependency": {
+     "app-app": 34,
+     "core-app": 32
+    },
+    "unknown": {
+     "None": 3
+    }
+   },
+   "some": {
+    "resource_dependency": {
+     "core-app": 2
+    }
+   },
+   "undecided": {
+    "resource_dependency": {
+     "core-app": 2
+    }
+   },
+   "ungated": {
+    "association": {
+     "app-app": 233,
+     "core-app": 119,
+     "core-core": 26
+    },
+    "resource_dependency": {
+     "app-app": 50,
+     "core-app": 555,
+     "core-core": 83,
+     "other": 6
+    },
+    "unknown": {
+     "None": 118
+    }
+   }
+  },
+  "relations_undecided_by_unevaluated_guards_of_an_ungated_side": {},
+  "relations_whose_providers_are_all_off": 0,
+  "ungated_events": {
+   "no_guard_not_evaluated_and_every_path_followed_to_an_entry_function": 748,
+   "no_guard_not_evaluated_on_the_part_seen_and_callers_not_all_seen": 697,
+   "operations_of_the_model_without_a_call": 45,
+   "total": 1548,
+   "with_a_guard_not_evaluated": 58,
+   "with_guard_not_evaluated_on_every_caller_path": 11,
+   "with_guard_not_evaluated_on_some_caller_path": 41,
+   "with_own_guard_not_evaluated": 18
+  }
+ },
+ "app_app_dependencies": {
+  "connections": 42,
+  "connections_by_type": {
+   "sb_route": 42
+  },
+  "ordered_actor_pairs": 56,
+  "rows": 84,
+  "rows_by_status": {
+   "on": 34,
+   "ungated": 50
+  },
+  "unordered_actor_pairs": 28
+ },
+ "baselines_compared_tool_relations": {
+  "by_level": {
+   "association": 781,
+   "resource_dependency": 826
+  },
+  "by_type": {
+   "es_app": 326,
+   "es_system_state": 19,
+   "osal_mutex": 6,
+   "osal_task": 10,
+   "osal_timebase": 8,
+   "sb_route": 647,
+   "sb_service": 409,
+   "tbl_service": 182
+  },
+  "left_out": {
+   "no_provider_or_consumer": 126
+  },
+  "relations": 1607
+ },
+ "events": {
+  "by_layer": {
+   "core-service": 369,
+   "library": 51,
+   "platform": 2,
+   "user-app": 1284
+  },
+  "by_resolution": {
+   "may": 483,
+   "must": 1035,
+   "unknown": 188
+  },
+  "by_source": {
+   "arithmetic": 1,
+   "bound": 80,
+   "calling": 73,
+   "constant": 606,
+   "core": 10,
+   "default": 164,
+   "handle": 396,
+   "initializer": 16,
+   "link": 117,
+   "snprintf": 18,
+   "startup": 31,
+   "strcpy": 4,
+   "strncpy": 2
+  },
+  "total": 1706,
+  "without_actor": 133,
+  "without_tasks_by_reason": {
+   "core service code not reached from the service's entries (callers in other modules are not followed)": 68,
+   "not called from any execution context": 22,
+   "not reached from any entry by direct calls": 18,
+   "reached only through indirect calls": 44
+  }
+ },
+ "extractor": {
+  "api_args": 1644,
+  "api_args_cut": {
+   "guard_depth": 0,
+   "max_alts": 1,
+   "max_depth": 11,
+   "max_nodes": 1
+  },
+  "bound_hits": {
+   "guard_depth": 173,
+   "max_alts": 27,
+   "max_depth": 101,
+   "max_nodes": 5
+  },
+  "failed": [],
+  "modules": 77,
+  "wall_seconds": 0.4
+ },
+ "relations": {
+  "actor_pairs_with_dependency": 132,
+  "by_level": {
+   "association": 781,
+   "resource_dependency": 826,
+   "unknown": 126
+  },
+  "not_required_because": {
+   "consumer_called_again": 322,
+   "consumer_callers_not_seen": 139,
+   "consumer_retries": 194,
+   "consumer_tests_unmet_code": 32,
+   "initial_state_satisfies": 65,
+   "other_providers": 29,
+   "provider_runs_before_consumer": 6,
+   "provider_starts_consumer": 15,
+   "unmet_pre_tolerated": 669
+  },
+  "total": 1733,
+  "with_removals": 196
+ },
+ "same_actor": {
+  "association": 3351,
+  "required_candidate": 215,
+  "resource_dependency": 747
+ },
+ "tests": {
+  "baselines": {
+   "detail": null,
+   "executed": 23,
+   "result": "ok",
+   "skipped": 0
+  },
+  "extract": {
+   "detail": null,
+   "executed": 28,
+   "result": "ok",
+   "skipped": 1
+  },
+  "facts_format": {
+   "detail": "facts files checked: 77",
+   "executed": 1,
+   "result": "ok",
+   "skipped": 0
+  },
+  "resdep": {
+   "detail": null,
+   "executed": 200,
+   "result": "ok",
+   "skipped": 0
+  },
+  "total": {
+   "executed": 252,
+   "skipped": 1
+  }
+ },
+ "unprovided": {
+  "by_kind": {
+   "no_provider": 36,
+   "providers_off": 10,
+   "providers_without_actor": 44
+  },
+  "by_type_state": {
+   "es_app.registered": 1,
+   "es_system_state.reached": 6,
+   "osal_mutex.created": 37,
+   "osal_queue.queued": 1,
+   "osal_task.created": 10,
+   "sb_route.published": 31,
+   "sb_route.subscribed": 4
+  },
+  "tolerated": 8,
+  "total": 90,
+  "with_unresolved_providers": 73
+ },
+ "unresolved_keys": 188,
+ "variant_follow_resolved_indirect_calls": {
+  "by_level": {
+   "association": 826,
+   "resource_dependency": 846,
+   "unknown": 125
+  },
+  "events": 1711,
+  "relations": 1797,
+  "without_actor": 116
+ }
+}

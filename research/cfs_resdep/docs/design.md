@@ -121,7 +121,7 @@ SRC :=
   {"bounded_string":AV,"default":AV,"source_size":AV,"dest_size":AV,"fn":...,"site":{...}}  길이 제한 문자열 복사
 ```
 
-- 모델의 `buffer_transforms`는 자원 사건을 만들지 않는 메모리 보조 API를 정의한다. `CFE_SB_MessageStringGet`은 목적 버퍼 시작 위치를 읽을 때 두 길이 한도와 마지막 NUL을 적용해 이름을 구한다. 길이를 모르는 경우, 복사 범위의 일부만 겹치는 경우, 스칼라로 읽는 경우는 값 해소를 보류한다.
+- 모델의 `buffer_transforms`는 자원 사건을 만들지 않는 메모리 보조 API를 정의한다. `CFE_SB_MessageStringGet`은 목적 버퍼 시작 위치를 읽을 때 두 길이 한도와 마지막 NUL을 적용해 이름을 구한다. 길이를 모르는 경우, 복사 쓰기의 위치가 읽는 위치와 정확히 같지 않은 경우(`scope`), 스칼라로 읽는 경우는 값 해소를 보류한다. 다만 문자열을 읽을 때 추출기는 포인터가 가리키는 첫 바이트 하나를 읽는 것으로 보고 그 바이트를 겹치는 쓰기만 모으므로, 복사 뒤에 첫 바이트가 아닌 곳을 덮는 쓰기는 보류되지 않고 보이지도 않는다(아래 "알려진 빈 곳").
 - `CFE_TBL_FileDef`의 첫 필드에 이름이 들어 있는 테이블 객체는 초기값이 전부 0이어도 출력한다. 기본 이미지에 비어 있는 테이블이 있는 경우 그 객체의 구조와 행 수를 볼 수 있다. 익명 LLVM 구조체에서 선두 구조체의 디버그 멤버와 IR 필드의 비트 오프셋·폭이 모두 맞고, 건너뛰는 필드가 모두 `undef`일 때는 명시적으로 삽입된 패딩을 제외한다.
 
 - `LOC.base` 가 `AV` 이면 포인터 값을 거친 접근이다. 예: 테이블 주소를 담은 전역에서 포인터를 읽고, 그 포인터의 `[*].Name` 을 읽는다.
@@ -244,8 +244,8 @@ Pass 5 의 출력.
 - GUARD(3.5): `unsigned`. switch 는 `eq` 와 경우 값의 `phi`. 비교가 아닌 조건은 `lhs != 0`.
 - 모델(3.6): `on_unmet_pre` 는 상태마다 `{returns, events, tolerated, ...}`. 키 꼴 `{arg, normalize|via}`, `{const}`, `{caller: true}`, `{script_field: i}`, `{core_entry_field: F}`, `{through_link: l, of_arg: i}`. `links`(파이프-메시지 ID 구독 연결), `non_api_ops`(API 가 아닌 동작: 기동, 명령, 정리), `codes`, `value_wrappers`.
 - 사건(3.7): `call`, `actor`, `actor_kind`, `function`, `context_reason`, `effect`(`api` 또는 `also[i]`), `when`, `result`, `non_api_op`. id 는 `<call>`, 키 대안마다 `/k<j>`, 라이브러리 코드를 부른 행위자마다 `@<ACTOR>`, `also` 효과마다 `+also<i>`, 모델 동작은 `startup:<줄>:<op>`, `core:<이름>:<op>`, `model:<op>`. `resource` 에 `reasons`, `unresolved_parts`, `counts`.
-- 관계(3.8): `provider_actor`, `consumer_actor`, `provider_op`, `consumer_op`, `removals`, `candidate_providers`(unknown 행). `checks` 에 `other_provider_actors`, `unmet_pre_tolerated`, `consumer_tests_unmet_codes`, `provider_starts_consumer`, `removed_by_non_api_ops`, `not_required_because`. 층 `other`(구성에 없는 행위자), unknown 행은 층 `null`.
-- 필수 후보의 두 검사: 사용 쪽이 결과를 그 상태가 없을 때의 반환 코드와 비교하면(`consumer_tests_unmet_codes`) 그 결과를 따로 다루는 것이라 후보로 올리지 않는다. 제공 동작이 사용 쪽 행위자의 주 task 를 띄우는 동작이면(`provider_starts_consumer`: 모델의 `fn.runs_in: new task` 이고 키가 그 행위자) 순서가 구조로 정해져 있어 후보로 올리지 않는다.
+- 관계(3.8): `provider_actor`, `consumer_actor`, `provider_op`, `consumer_op`, `removals`, `candidate_providers`(unknown 행). `checks` 에 `other_provider_actors`, `unmet_pre_tolerated`, `consumer_tests_unmet_codes`, `provider_starts_consumer`, `provider_runs_before_consumer`, `removed_by_non_api_ops`, `not_required_because`. 층 `other`(구성에 없는 행위자), unknown 행은 층 `null`.
+- 필수 후보의 두 검사: 사용 쪽이 결과를 그 상태가 없을 때의 반환 코드와 비교하면(`consumer_tests_unmet_codes`) 그 결과를 따로 다루는 것이라 후보로 올리지 않는다. 제공 동작이 사용 쪽 행위자의 주 task 를 띄우는 동작이면(`provider_starts_consumer`: 모델의 `fn.runs_in: new task` 이고 키가 그 행위자) 순서가 구조로 정해져 있어 후보로 올리지 않는다. 제공 동작이 플랫폼 시작 task 에서만 도는 플랫폼의 동작이면(`provider_runs_before_consumer`, 4.1 절) 사용 쪽 행위자는 그때 아직 없어 순서가 구조로 정해져 있다. 이 관계는 `resource_dependency` 로 두고 `not_required_because` 에 `provider_runs_before_consumer` 를 적는다.
 - 출력 파일: `unresolved.json`, `contexts.json`, `run.json`(매개변수, 입력 sha256, 한계에 닿은 수), `same_actor.jsonl`, `unprovided.jsonl`, `rows_without_key.jsonl`(3.11 절), `infer_run.json`, `report.md`, `report.json`.
 
 ### 3.10 구성 값으로 본 켜짐·꺼짐 `activity`
@@ -395,6 +395,7 @@ Pass 5 의 출력.
 - 찾기 함수가 돌려준 포인터가 널인가로 갈리는 호출은 그 찾기가 테이블에서 무엇을 찾는지 보지 않는다. CS 의 체크섬 호출 8 개가 여기에 들고 모두 `ungated` 로 나온다. 둘로 갈린다. 앱 쪽 셋(`cs#46`–`cs#48`, `cs_compute.c:307`, `:311`, `:317`)은 기본 앱 테이블의 행이 모두 EMPTY 라서 주기 경로와 명령 경로가 다 닫혀 있다. 테이블 쪽 다섯(`cs#41`–`cs#45`, `cs_compute.c:143`, `:169`, `:191`, `:219`, `:222`)은 기본 테이블의 0 행이 DISABLED 상태의 `SAMPLE_APP.ExampleTable` 이다. 주기 경로는 ENABLED 인 행만 고르므로 닫혀 있고(`cs_utils.c:604`), 이름으로 다시 계산하라는 명령의 경로는 EMPTY 가 아닌 행이면 열려 있다(`cs_utils.c:435-436`, `cs_table_cmds.c:153`). 그래서 테이블 쪽은 "꺼짐" 하나로 말할 수 없고 경로마다 따로 판정해야 한다.
 - 다른 모듈의 술어 함수(`CFE_SB_IsValidMsgId`)는 평가하지 않는다. 그 반환값을 검사하는 조건은 실행 시점 조건이다(TO_LAB, HK, DS 의 구독).
 - 테이블 이름을 루프에서 만드는 경우(MD 의 `DWELL_TABLE%d`)는 어느 이미지인지 정하지 못해 `undecided` 다.
+- 문자열 키를 읽을 때 추출기는 첫 바이트 하나를 읽는 것으로 보고 그 바이트를 겹치는 쓰기만 모은다. 그래서 길이 제한 복사(`CFE_SB_MessageStringGet`)나 `snprintf` 로 만든 버퍼를 뒤에서 첫 바이트가 아닌 곳에 덮는 쓰기(`buf[5] = 'X'`, 같은 버퍼의 `buf + 6` 에 하는 둘째 복사)는 facts 에 없고, 키는 앞 복사의 값 그대로 `must` 로 나온다. 같은 꼴의 fixture 네 개(첫 바이트에 `'\0'`, `snprintf` 뒤의 `buf[5]`, 복사 뒤의 `buf[5]`, 같은 버퍼의 `buf + 6` 에 하는 둘째 복사)에서 모두 앞 복사의 값이 `must` 로 나왔고 실제 키는 "", `OWNERXOne`, `OWNERXOne`, `OWNER.Two` 였다. 첫 바이트 쓰기는 facts 에 있으나 값 0 을 널 대안으로 보아 뺀다(`zero_alternatives_dropped`). 풀이 쪽만 고쳐서는 닫히지 않는다(쓰기가 facts 에 없다). 읽는 범위를 문자열 길이만큼 넓히려면 추출기가 읽을 길이를 알아야 한다. 개발 대상 출력에서 이 꼴이 키를 틀리게 한 곳은 찾지 않았고 확인한 것도 없다. 이 빈 곳은 이번 변경 전의 `snprintf` 에도 있다.
 - 익명 LLVM 초기값의 구조가 다른 경우, 바깥 구조체 필드를 오프셋과 폭으로 대응할 수 있으면 컴파일러가 넣은 채움 멤버를 제외한다. 중첩 구조체의 배치나 디버그 정보가 없는 이미지는 이 방법으로 보정할 수 없다.
 - 키가 행에 달려 있지 않은 사건(서비스 하나의 상태에 대한 것)은 행 대응을 할 수 없어, 행마다 갈리는 조건 아래에서는 `some` 이다. "어느 한 행에서라도 성립하면 호출이 일어난다"로 바꾸어 `on` 이라 하지 않는다. 루프가 모든 행을 돈다는 증명이 없기 때문이다.
 
@@ -585,7 +586,18 @@ Pass 5 의 출력.
 사례에 모델을 적용해 보다가 드러난 빈 곳이다(`docs/case_applicability.md`). 첫 측정 뒤에 다시 본다.
 
 - 기동 문맥(코어를 띄우고 시작 스크립트의 앱을 적재하는 문맥)은 ES 의 문맥으로 둔다(`CFE_ES:startup`).
-- 앱이 넘긴 콜백 함수가 그 앱의 모듈에 정의되어 있으면 그 앱의 문맥으로 둔다(`APP:callback:<함수>`). 플랫폼이 스스로 거는 처리기는 따로 된 행위자 `platform`으로 둔다. PSP 부팅 호출과 기본 모듈 목록을 읽는 간접 호출 형태가 facts에 있고, 해당 목록과 API 초기값이 상수이면 그 행의 `Init`을 플랫폼 진입점으로 둔다.
+- 앱이 넘긴 콜백 함수가 그 앱의 모듈에 정의되어 있으면 그 앱의 문맥으로 둔다(`APP:callback:<함수>`). 플랫폼이 스스로 거는 처리기는 따로 된 행위자 `platform`으로 둔다. 플랫폼 진입점은 PSP 의 기본 모듈 목록에서 읽는다.
+  - 매개변수 `psp_base_modules` 가 읽는 방법을 준다. 대상이 `analysis_params` 로 줄 수 있고 기본값은 cFS PSP 다. `{"global": 목록 전역, "startup_function", "init_function", "dispatch_function", "module_kind", "row_fields": {"Name": i, "Api": j}, "api_fields": {"ModuleType": i, "Init": j}, "evidence": "파일:줄"}`. 기본값은 `CFE_PSP_BASE_MODULE_LIST`, `OS_Application_Startup`, `CFE_PSP_ModuleInit`, `CFE_PSP_ModuleInitList`, 모듈 종류 `psp`, 행 필드 Name 0·Api 1, API 필드 ModuleType 0·Init 2 이고 근거는 `cfe_psp_start.c:391`, `cfe_psp_module.c:94-104,125` 다. `None` 이면 읽지 않는다.
+  - 읽는 조건. 시작 함수·초기화 함수·분배 함수가 그 종류의 모듈에 하나씩 정의되어 있다. 시작 함수에서 초기화 함수로, 초기화 함수에서 분배 함수로 직접 호출이 있다. 분배 함수의 간접 호출이 목록 행의 `Api` 가 가리키는 구조체의 `Init` 칸을 읽는다. 목록과 각 행의 API 전역은 상수다. 이름이 널인 행(0 으로 채운 행)이 목록의 끝이고, 모듈 종류가 0 인 행과 `Init` 이 0 인 행은 분배 함수처럼 건너뛴다.
+  - 간접 호출의 대상이 여러 대안(`phi`)이면 대안마다 본다. 기본 목록은 위의 읽기다. 다른 목록(`GLOBAL_CONFIGDATA.PspModuleList`)은 상수 전역을 따라가 읽고, 첫 행의 이름이 널이면(비어 있으면) 통과하고, 이름이 문자열이거나 첫 행을 읽을 수 없어 비어 있는지 알 수 없으면 문제로 적는다. 그 목록의 모듈은 진입점으로 두지 않는다. 분배 함수의 인자를 읽는 대안은 분배 함수를 부르는 직접 호출의 수가 나머지 대안의 수와 같을 때만 받고, 다르면 문제로 적는다. 읽을 수 없는 대안도 문제로 적는다. 개발 대상은 대안 셋(기본 목록, 비어 있는 확장 목록, 인자)에 직접 호출 둘이다.
+  - 읽지 못한 경우는 모두 `contexts.json` 의 `configuration.problems` 에 `platform start-up:` 으로 시작하는 문제로 남는다(시작 함수가 없음, 목록이나 API 전역이 상수가 아님, 목록에 끝이 없음, 행의 꼴이 다름, 이름이 문자열도 널도 아니라 어디서 끝나는지 모르는 행. 이 행에서 읽기를 멈추고 앞의 행만 쓴다). 매개변수가 객체가 아니거나 필드 위치가 0 이상의 정수가 아니면 `parameter psp_base_modules is incomplete` 로 적는다. 문제 없이 진입점이 없으면 목록이 비어 있는 것이다.
+  - facts 의 `constant` 는 LLVM 의 상수 표시다. 객체의 C 형이 `const` 이고(`typedef const struct` 를 거친 것도 포함) 초기값이 상수이면 켜진다. 그런 객체는 읽기 전용 영역에 있어 쓰는 쪽이 없다. 표시가 없는 전역은 다른 모듈이 쓸 수 있어 facts 가 모든 쓰기를 싣는지 알 수 없으므로, 이 규칙은 `constant` 를 요구한다. `linux_sysmon_DevApi` 는 소스에 `const` 가 보이지 않지만 형 `CFE_PSP_IODriver_API_t` 가 `typedef const struct` 라서(`iodriver_impl.h:48`) 켜진다.
+  - 순서. 시작 함수에서 모듈 초기화 호출(`cfe_psp_start.c:391`) 뒤에 간접 호출이 하나 있고, 그 대상이 상수 전역을 따라 읽혀 시작 행위자(`CFE_ES`)의 코어 서비스 모듈이 정의한 함수(`CFE_ES_Main`, 같은 파일 449 줄)이면 `contexts.json` 의 `configuration.platform_start_order` 에 두 호출의 위치를 남긴다. 가정은 셋이고 같은 곳의 `assumed` 에 글로 남긴다.
+    1. 두 호출은 조건 없이, 반복문 밖에서 실행된다. facts 는 호출의 조건(`guards`)과 반복문(`loops`)을 같은 모듈에 정의된 함수의 직접 호출에만 적는다(3.10 절). 모듈 초기화 호출은 피호출 함수가 다른 모듈에 있을 때, 주 함수 호출은 간접 호출이라서 두 호출에는 그 기록이 없고 도구가 검사하지 못한다. 개발 대상은 소스로 확인했다(위 두 줄). 시작 함수의 모듈이 초기화 함수를 정의하면 그 호출에는 기록이 있으므로 조건이나 반복문이 있을 때 순서를 읽지 않는다.
+    2. 한 함수의 두 호출 가운데 소스에서 뒤에 있는 것이 나중에 실행된다(facts 에 제어 흐름 순서는 없고, 두 호출 사이에 뒤로 가는 점프가 없다고 본다).
+    3. 구성의 모든 앱과 코어 서비스는 이 주 함수가 실행하는 코드가 띄운다(개발 대상은 앱 15 개와 코어 서비스 5 개이고 `actors_started_after` 에 센다).
+    읽지 못하면 `platform start order not established` 문제로 적고 아래 표시를 켜지 않는다.
+  - 순서를 읽었으면 플랫폼 행위자의 사건 가운데 모든 task 가 플랫폼의 시작 task(`platform:startup:...`)인 것에 `runs_before_actors: true` 를 적는다. 플랫폼이 띄운 자식 task 나 콜백에서 도는 사건은 `false` 다. Pass 5 는 이 표시가 있는 제공 사건과 다른, 플랫폼이 아닌 행위자의 사용 사건 사이의 관계에 `checks.provider_runs_before_consumer: true` 를 적는다.
 - 모든 앱에 똑같은 꼴로 생기는 관계는 관계의 수와 함께 꼴의 수를 따로 센다.
 - 관계를 켜고 끄는 조건이 구성 값(테이블 이미지의 필드)이면, 그 값으로 조건을 평가해 "이 구성에서 켜져 있는가"를 관계에 붙인다. 평가하지 못하면 조건을 그대로 남긴다. 계약은 3.10 절이다.
 
@@ -623,6 +635,6 @@ Pass 5 의 출력.
 
 분석의 한계값(값 추적 깊이, 호출 문맥 깊이, `phi` 대안의 수)은 실행 기록에 값과 함께, 그 한계에 닿아 `unknown` 이 된 횟수를 남긴다.
 
-대상이 정하는 매개변수(`core_object_table`, 근거 줄을 바꾸는 `startup_no_entry_evidence`)는 그 대상의 `target.yaml` `analysis_params` 에 근거 줄과 함께 적고, 실행할 때 `--param` 으로 넘긴다. 값은 `run.json` 의 `params` 에 남는다.
+대상이 정하는 매개변수(`core_object_table`, `psp_base_modules`, 근거 줄을 바꾸는 `startup_no_entry_evidence`)는 그 대상의 `target.yaml` `analysis_params` 에 근거 줄과 함께 적고, 실행할 때 `--param` 으로 넘긴다. 값은 `run.json` 의 `params` 에 남는다.
 
 조건 평가의 매개변수도 같다: `guard_initial_zero`(처음 0 을 판정에서 빼는 규칙. 기본값 `drop_when_copy_proven`), `caller_guard_depth`(호출한 쪽을 몇 단계 보는가), `max_rows`(행 조합의 수), `guard_values_shown`, `guard_writers_shown`. 값은 `run.json` 의 `params`, 횟수는 `run.json` 의 `activity` 에 있다(`unpinned_guard_reads` 의 `initial_zero_sources_dropped`, `initial_zero_sources_kept`, `guard_weak_sources_dropped`, 그리고 `bound_hits`, `callers.bound_hits`). 단위는 3.10 절 "수의 단위"에 있다. 추출기의 `guard_depth` 가 조건의 피연산자를 자른 횟수는 `activity.guards_cut_by_guard_depth` 다. `stores` 절과 `calls` 의 `guards` 안에서 잘린 것은 추출기의 `bound_hits` 에 넣지 않는다(그 수는 API 인자와 호출의 guard 에 대한 것으로 둔다).

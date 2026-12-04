@@ -5,6 +5,7 @@ import re
 import time
 
 from . import VERSION
+from .config import PLATFORM
 from .facts import clean_file
 from .model import Model
 from .util import ResdepError, read_jsonl, write_json, write_jsonl
@@ -275,6 +276,16 @@ def provider_starts_consumer(p, c):
     return isinstance(fn, dict) and fn.get("runs_in") == "new task" and str(p.key) == str(c.actor)
 
 
+def provider_runs_before_consumer(p, c):
+    """True when the provider is platform start-up code that ends before the consumer's actor exists: pass 4
+    sets `runs_before_actors` on a platform event whose tasks are all start-up tasks of the platform, when the
+    configuration read that the PSP's start function calls the cFE main function after them (design.md 4.1). The
+    consumer is a different actor that is not the platform. A platform task that goes on running (a child task, a
+    callback) is not covered."""
+    return bool(p.ev.get("runs_before_actors")) and p.ev.get("actor_kind") == PLATFORM and bool(c.actor) \
+        and c.actor != p.actor and c.ev.get("actor_kind") not in (None, PLATFORM)
+
+
 ACTIVITY_STATUSES = ("on", "off", "some", "undecided", "ungated")
 
 
@@ -463,12 +474,13 @@ class Inference:
         removed_by_model = [n for n in self.model.removed_by(c.type, s) if n in self.model.non_api_ops]
         tested = unmet_codes_tested(self.model, c.ev, c.effect, s)
         starts = provider_starts_consumer(p, c)
+        runs_before = provider_runs_before_consumer(p, c)
         paths = consumer_call_paths(c.ev)
         # a required order is a candidate only where a failed call is not seen to be made again: not by a loop
         # of its function (retries) and not by its callers (a path from a task entry without a loop exists)
         once = paths is None or paths["reading"] == "once_from_a_task_entry"
         required = (init_ok is False and not others and tolerated is not True and on_fail != "retries"
-                    and not tested and not starts and once)
+                    and not tested and not starts and not runs_before and once)
         level = "required_candidate" if required else "resource_dependency"
         # How the providers of the state stand with the default configuration. This is recorded beside the
         # necessity checks and is not one of them: other_providers and the level do not look at activity.
@@ -490,6 +502,7 @@ class Inference:
             "consumer_on_failure": on_fail,
             "consumer_tests_unmet_codes": tested,
             "provider_starts_consumer": starts,
+            "provider_runs_before_consumer": runs_before,
             "state_can_be_removed": bool(removals),
             "removed_by_non_api_ops": removed_by_model,
         }
@@ -515,6 +528,8 @@ class Inference:
                 demoted_by.append("consumer_tests_unmet_code")
             if starts:
                 demoted_by.append("provider_starts_consumer")
+            if runs_before:
+                demoted_by.append("provider_runs_before_consumer")
             if not once:
                 demoted_by.append("consumer_" + paths["reading"])
             checks["not_required_because"] = demoted_by

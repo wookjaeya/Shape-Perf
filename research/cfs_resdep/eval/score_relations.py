@@ -25,7 +25,8 @@ def relation_key(provider, resource, consumer):
     kind, key = resource["type"], resource["key"]
     if not isinstance(kind, str) or not kind or type(key) not in (int, str):
         raise ValueError("resource needs a type and a string or integer key")
-    return provider, kind, key, consumer
+    # Keys are compared as strings: 2048 and "2048" are the same key (the tool writes sb_route keys as strings).
+    return provider, kind, str(key), consumer
 
 
 def describe(key):
@@ -79,55 +80,137 @@ def summarize(counts):
     }
 
 
-def score(annotations, events, relations):
-    sites = {}
+MATCH_CLASSES = ("must", "may")
+
+
+def match_class(matches):
+    """Class of one prediction: "must" when any row that supports it is a must-match, else "may"."""
+    for name in MATCH_CLASSES:
+        if name in matches:
+            return name
+    return "unspecified"
+
+
+def index_events(events):
+    """Event id -> site, the sites that have an event, and (site, type, key) for every key an event can carry."""
+    sites, event_sites, keyed = {}, set(), set()
     for event in events:
         event_id = event["id"]
         if event_id in sites:
             raise ValueError(f"repeated event id: {event_id}")
-        sites[event_id] = site(event.get("actor"), event.get("loc"))
-    predictions = set()
+        where = sites[event_id] = site(event.get("actor"), event.get("loc"))
+        resource = event.get("resource")
+        if not where or not isinstance(resource, dict) or not isinstance(resource.get("type"), str):
+            continue
+        event_sites.add(where)
+        alternatives = resource.get("alts")
+        for key in [resource.get("key"), *(alternatives if isinstance(alternatives, list) else [])]:
+            if type(key) in (int, str):
+                keyed.add((where, resource["type"], str(key)))
+    return sites, event_sites, keyed
+
+
+def event_match(where, kind, value, event_sites, keyed):
+    """"match": an event at the site carries the key; "site_only": the site has events but none with this key."""
+    if (where, kind, value) in keyed:
+        return "match"
+    return "site_only" if where in event_sites else "none"
+
+
+def score(annotations, events, relations):
+    sites, event_sites, keyed = index_events(events)
+    predictions = {}
     rows_without_site = 0
     levels = Counter()
-    for row in relations:
+    layer_rows = {}
+    for number, row in enumerate(relations, 1):
         level = row["level"]
         if level not in LEVELS:
-            raise ValueError(f"unexpected relation level: {level}")
+            raise ValueError(f"relations record {number}: unexpected relation level: {level}")
         levels[level] += 1
         if level not in DEPENDENCY_LEVELS:
             continue
+        for end in ("provider", "consumer"):
+            if row[end] not in sites:
+                raise ValueError(f"relations record {number}: {end} event {row[end]} is not in the events")
         provider, consumer = sites[row["provider"]], sites[row["consumer"]]
+        layer = layer_rows.setdefault(row.get("layer"), Counter())
         if not provider or not consumer:
             rows_without_site += 1
+            layer["without_site"] += 1
             continue
+        layer["located"] += 1
         if provider[0] == consumer[0]:
-            raise ValueError("use relations.jsonl; same-actor dependency supplied")
-        predictions.add(relation_key(provider, row["resource"], consumer))
+            raise ValueError(f"relations record {number}: same-actor dependency row {row['provider']} -> "
+                             f"{row['consumer']} (actor {provider[0]}, {level}); score the pipeline's "
+                             "relations.jsonl, which has none")
+        predictions.setdefault(relation_key(provider, row["resource"], consumer), set()).add(row.get("match"))
+    classes = {key: match_class(matches) for key, matches in predictions.items()}
 
     total = Counter()
     by_layer = {}
     by_resource_type = {}
+    by_class = {name: Counter() for name in (*MATCH_CLASSES, "unspecified")}
     cases = []
+    without_event = []
     for key, row in annotations.items():
+        provider, kind, value, consumer = key
+        ends = {"provider": event_match(provider, kind, value, event_sites, keyed),
+                "consumer": event_match(consumer, kind, value, event_sites, keyed)}
         emitted = key in predictions
+        testable = emitted or all(state == "match" for state in ends.values())
         verdict = row["verdict"]
         if verdict == "undecided":
             result = "undecided_predicted" if emitted else "undecided_unpredicted"
         elif verdict == "dependency":
             result = "true_positive" if emitted else "false_negative"
+        elif emitted:
+            result = "false_positive"
         else:
-            result = "false_positive" if emitted else "true_negative"
+            # A negative that matches no event says nothing about the tool.
+            result = "true_negative" if testable else "not_testable"
         total[result] += 1
         by_layer.setdefault(row["layer"], Counter())[result] += 1
-        by_resource_type.setdefault(key[1], Counter())[result] += 1
-        cases.append(dict(row, result=result))
-    other = predictions.difference(annotations)
+        by_resource_type.setdefault(kind, Counter())[result] += 1
+        case = dict(row, result=result, event_match=ends)
+        if emitted:
+            by_class[classes[key]][result] += 1
+            case["prediction_match"] = classes[key]
+        if not testable:
+            without_event.append(dict(describe(key), verdict=verdict, layer=row["layer"], result=result,
+                                      event_match=ends))
+        cases.append(case)
+    other = set(predictions).difference(annotations)
+    for key in other:
+        by_class[classes[key]]["unannotated"] += 1
+    match_report = {}
+    for name, counts in by_class.items():
+        located = sum(1 for key in predictions if classes[key] == name)
+        if not located:
+            continue
+        tp, fp = counts["true_positive"], counts["false_positive"]
+        match_report[name] = {
+            "located_predictions": located, "unannotated": counts["unannotated"],
+            "true_positive": tp, "false_positive": fp, "undecided_predicted": counts["undecided_predicted"],
+            "precision_adjudicated": {"numerator": tp, "denominator": tp + fp,
+                                      "value": tp / (tp + fp) if tp + fp else None}}
+    layers = {}
+    for layer, counts in sorted(layer_rows.items(), key=lambda item: str(item[0])):
+        layers[str(layer)] = {"located": counts["located"], "without_site": counts["without_site"],
+                              "annotatable": counts["located"] > 0}
     return {"relation_rows_by_level": levels, "dependency_rows_without_site": rows_without_site,
+            "dependency_rows_by_layer": layers,
             "unique_located_predictions": len(predictions), "on_annotated_pairs": summarize(total),
             "by_annotation_layer": {layer: summarize(c) for layer, c in by_layer.items()},
             "by_resource_type": {kind: summarize(c) for kind, c in by_resource_type.items()},
+            "by_prediction_match": match_report,
+            "annotations_without_event": {
+                "count": len(without_event),
+                "by_verdict": dict(Counter(item["verdict"] for item in without_event)),
+                "annotations": without_event},
             "cases": cases,
-            "unannotated_predictions": [describe(k) for k in sorted(other, key=json.dumps)]}
+            "unannotated_predictions": [dict(describe(k), match=classes[k])
+                                        for k in sorted(other, key=json.dumps)]}
 
 
 def main():

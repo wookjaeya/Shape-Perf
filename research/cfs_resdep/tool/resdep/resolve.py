@@ -247,6 +247,10 @@ class Pass4:
                             "actor_kind": actor_kind, "layer": layer, "module": mname,
                             "function": call["caller"], "tasks": tasks, "context_reason": reason,
                         }
+                        if actor_kind == PLATFORM:
+                            # design.md 4.1: every task of the event is a platform start-up task that ends before
+                            # the cFE main function is called
+                            base["runs_before_actors"] = bool(tasks) and set(tasks) <= self.ctx.tasks_before_actors()
                         extra = {
                             "op": effect.op, "api": call["api"], "effect": effect.label,
                             "when": effect.when, "cond": call.get("guards") or [],

@@ -225,6 +225,14 @@ class Contexts:
         owner = self.config.module_owner.get(module) if self.config.module_role.get(module) == APP else None
         return [(owner, [], self.unreached_reason(module, fn))]
 
+    def tasks_before_actors(self):
+        """Tasks that end before any application or core service exists: the platform's start-up roots, when the
+        configuration read that the PSP's start function calls the cFE main function after them
+        (config.platform_start_order)."""
+        if not self.config.platform_start_order:
+            return set()
+        return {r.task for r in self.roots if r.actor == PLATFORM and r.kind == "startup"}
+
     def tasks_of(self, actor):
         return sorted(r.task for r in self.roots if r.actor == actor)
 

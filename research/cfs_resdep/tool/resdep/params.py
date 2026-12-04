@@ -18,6 +18,25 @@ DEFAULTS = {
     # The rows are the array elements of the initializer; runs of zeros are empty rows. The entry function is
     # the function in the FuncPtrUnion field, and the service's module is the module that defines it.
     "core_object_table": None,
+    # Platform start-up (design.md 4.1): the functions that the PSP's start-up runs for each module of its base
+    # module list, read from the compiled list. The default is the cFS PSP: OS_Application_Startup calls
+    # CFE_PSP_ModuleInit (cfe_psp_start.c:391), which calls CFE_PSP_ModuleInitList for CFE_PSP_BASE_MODULE_LIST;
+    # that function reads the Api pointer of each row (field 1 of the row: Name 0, Api 1) and calls the Init
+    # slot of the API struct (ModuleType 0, Init 2) of every module whose type is not 0, stopping at a null name
+    # (cfe_psp_module.c:94-104, 125). `module_kind` is the kind in modules.json of the modules that hold these
+    # functions. None: not used. A target with another PSP gives the whole description. A refusal (a global that
+    # is not constant, a list that is not understood, a row that does not fit) is recorded in the configuration
+    # problems.
+    "psp_base_modules": {
+        "global": "CFE_PSP_BASE_MODULE_LIST",
+        "startup_function": "OS_Application_Startup",
+        "init_function": "CFE_PSP_ModuleInit",
+        "dispatch_function": "CFE_PSP_ModuleInitList",
+        "module_kind": "psp",
+        "row_fields": {"Name": 0, "Api": 1},
+        "api_fields": {"ModuleType": 0, "Init": 2},
+        "evidence": "psp/fsw/pc-linux/src/cfe_psp_start.c:391,449; psp/fsw/shared/src/cfe_psp_module.c:94-104,125",
+    },
     # Startup script: an entry-point field with this text means "no initialisation function" for a library
     # (CFE_ES_LoadModule does not look the symbol up and CFE_ES_LoadLibrary calls nothing).
     "startup_no_entry_symbol": "NULL",

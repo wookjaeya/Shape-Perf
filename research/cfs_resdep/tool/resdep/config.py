@@ -41,6 +41,7 @@ class Config:
         self.apps = {}
         self.cores = {}
         self.platform_entries = []
+        self.platform_start_order = None
         self.libs = []
         self.module_role = {}
         self.module_owner = {}
@@ -68,6 +69,7 @@ class Config:
             "core_services": [a.to_json() for a in self.cores.values()],
             "libraries": self.libs,
             "platform_entries": self.platform_entries,
+            "platform_start_order": self.platform_start_order,
             "startup_actor": self.startup_actor,
             "module_roles": self.module_role,
             "not_analysed": self.not_analysed,
@@ -179,88 +181,271 @@ def core_services_from_object_table(c, facts, params):
                                                    if (a.origin or {}).get("global") == tab["global"])}
 
 
-def psp_base_entries(facts, modules_json):
-    """Recover platform startup functions from the built PSP's base module list.
+def constant_global(facts, name):
+    """(module, global) of the one global of this name that has an initializer and is constant, else (None, {}).
+    `constant` in the facts is LLVM's flag (GlobalVariable::isConstant): the C type of the object is
+    const-qualified, also through a typedef, and its initializer is a constant. The object is placed in read-only
+    data, so its initializer is the value every load reads; a global that is not marked has writers that the
+    facts may not list (another module can store to it)."""
+    found = [(m, m.globals[name]) for m in facts.modules.values() if name in m.globals and m.globals[name].get("init")]
+    if len(found) == 1 and found[0][1].get("constant"):
+        return found[0]
+    return None, {}
 
-    The dispatch contract is CFE_PSP_ModuleInitList in cfe_psp_module.c.
-    It reads each row's API pointer and calls its Init slot, stopping at
-    the first null name and skipping invalid modules.
-    """
-    table_name = "CFE_PSP_BASE_MODULE_LIST"
-    startup = "OS_Application_Startup"
-    init_name = "CFE_PSP_ModuleInit"
-    dispatch = "CFE_PSP_ModuleInitList"
+
+def constant_pointer(facts, av, depth=4):
+    """The name of the global or function that a pointer value is the address of, when the value is that address
+    or a load through fields of constant globals that holds it; else None."""
+    if depth < 0 or not isinstance(av, dict) or av.get("cut"):
+        return None
+    if av.get("k") == "addr":
+        loc = av.get("loc") or {}
+        base = loc.get("base")
+        return base[1:] if isinstance(base, str) and base.startswith("@") and not loc.get("path") else None
+    if av.get("k") != "load":
+        return None
+    loc = av.get("loc") or {}
+    base, path = loc.get("base"), loc.get("path") or []
+    if not path or any(set(s) != {"field"} for s in path):
+        return None
+    name = base[1:] if isinstance(base, str) and base.startswith("@") else constant_pointer(facts, base, depth - 1)
+    init = constant_global(facts, name)[1].get("init") if name else None
+    for step in path:
+        init = struct_field(init, step["field"])
+    return constant_pointer(facts, init, depth - 1) if isinstance(init, dict) and init.get("k") == "addr" else \
+        (init.get("v") if isinstance(init, dict) and init.get("k") == "fn" and not init.get("cut") else None)
+
+
+def is_position(v):
+    """A field position: an integer of at least 0 (a bool is not one)."""
+    return type(v) is int and v >= 0
+
+
+def null_pointer(av):
+    """Whether a value read from an initializer is a null pointer or a run of zero rows (the dispatcher's list
+    terminator is a row whose Name is null; the compiler writes it as zeros or as an integer 0)."""
+    return isinstance(av, dict) and (av.get("k") == "zeros" or (av.get("k") == "int" and av.get("v") == 0))
+
+
+PSP_BASE_NEED = (("global", str), ("startup_function", str), ("init_function", str), ("dispatch_function", str),
+                 ("module_kind", str))
+
+
+def psp_base_entries(c, facts, modules_json, params):
+    """Platform startup functions from the built PSP's base module list (parameter psp_base_modules; the default
+    is the cFS PSP). Every refusal is appended to c.problems. Sets c.platform_start_order when the start function
+    calls the cFE main function after the module initialisation.
+
+    The dispatch contract is CFE_PSP_ModuleInitList in cfe_psp_module.c: it reads each row's API pointer and calls
+    its Init slot, stops at the first null name, skips the modules of type 0 (invalid) and a null Init."""
+    tab = params.get("psp_base_modules")
+    if tab is None:
+        return []
+    row_fields = tab.get("row_fields") if isinstance(tab, dict) else None
+    api_fields = tab.get("api_fields") if isinstance(tab, dict) else None
+    row_fields, api_fields = (f if isinstance(f, dict) else {} for f in (row_fields, api_fields))
+    if not isinstance(tab, dict) or any(not isinstance(tab.get(k), t) or not tab.get(k) for k, t in PSP_BASE_NEED) \
+            or any(not is_position(row_fields.get(f)) for f in ("Name", "Api")) \
+            or any(not is_position(api_fields.get(f)) for f in ("ModuleType", "Init")):
+        c.problems.append({"what": "parameter psp_base_modules is incomplete",
+                           "detail": "needs global, startup_function, init_function, dispatch_function, module_kind, "
+                                     "row_fields Name/Api and api_fields ModuleType/Init (positions, integers >= 0)"})
+        return []
+    table_name, startup, init_name, dispatch = (tab[k] for k in
+                                                ("global", "startup_function", "init_function", "dispatch_function"))
+    kind, evidence = tab["module_kind"], tab.get("evidence")
+
+    def problem(what, **detail):
+        c.problems.append(dict({"what": "platform start-up: " + what, "global": table_name}, **detail))
+
+    def refuse(what, **detail):
+        problem("not read: " + what, **detail)
+        return []
 
     def definition(name):
         modules = facts.defined_in.get(name, [])
         return facts.modules[modules[0]] if len(modules) == 1 else None
 
-    def direct(module, caller, callee):
-        return module and any(not c.get("indirect") and c.get("callee") == callee
-                              for c in module.calls_by_caller.get(caller, []))
+    def direct_calls(module, caller, callee):
+        return [x for x in module.calls_by_caller.get(caller, []) if not x.get("indirect") and x.get("callee") == callee]
 
-    # The OSAL BSP can also define a weak default startup function. The
-    # platform implementation and its dispatcher must both be in the PSP.
-    startup_modules = [m for m in facts.defined_in.get(startup, [])
-                       if modules_json.get(m, {}).get("kind") == "psp"]
-    init_module = definition(init_name)
-    dispatcher = definition(dispatch)
-    if (len(startup_modules) != 1 or not init_module or not dispatcher
-            or any(modules_json.get(m.name, {}).get("kind") != "psp" for m in (init_module, dispatcher))
-            or not direct(facts.modules[startup_modules[0]], startup, init_name)
-            or not direct(init_module, init_name, dispatch)):
-        return
+    # The OSAL BSP can also define a weak default startup function. The platform implementation and its
+    # dispatcher must both be in the PSP.
+    startup_modules = [m for m in facts.defined_in.get(startup, []) if modules_json.get(m, {}).get("kind") == kind]
+    init_module, dispatcher = definition(init_name), definition(dispatch)
+    if len(startup_modules) != 1:
+        return refuse("the start function is not defined in exactly one module of the platform kind",
+                      function=startup, kind=kind, modules=sorted(startup_modules))
+    for fn, m in ((init_name, init_module), (dispatch, dispatcher)):
+        if not m or modules_json.get(m.name, {}).get("kind") != kind:
+            return refuse("a function of the dispatch is not defined in exactly one module of the platform kind",
+                          function=fn, kind=kind, modules=sorted(facts.defined_in.get(fn, [])))
+    start_module = facts.modules[startup_modules[0]]
+    init_calls = direct_calls(start_module, startup, init_name)
+    if not init_calls or not direct_calls(init_module, init_name, dispatch):
+        return refuse("the start function does not call the module initialisation, or it does not call the "
+                      "dispatch function (direct calls)", function=startup, init_function=init_name,
+                      dispatch_function=dispatch)
 
-    def uses_init_slot(target):
-        if target.get("cut"):
-            return False
-        if target.get("k") == "phi":
-            return any(uses_init_slot(a) for a in target.get("alts", []))
-        loc = target.get("loc", {})
-        base = loc.get("base")
-        if target.get("k") != "load" or loc.get("path") != [{"field": 2}]:
-            return False
-        if not isinstance(base, dict) or base.get("k") != "load" or base.get("cut"):
-            return False
-        ref = base.get("loc", {})
-        path = ref.get("path", [])
-        return (ref.get("base") == "@" + table_name and len(path) == 2
-                and path[0].get("index") == "*" and path[1] == {"field": 1})
+    def slot(target):
+        """The list that a call target reads the Init slot through: the value the list pointer has, as the
+        base of load(load(LIST[*].Api).Init); None when the target has another shape."""
+        if not isinstance(target, dict) or target.get("cut") or target.get("k") != "load":
+            return None
+        loc = target.get("loc") or {}
+        inner = loc.get("base")
+        if loc.get("path") != [{"field": api_fields["Init"]}] or not isinstance(inner, dict) \
+                or inner.get("k") != "load" or inner.get("cut"):
+            return None
+        ref = inner.get("loc") or {}
+        path = ref.get("path") or []
+        if len(path) != 2 or path[0].get("index") != "*" or path[1] != {"field": row_fields["Api"]}:
+            return None
+        return ref.get("base")
 
-    sites = [c.get("site") for c in dispatcher.calls_by_caller.get(dispatch, [])
-             if c.get("indirect") and uses_init_slot(c.get("target") or {})]
+    # The dispatcher is called for the base list and for the extension list, and reads its own parameter: the
+    # alternatives of its call target. All of them must be understood.
+    sites = []
+    for call in dispatcher.calls_by_caller.get(dispatch, []):
+        if not call.get("indirect"):
+            continue
+        target = call.get("target") or {}
+        alts = target.get("alts") or [] if target.get("k") == "phi" else [target]
+        lists = [slot(a) for a in alts]
+        if any(x == "@" + table_name for x in lists):
+            sites.append((call, lists))
     if len(sites) != 1:
-        return
+        return refuse("the dispatch function does not call the Init slot of the base list at exactly one place",
+                      function=dispatch, sites=len(sites))
+    site, lists = sites[0]
+    n_param = sum(1 for x in lists if isinstance(x, dict) and x.get("k") == "param")
+    n_calls = sum(len(direct_calls(m, caller, dispatch)) for m in facts.modules.values()
+                  for caller in m.calls_by_caller)
+    for x in lists:
+        if x == "@" + table_name or (isinstance(x, dict) and x.get("k") == "param"):
+            continue
+        name = x[1:] if isinstance(x, str) and x.startswith("@") else constant_pointer(facts, x)
+        rows = list(object_table_rows(constant_global(facts, name)[1].get("init"))) if name else None
+        if x is None or not rows:
+            problem("an alternative of the dispatch call target is not a list that can be read", function=dispatch,
+                    alternative=x if x is None or isinstance(x, str) else "load")
+            continue
+        first = rows[0][1]
+        first_name = struct_field(first, row_fields["Name"])
+        if null_pointer(first) or null_pointer(first_name):
+            continue  # the list ends at its first row: the dispatcher calls nothing
+        if isinstance(first_name, dict) and first_name.get("k") == "str" and first_name.get("v"):
+            problem("a second list is dispatched and is not empty: its modules are not taken as platform entries",
+                    list=name, rows=sum(r[2] for r in rows))
+        else:
+            problem("a second list is dispatched and its first row is not known to be empty: its modules are not "
+                    "taken as platform entries", list=name, rows=sum(r[2] for r in rows))
+    if n_param and n_calls != len(lists) - n_param:
+        problem("the dispatch function also reads its list argument and the calls to it do not match the other "
+                "alternatives", function=dispatch, calls=n_calls, alternatives=len(lists) - n_param)
 
-    def constant_global(name):
-        globals_ = [(m, m.globals[name]) for m in facts.modules.values()
-                    if name in m.globals and m.globals[name].get("init")]
-        if len(globals_) == 1 and globals_[0][1].get("constant"):
-            return globals_[0]
-        return None, {}
-
-    table_module, table = constant_global(table_name)
-    for row, entry, _ in object_table_rows(table.get("init")):
-        name = struct_field(entry, 0) or {}
-        if name.get("k") != "str" or not name.get("v"):
+    table_module, table = constant_global(facts, table_name)
+    if not table:
+        return refuse("the list is not exactly one constant global with an initializer",
+                      modules=sorted(m for m, mod in facts.modules.items() if table_name in mod.globals))
+    entries, terminated = [], False
+    for row, entry, _n in object_table_rows(table.get("init")):
+        name = struct_field(entry, row_fields["Name"])
+        if null_pointer(entry) or null_pointer(name):
+            terminated = True
             break  # the list is terminated by a null name
-        api_ptr = struct_field(entry, 1) or {}
+        if not isinstance(name, dict) or name.get("k") != "str" or not name.get("v"):
+            # not a null name, so the dispatcher goes on: where the list ends is not known
+            problem("the name of a row is not a string: the rows from it on are not read", row=row)
+            terminated = True  # the problem above stands for the missing end
+            break
+        api_ptr = struct_field(entry, row_fields["Api"]) or {}
         loc = api_ptr.get("loc", {})
         symbol = loc.get("base")
+        where = {"row": row, "name": name["v"]}
         if (api_ptr.get("k") != "addr" or api_ptr.get("cut") or loc.get("path")
                 or not isinstance(symbol, str) or not symbol.startswith("@")):
+            problem("row without the address of an API global", **where)
             continue
-        api_module, api = constant_global(symbol[1:])
-        module_type = struct_field(api.get("init"), 0) or {}
-        init = struct_field(api.get("init"), 2) or {}
-        if module_type.get("k") != "int" or not module_type.get("v") or init.get("k") != "fn" or init.get("cut"):
+        api_module, api = constant_global(facts, symbol[1:])
+        if not api:
+            problem("the API global of the row is not exactly one constant global with an initializer",
+                    api_global=symbol[1:], **where)
+            continue
+        module_type = struct_field(api.get("init"), api_fields["ModuleType"]) or {}
+        init = struct_field(api.get("init"), api_fields["Init"]) or {}
+        if module_type.get("k") != "int":
+            problem("module type of the row is not an integer", api_global=symbol[1:], **where)
+            continue
+        if not module_type.get("v") or (init.get("k") == "int" and init.get("v") == 0):
+            continue  # the dispatcher skips an invalid module and a null Init
+        if init.get("k") != "fn" or init.get("cut"):
+            problem("Init of the row is not a function", api_global=symbol[1:], **where)
             continue
         fn = init.get("v")
         owner = api_module if fn in api_module.functions else definition(fn)
-        if owner:
-            yield {"module": owner.name, "entry": fn, "origin": {
-                "global": table_name, "module": table_module.name, "row": row, "name": name["v"],
-                "api_global": symbol[1:], "api_module": api_module.name, "dispatch_site": sites[0]}}
+        if not owner:
+            problem("Init function of the row is not defined in exactly one module", function=fn, **where)
+            continue
+        entries.append({"module": owner.name, "entry": fn, "origin": {
+            "global": table_name, "module": table_module.name, "row": row, "name": name["v"],
+            "api_global": symbol[1:], "api_module": api_module.name, "dispatch_site": site.get("site"),
+            "evidence": evidence}})
+    if not terminated:
+        problem("the list has no null name: the dispatcher reads past its rows")
+    if entries:
+        platform_start_order(c, facts, start_module, startup, init_calls, evidence)
+    return entries
+
+
+PLATFORM_START_ASSUMED = (
+    "the call of the module initialisation (when the start function's module does not define the callee) and the "
+    "indirect call of the main function are made without a condition and not in a loop: the facts record the "
+    "conditions and loops of a call only for a direct call to a function defined in the same module, so for these "
+    "calls the rule rests on the source lines in evidence",
+    "of two such calls of one function, the one that comes later in the source runs later: the facts have no "
+    "control-flow order, and the function has no jump back between them",
+    "every application and core service of the configuration is started by the code that the main function runs, "
+    "so none exists while a platform entry runs")
+
+
+def platform_start_order(c, facts, start_module, startup, init_calls, evidence):
+    """Whether the platform entries end before the cFE main function is called: in the start function the module
+    initialisation is called once, and after it an indirect call whose target is a constant (a load through
+    constant globals) naming a function of the start-up actor's core service. The three assumptions are
+    PLATFORM_START_ASSUMED; they are recorded with the result. A guard or loop in the facts on the
+    initialisation call is checked (the extractor writes them when the callee is defined in the same module); for
+    the other call no such record exists, so the order does not rest on one."""
+    def pos(call):
+        s = call.get("site") or {}
+        return (s.get("file"), s.get("line") or 0, s.get("col") or 0)
+
+    def why(reason, **detail):
+        c.problems.append(dict({"what": "platform start order not established: " + reason, "function": startup},
+                               **detail))
+
+    if len(init_calls) != 1 or init_calls[0].get("guards") or init_calls[0].get("loops"):
+        return why("the module initialisation is not called exactly once without a recorded guard or loop",
+                   calls=len(init_calls))
+    if not c.startup_actor:
+        return why("no start-up actor")
+    first = pos(init_calls[0])
+    mains = []
+    for call in start_module.calls_by_caller.get(startup, []):
+        if not call.get("indirect") or pos(call)[0] != first[0] or pos(call)[1:] <= first[1:]:
+            continue
+        fn = constant_pointer(facts, call.get("target"))
+        defs = facts.defined_in.get(fn) or [] if fn else []
+        if len(defs) == 1 and c.module_role.get(defs[0]) == CORE and c.module_owner.get(defs[0]) == c.startup_actor:
+            mains.append((call, fn, defs[0]))
+    if len(mains) != 1:
+        return why("no single call of the start-up actor's entry after it", calls=len(mains))
+    call, fn, module = mains[0]
+    c.platform_start_order = {
+        "function": startup, "init_call": init_calls[0].get("site"), "main_call": call.get("site"),
+        "main_function": fn, "main_module": module, "actor": c.startup_actor,
+        "actors_started_after": len(c.apps) + len(c.cores), "evidence": evidence,
+        "assumed": list(PLATFORM_START_ASSUMED)}
 
 
 def build_config(entries, modules_json, facts, model, params, not_analysed=None):
@@ -365,7 +550,7 @@ def build_config(entries, modules_json, facts, model, params, not_analysed=None)
     else:
         c.problems.append({"what": "start-up actor not determined from the model",
                            "detail": f"actors of startup-script operations: {sorted(actors)}"})
-    platform_entries = list(psp_base_entries(facts, modules_json))
+    platform_entries = psp_base_entries(c, facts, modules_json, params)
     if platform_entries:
         if c.actor(PLATFORM):
             c.problems.append({"what": "platform actor name collides with a configured application", "actor": PLATFORM})

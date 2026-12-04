@@ -38,7 +38,8 @@ def whats(out):
 
 class ObjectTable(unittest.TestCase):
     def test_core_services_are_the_rows_of_the_core_task_type(self):
-        out = build().run(infer=False, params={"core_object_table": TABLE})
+        # this configuration has no PSP: psp_base_modules is switched off, as a target without one does
+        out = build().run(infer=False, params={"core_object_table": TABLE, "psp_base_modules": None})
         cfg = out["contexts"]["configuration"]
         cores = {a["name"]: a for a in cfg["core_services"]}
         self.assertEqual(sorted(cores), ["CFE_ES", "CFE_EVS"])

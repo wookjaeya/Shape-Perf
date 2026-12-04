@@ -77,6 +77,7 @@ python3 -m resdep report $W/out
   - 한쪽의 `post`(또는 `post_if`)가 다른 쪽의 `pre` 를 만들면 `resource_dependency`.
   - 그중 모델의 처음 상태(`initial_state`)가 전제를 만족하지 않고, 그 키의 다른 제공 행위자가 없고, 모델이 전제 불충족을 `tolerated` 로 적지 않았고, 사용 쪽이 재시도하지 않으면(반복문 안에서 자기 결과를 검사) `required_candidate`. 판단 근거는 `checks` 에, 낮춘 까닭은 `checks.not_required_because` 에 남긴다. 자원 유형에 `initial_state` 가 없으면 판단하지 않는다(`initial_state_not_in_model`).
   - 사용 쪽이 결과를 그 상태가 없을 때의 반환 코드와 비교하거나(`consumer_tests_unmet_code`), 제공 동작이 사용 쪽 행위자의 주 task 를 띄우는 동작이면(`provider_starts_consumer`) 후보로 올리지 않는다.
+  - 제공 사건이 플랫폼이 시작 task 에서만 하는 동작이고(Pass 4 가 `runs_before_actors: true` 를 적은 것) 사용 쪽이 플랫폼이 아닌 행위자이면(`provider_runs_before_consumer`) 사용 쪽이 그때 아직 없어 순서가 구조로 정해져 있으므로 후보로 올리지 않고 `resource_dependency` 로 둔다. `not_required_because` 에 그 이름이 남는다. 순서를 읽는 방법과 가정은 `docs/design.md` 4.1 절이다.
   - 연결이 없으면 `association`.
 - 수신의 메시지 ID 는 파이프에 구독된 ID 들이다(모델의 `links.subscription`, 출처 `link ...`).
 - `maybe_enclosing` 쓰기는 같은 위치를 API 가 정확히 쓴 것이 있으면 뺀다(매개변수 `weak_sources`). 한 호출 지점이 돌려준 버퍼는 그 지점을 위치로 삼는다.
@@ -128,6 +129,7 @@ python3 -m resdep report $W/out
 | `max_rows` | 행 대응에서 시도하는 행 조합 수의 한계 |
 | `guard_values_shown`, `guard_writers_shown` | 사건에 적는 값과 쓰기의 수(전체 수는 따로 적는다) |
 | `core_object_table` | 코어 서비스를 표 하나로 선언하는 cFE 의 표(전역 이름, 필드 위치, 코어 앱인 `ObjectType` 값, 근거). 기본값은 없음. 대상의 `target.yaml` `analysis_params` 가 준다 |
+| `psp_base_modules` | 플랫폼의 시작 함수가 부르는 PSP 기본 모듈 목록을 읽는 방법(목록 전역, 시작·초기화·분배 함수, 모듈 종류, 행과 API 구조체의 필드 위치, 근거). 기본값은 cFS PSP 의 것이고 `None` 이면 읽지 않는다. 같은 설명으로 시작 함수가 주 함수를 부르는 순서도 읽는다(가정 셋은 `contexts.json` 의 `platform_start_order.assumed`). 읽지 못한 것은 `configuration.problems` 에 `platform start-up:` 으로 남는다 |
 | `startup_no_entry_symbol` | 라이브러리 항목에서 "초기화 함수 없음"을 뜻하는 진입점 글(기본값 `NULL`, 근거 `startup_no_entry_evidence`) |
 
 ## 시험

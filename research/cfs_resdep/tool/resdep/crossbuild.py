@@ -13,6 +13,7 @@ from .util import read_jsonl, write_json
 # fields of the necessity checks that are compared (all that do not hold event ids)
 CHECK_FIELDS = ("initial_state_satisfies", "other_providers", "other_provider_actors", "unmet_pre_tolerated",
                 "consumer_on_failure", "consumer_tests_unmet_codes", "provider_starts_consumer",
+                "provider_runs_before_consumer",
                 "state_can_be_removed", "removed_by_non_api_ops", "not_required_because", "providers_off",
                 "providers_without_actor", "candidate_providers", "candidate_providers_off",
                 "candidate_providers_without_actor")

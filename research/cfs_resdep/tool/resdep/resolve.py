@@ -59,6 +59,20 @@ def _key_rows(vals, value, shown):
 
 IMAGE_SOURCE = "default table image "
 
+# Assumptions every run rests on (design.md 5). They are written to run.json; the counts that show where they
+# were used are in run.json stats.
+ASSUMPTIONS = [
+    {"name": "table_contents_are_the_default_image",
+     "text": "A value read from a table is read from the table's default image (the CFE_TBL_FileDef object of "
+             "the same table name): the load of that file is taken to succeed, and the table is taken not to be "
+             "loaded again later (from another file, from an address, by a command). Values read this way are "
+             "'may'. A table without a default image whose contents the program writes through its address has "
+             "those writes as its contents.",
+     "evidence_fields": ["resource.source", "resource.key_rows", "resource.source_images",
+                         "resource.other_load_paths"],
+     "counts": ["stats.events_with_other_load_paths", "stats.tables_without_default_image_filled_by_program"]},
+]
+
 # name of a loop counter in the facts (design.md 3.10): <function>:iv<header block>:<start>:<step>
 LOOP_COUNTER = re.compile(r"^(.+):iv(\d+):(-?\d+):(-?\d+)$")
 
@@ -147,6 +161,22 @@ class Pass4:
                             "files": list(self.module_sources.get(img["module"]) or [])})
         return out
 
+    def other_load_paths(self, base, images):
+        """Loads from an address of the tables whose default images a key was read from (evidence for the
+        assumption that a table holds its default image; design.md 5)."""
+        m = self.facts.modules.get(base.get("module"))
+        if m is None:
+            return []
+        out = []
+        for img in images:
+            for rec in self.ev.other_load_paths(m, img["table"], base.get("actor")):
+                r = dict(rec, table=img["table"])
+                if r not in out:
+                    out.append(r)
+        if out:
+            self.ev.stats["events_with_other_load_paths"] = self.ev.stats.get("events_with_other_load_paths", 0) + 1
+        return out
+
     def actor_kind(self, actor):
         return self.config.actor_kind(actor) if actor else None
 
@@ -218,6 +248,9 @@ class Pass4:
                                         + (without["rows"] if without else []))
             if images:
                 ev["resource"]["source_images"] = images
+                others = self.other_load_paths(base, images)
+                if others:
+                    ev["resource"]["other_load_paths"] = others
             ev.update(extra)
             self.events.append(ev)
 
@@ -425,6 +458,7 @@ def run_resolve(model_dir, facts_dir, modules_path, startup_path, outdir, params
             "startup": {"path": os.path.abspath(startup_path), "sha256": sha256_file(startup_path)},
         },
         "params": params,
+        "assumptions": ASSUMPTIONS,
         "bound_hits": {"pass4": p4.ev.stats["pass4_bound_hits"], "extractor_total": total,
                        "extractor_per_module": per_module},
         "extractor_params": facts.extractor_params(),

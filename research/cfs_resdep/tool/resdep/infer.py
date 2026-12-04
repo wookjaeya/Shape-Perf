@@ -195,7 +195,7 @@ def side_evidence(ev):
     res = ev.get("resource") or {}
     out = {"event": ev.get("id"), "loc": ev.get("loc"), "function": ev.get("function"),
            "key_source": res.get("source")}
-    for k in ("key_rows", "rows_without_key", "source_images"):
+    for k in ("key_rows", "rows_without_key", "source_images", "other_load_paths"):
         if res.get(k):
             out[k] = res[k]
     act = ev.get("activity") or {}

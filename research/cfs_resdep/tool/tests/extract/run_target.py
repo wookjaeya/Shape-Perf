@@ -138,6 +138,7 @@ def main() -> int:
     classes_by_family = collections.defaultdict(collections.Counter)
     hits = collections.Counter()
     args_cut = collections.Counter()
+    rules = collections.Counter()
     n_args = 0
     params = None
     for m in mods:
@@ -147,7 +148,18 @@ def main() -> int:
         with open(p) as f:
             d = json.load(f)
         params = {k: v for k, v in d["params"].items()
-                  if k in ("max_depth", "guard_depth", "max_alts", "max_nodes", "zero_run", "passes")}
+                  if k in ("max_depth", "guard_depth", "max_alts", "max_nodes", "zero_run", "passes",
+                           "indirect_target_rule")}
+        # counts of the copy and indirect-call rules (design.md 3.3), summed over the modules
+        for k in ("copy_offset_lost", "deref_cells_generalised"):
+            if k in d["params"]:
+                rules[k] += d["params"][k]
+        for k, v in d["params"].get("indirect_calls", {}).items():
+            if isinstance(v, dict):
+                for k2, v2 in v.items():
+                    rules[f"indirect_calls.{k}.{k2}"] += v2
+            elif k != "index_passes":
+                rules[f"indirect_calls.{k}"] += v
         for k, v in d["params"]["bound_hits"].items():
             hits[k] += v
         for k, v in d["params"]["api_args_cut"].items():
@@ -177,6 +189,7 @@ def main() -> int:
         "bound_hits": dict(hits),
         "api_args": n_args,
         "api_args_cut": dict(args_cut),
+        "rule_counts": dict(sorted(rules.items())),
     }
     with open(os.path.join(os.path.dirname(os.path.abspath(a.out)), "extract_run.json"), "w") as f:
         json.dump(summary, f, indent=1)

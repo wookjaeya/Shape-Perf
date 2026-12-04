@@ -86,6 +86,25 @@ bool Engine::constPath(const Addr &A) {
   return true;
 }
 
+// True when a write of `wsize` bytes through W stays inside one element of
+// each variable index of W (it ends inside the element of the innermost one;
+// the elements of an inner array lie inside the elements of the outer ones).
+bool Engine::staysInElements(const Addr &W, int64_t wsize) {
+  const std::vector<Step> &p = W.path;
+  size_t last = p.size();
+  for (size_t i = 0; i < p.size(); ++i)
+    if (p[i].kind == Step::Any)
+      last = i;
+  if (last == p.size())
+    return true;
+  if (wsize < 0 || p[last].stride <= 0)
+    return false;
+  int64_t off = 0;
+  for (size_t j = last + 1; j < p.size(); ++j)
+    off += p[j].delta;
+  return off + wsize <= p[last].stride;
+}
+
 int64_t Engine::pathOff(const Addr &A) {
   int64_t o = 0;
   for (const Step &s : A.path)

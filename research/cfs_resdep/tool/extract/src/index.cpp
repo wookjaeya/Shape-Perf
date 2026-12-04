@@ -3,6 +3,7 @@
 #include "engine.h"
 
 #include "llvm/Analysis/ConstantFolding.h"
+#include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/DebugInfoMetadata.h"
@@ -120,6 +121,8 @@ void Engine::addWrite(WEvent E, const Value *ptr) {
       continue;
     WEvent e = E;
     e.dst = p.a;
+    if (p.a.base->kind == PBase::Deref)
+      windexStar[starKey(*p.a.base)].push_back(e);
     windex[p.a.base->key].push_back(std::move(e));
   }
 }
@@ -254,6 +257,10 @@ void Engine::collectWrites(const Function &F) {
     }
     // Declared elsewhere, or called through a pointer: fixed pointer
     // arguments may be written. Variadic arguments are taken as read-only.
+    // A call through a pointer whose targets are all bound writes through
+    // their own stores, like a direct call.
+    if (!G && boundAll.count(CB))
+      continue;
     unsigned fixed = CB->getFunctionType()->getNumParams();
     for (unsigned i = 0; i < CB->arg_size() && i < fixed; ++i) {
       if (!CB->getArgOperand(i)->getType()->isPointerTy())
@@ -270,23 +277,69 @@ void Engine::collectWrites(const Function &F) {
   }
 }
 
+// Call sites, the open set and the write index, with the indirect calls of
+// `bound` taken as calls of their bound targets.
+void Engine::buildIndex(const Bindings &bound) {
+  callSites.clear();
+  open.clear();
+  windex.clear();
+  windexStar.clear();
+  boundTargets = bound.targets;
+  boundAll = bound.complete;
+  std::set<const Function *> boundFns;
+  for (const Function &F : M) {
+    if (F.isDeclaration())
+      continue;
+    for (const Instruction &I : instructions(F)) {
+      const auto *CB = dyn_cast<CallBase>(&I);
+      if (!CB || isa<IntrinsicInst>(CB))
+        continue;
+      const Function *G = calleeOf(CB);
+      if (G && !G->isDeclaration())
+        callSites[G].push_back(CB);
+      auto b = bound.targets.find(CB);
+      if (!G && b != bound.targets.end())
+        for (const Function *T : b->second) {
+          callSites[T].push_back(CB);
+          boundFns.insert(T);
+        }
+    }
+  }
+  // A function whose address is taken stays open unless every call through a
+  // pointer that can reach it is bound (decideIndirect checks that before it
+  // binds); a function other modules can call stays open.
+  for (const Function &F : M)
+    if (!F.isDeclaration() && (!F.hasLocalLinkage() || (F.hasAddressTaken() && !boundFns.count(&F))))
+      open.insert(&F);
+  for (const Function &F : M)
+    if (!F.isDeclaration())
+      collectWrites(F);
+}
+
+// Forget every value computed so far (the call sites changed).
+void Engine::resetEvaluation() {
+  memoPV_.clear();
+  memoAV_.clear();
+  memoLoad_.clear();
+  keepFrames_.clear();
+}
+
 void Engine::prepare() {
   unsigned ord = 0, apiN = 0;
   for (const Function &F : M) {
     if (F.isDeclaration())
       continue;
-    if (!F.hasLocalLinkage() || F.hasAddressTaken())
-      open.insert(&F);
     for (const Instruction &I : instructions(F)) {
       instOrd[&I] = ++ord;
       const auto *CB = dyn_cast<CallBase>(&I);
       if (!CB || isa<IntrinsicInst>(CB))
         continue;
       const Function *G = calleeOf(CB);
-      if (!G)
+      if (!G) {
+        if (!CB->isInlineAsm())
+          ++ind.sites;
         continue;
-      if (!G->isDeclaration())
-        callSites[G].push_back(CB);
+      }
       if (apis.count(G->getName().str())) {
         apiId[CB] = modName + "#" + std::to_string(++apiN);
         apiCalls.push_back(CB);
@@ -296,12 +349,491 @@ void Engine::prepare() {
   for (const Function &F : M)
     if (!F.isDeclaration())
       collectLocals(F);
-  for (const Function &F : M)
-    if (!F.isDeclaration())
-      collectWrites(F);
+  // Pass 1: direct calls only. Then the targets of the indirect calls are
+  // read from this index, the resolved ones are bound and the index is built
+  // again, until the bindings read from the index are the bindings it was
+  // built with (a bound callee can write the pointer that selects it).
+  Bindings bound;
+  buildIndex(bound);
+  ind.passes = 1;
+  if (ind.sites == 0)
+    return;
+  bool settled = false;
+  for (int pass = 0; pass < 4 && !settled; ++pass) {
+    Bindings next = decideIndirect(false);
+    settled = next == bound;
+    if (settled)
+      break;
+    bound = std::move(next);
+    resetEvaluation();
+    buildIndex(bound);
+    ++ind.passes;
+  }
+  if (!settled && !(decideIndirect(false) == bound)) {
+    // not settled: no binding is kept
+    ind.notStable = 1;
+    bound = Bindings();
+    resetEvaluation();
+    buildIndex(bound);
+    ++ind.passes;
+  }
+  decideIndirect(true); // the counts of the index that is used
+  resetEvaluation();
+}
+
+// ---------------------------------------------------------------- indirect calls
+
+struct Engine::TargetScan {
+  std::set<const Function *> fns;
+  bool notAFunction = false;
+  unsigned outside = 0; // alternatives through a parameter of a function other modules may call
+  unsigned extent = 0;  // writers of unknown extent
+  unsigned self = 0;    // the call passes the object that holds the pointer to its own target
+};
+
+// The functions an indirect call can reach, from the value of its callee pointer.
+void Engine::scanTarget(const AV &a, const CallBase *site, TargetScan &ts, int depth) {
+  if (depth > 32 || !a.cut.empty()) {
+    ts.notAFunction = true;
+    return;
+  }
+  auto outsideParam = [&](const AV &p) {
+    if (p.k != AV::Param || !p.cut.empty())
+      return false;
+    const Function *F = M.getFunction(p.s);
+    auto cs = F ? callSites.find(F) : callSites.end();
+    return F && cs != callSites.end() && !cs->second.empty() && open.count(F) && !F->hasLocalLinkage();
+  };
+  switch (a.k) {
+  case AV::Fn:
+    if (const Function *F = M.getFunction(a.s))
+      ts.fns.insert(F);
+    else
+      ts.notAFunction = true;
+    return;
+  case AV::Int:
+    if (a.v != 0)
+      ts.notAFunction = true;
+    return;
+  case AV::Phi:
+    for (const AVp &k : a.kids)
+      scanTarget(*k, site, ts, depth + 1);
+    return;
+  case AV::Param:
+    if (outsideParam(a))
+      ++ts.outside;
+    else
+      ts.notAFunction = true;
+    return;
+  case AV::Load: {
+    if (a.baseAV && outsideParam(*a.baseAV)) {
+      // the object comes from a caller in another module
+      ++ts.outside;
+      return;
+    }
+    // A global that is only declared here is written by other modules.
+    const PBase *b = a.addr ? a.addr->base.get() : nullptr;
+    if (b && b->kind == PBase::Global && b->gv->isDeclaration()) {
+      ts.notAFunction = true;
+      return;
+    }
+    if (a.from.empty() && !(b && b->kind == PBase::Global)) {
+      ts.notAFunction = true;
+      return;
+    }
+    for (const Src &s : a.from) {
+      if (s.scope && std::string(s.scope) == "part") {
+        ts.notAFunction = true;
+        continue;
+      }
+      bool unknownExtent = s.scope && std::string(s.scope) == "maybe_enclosing";
+      switch (s.kind) {
+      case Src::Init:
+      case Src::Store:
+      case Src::CopyFrom:
+        if (s.value)
+          scanTarget(*s.value, site, ts, depth + 1);
+        else
+          ts.notAFunction = true;
+        break;
+      case Src::PassedTo:
+        if (s.inst == site)
+          ++ts.self;
+        else if (unknownExtent)
+          ++ts.extent;
+        else
+          ts.notAFunction = true;
+        break;
+      case Src::ApiOut:
+        if (unknownExtent)
+          ++ts.extent;
+        else
+          ts.notAFunction = true;
+        break;
+      default:
+        ts.notAFunction = true;
+        break;
+      }
+    }
+    return;
+  }
+  default:
+    ts.notAFunction = true;
+    return;
+  }
+}
+
+// Whether a value read by a load may be the address of F: its value names F,
+// or is not known (a cut, an unknown value). A load whose value is an
+// aggregate may hold it.
+static bool mentionsFn(const AV &a, const Function *F, int depth) {
+  if (depth > 32 || !a.cut.empty())
+    return true;
+  switch (a.k) {
+  case AV::Fn:
+    return a.s == F->getName();
+  case AV::Unknown:
+    return true;
+  case AV::Load:
+    for (const Src &s : a.from)
+      if (s.value && mentionsFn(*s.value, F, depth + 1))
+        return true;
+    return a.baseAV && mentionsFn(*a.baseAV, F, depth + 1);
+  default:
+    for (const AVp &k : a.kids)
+      if (k && mentionsFn(*k, F, depth + 1))
+        return true;
+    return false;
+  }
+}
+
+bool Engine::mayLoadFunction(const LoadInst *LI, const Function *F) {
+  if (LI->getType()->isAggregateType())
+    return true;
+  if (!LI->getType()->isPointerTy())
+    return false;
+  return mentionsFn(*eval(LI, nullptr, B.maxDepth), F, 0);
+}
+
+// Whether the address of F leaves what the calls of the module can be seen to
+// do with it (design.md 3.12). The address and every value that may carry it
+// (a constant that contains it, a value loaded from where it is kept, a phi
+// or select of it) may only be called, compared, or kept in an object of the
+// module that other modules do not see (a local, or a global of internal
+// linkage). Such an object keeps it only while the object itself stays in the
+// module: its address may be offset, loaded from, written to, compared, copied
+// from into another such object, or passed to a function defined in the
+// module (whose parameter is then followed the same way; for a call through a
+// pointer, every target of a call whose targets are resolved without setting
+// anything aside, all defined in the module). Anything else is an
+// escape: passing it to another call, returning it, storing it (or the address
+// of an object that holds it) into memory, converting it to an integer,
+// copying it into memory other modules see.
+bool Engine::addressEscapes(const Function *F) {
+  std::set<const Value *> carriers, pointers;
+  std::vector<const Value *> cw, pw;
+  bool esc = false;
+  auto carrier = [&](const Value *V) {
+    if (carriers.insert(V).second)
+      cw.push_back(V);
+  };
+  auto pointer = [&](const Value *V) {
+    if (pointers.insert(V).second)
+      pw.push_back(V);
+  };
+  // the objects a pointer may point into (through phis and selects)
+  auto holder = [&](const Value *Ptr) {
+    SmallVector<const Value *, 4> objs;
+    getUnderlyingObjects(Ptr, objs);
+    for (const Value *O : objs) {
+      const auto *GV = dyn_cast<GlobalVariable>(O);
+      if (!(isa<AllocaInst>(O) || (GV && GV->hasLocalLinkage())))
+        esc = true;
+      else
+        pointer(O);
+    }
+  };
+  carrier(F);
+  while (!esc && (!cw.empty() || !pw.empty())) {
+    if (!cw.empty()) {
+      const Value *V = cw.back();
+      cw.pop_back();
+      for (const User *U : V->users()) {
+        if (esc)
+          break;
+        if (const auto *CB = dyn_cast<CallBase>(U)) {
+          if (CB->getCalledOperand() == V && !CB->hasArgument(V))
+            continue;
+          esc = true; // passed as an argument
+        } else if (const auto *SI = dyn_cast<StoreInst>(U)) {
+          if (SI->getPointerOperand() == V)
+            esc = true;
+          else
+            holder(SI->getPointerOperand());
+        } else if (isa<ICmpInst>(U)) {
+          continue;
+        } else if (const auto *GV = dyn_cast<GlobalVariable>(U)) {
+          holder(GV); // in the initializer
+        } else if (isa<ConstantAggregate>(U) || isa<ConstantExpr>(U) || isa<PHINode>(U) || isa<SelectInst>(U) ||
+                   isa<BitCastInst>(U) || isa<AddrSpaceCastInst>(U) || isa<InsertValueInst>(U) ||
+                   isa<ExtractValueInst>(U) || isa<FreezeInst>(U)) {
+          carrier(U);
+        } else {
+          esc = true; // returned, converted, ...
+        }
+      }
+      continue;
+    }
+    const Value *P = pw.back();
+    pw.pop_back();
+    for (const User *U : P->users()) {
+      if (esc)
+        break;
+      if (isa<GEPOperator>(U) || isa<BitCastOperator>(U) || isa<PHINode>(U) || isa<SelectInst>(U) ||
+          isa<AddrSpaceCastInst>(U)) {
+        pointer(U);
+      } else if (const auto *LI = dyn_cast<LoadInst>(U)) {
+        if (mayLoadFunction(LI, F))
+          carrier(LI);
+      } else if (const auto *SI = dyn_cast<StoreInst>(U)) {
+        if (SI->getValueOperand() == P)
+          esc = true; // the address of the object is kept in memory
+      } else if (isa<ICmpInst>(U)) {
+        continue;
+      } else if (const auto *MT = dyn_cast<MemTransferInst>(U)) {
+        if (MT->getRawSource() == P)
+          holder(MT->getRawDest()); // copied into another object
+      } else if (isa<MemSetInst>(U) || isa<DbgInfoIntrinsic>(U) ||
+                 (isa<IntrinsicInst>(U) && cast<IntrinsicInst>(U)->isLifetimeStartOrEnd())) {
+        continue;
+      } else if (const auto *CB = dyn_cast<CallBase>(U)) {
+        // a function defined in the module, or a call through a pointer whose
+        // targets are known and defined in the module: its parameter is followed
+        std::vector<const Function *> callees;
+        if (const Function *G = calleeOf(CB))
+          callees.push_back(G);
+        else if (auto kt = knownTargets_.find(CB); kt != knownTargets_.end())
+          callees = kt->second;
+        if (callees.empty() || CB->getCalledOperand() == P) {
+          esc = true;
+          break;
+        }
+        for (const Function *G : callees) {
+          if (G->isDeclaration() || G->isVarArg()) {
+            esc = true;
+            break;
+          }
+          for (unsigned i = 0; i < CB->arg_size(); ++i)
+            if (CB->getArgOperand(i) == P) {
+              if (i < G->arg_size())
+                pointer(G->getArg(i));
+              else
+                esc = true;
+            }
+        }
+      } else {
+        esc = true; // returned, converted to an integer, kept in an aggregate, ...
+      }
+    }
+  }
+  return esc;
+}
+
+// The bindings the current index supports: for each indirect call whose
+// target set is resolved, the targets whose parameters are bound to it.
+Engine::Bindings Engine::decideIndirect(bool count) {
+  struct Site {
+    const CallBase *CB;
+    TargetScan ts;
+    bool resolved;
+  };
+  std::vector<Site> sites;
+  for (const Function &F : M) {
+    if (F.isDeclaration())
+      continue;
+    for (const Instruction &I : instructions(F)) {
+      const auto *CB = dyn_cast<CallBase>(&I);
+      if (!CB || isa<IntrinsicInst>(CB) || calleeOf(CB) || CB->isInlineAsm())
+        continue;
+      Site st{CB, {}, false};
+      AVp t = eval(CB->getCalledOperand(), nullptr, B.maxDepth);
+      scanTarget(*t, CB, st.ts, 0);
+      bool setAside = st.ts.outside || st.ts.extent;
+      st.resolved = !st.ts.notAFunction && !st.ts.fns.empty() && (indirectRule == "module" || !setAside);
+      sites.push_back(std::move(st));
+    }
+  }
+  // Functions bound nowhere, and why: the address escapes; or a call that is
+  // not bound can reach it (a call whose targets are not resolved and that has
+  // as many arguments, a resolved call with another number of arguments, a
+  // resolved call that is not bound).
+  enum Why : uint8_t { Escapes, Unbound };
+  std::map<const Function *, Why> excluded;
+  knownTargets_.clear();
+  for (const Site &st : sites) {
+    if (!st.resolved || st.ts.outside || st.ts.extent)
+      continue;
+    std::vector<const Function *> fns(st.ts.fns.begin(), st.ts.fns.end());
+    if (std::none_of(fns.begin(), fns.end(), [](const Function *F) { return F->isDeclaration(); }))
+      knownTargets_[st.CB] = std::move(fns);
+  }
+  for (const Function &F : M) {
+    if (F.isDeclaration() || !F.hasAddressTaken())
+      continue;
+    if (addressEscapes(&F)) {
+      excluded[&F] = Escapes;
+      continue;
+    }
+    for (const Site &st : sites)
+      if (!st.resolved && st.CB->arg_size() == F.arg_size())
+        excluded.emplace(&F, Unbound);
+  }
+  auto mismatch = [](const Function *F, const CallBase *CB) {
+    return F->arg_size() != CB->arg_size() || F->isVarArg();
+  };
+  for (const Site &st : sites)
+    if (st.resolved)
+      for (const Function *F : st.ts.fns)
+        if (!F->isDeclaration() && mismatch(F, st.CB))
+          excluded.emplace(F, Unbound);
+  // A resolved call that is not bound keeps every target it reaches open;
+  // that can leave other calls unbound in turn.
+  auto bindable = [&](const Site &st, std::vector<const Function *> &fns) {
+    bool all = true;
+    fns.clear();
+    for (const Function *F : st.ts.fns) {
+      if (F->isDeclaration() || excluded.count(F))
+        all = false;
+      else
+        fns.push_back(F);
+    }
+    // The call passes the object its target was read from: what the callee
+    // writes there is only seen when every target is bound.
+    if (st.ts.self && !all)
+      fns.clear();
+    return all;
+  };
+  for (bool changed = true; changed;) {
+    changed = false;
+    std::vector<const Function *> fns;
+    for (const Site &st : sites) {
+      if (!st.resolved)
+        continue;
+      bindable(st, fns);
+      if (!fns.empty())
+        continue;
+      for (const Function *F : st.ts.fns)
+        if (!F->isDeclaration())
+          changed |= excluded.emplace(F, Unbound).second;
+    }
+  }
+  Bindings out;
+  for (const Site &st : sites) {
+    if (count) {
+      if (st.ts.notAFunction || st.ts.fns.empty())
+        ++ind.notAFunction;
+      if (st.ts.outside)
+        ++ind.outsideCallers;
+      if (st.ts.extent)
+        ++ind.unknownExtent;
+    }
+    if (!st.resolved) {
+      if (count)
+        ++ind.unresolved;
+      continue;
+    }
+    std::vector<const Function *> fns;
+    bool all = bindable(st, fns);
+    if (count)
+      for (const Function *F : st.ts.fns) {
+        auto ex = excluded.find(F);
+        if (F->isDeclaration())
+          ++ind.declared;
+        else if (mismatch(F, st.CB))
+          ++ind.arity;
+        else if (ex != excluded.end())
+          ++(ex->second == Escapes ? ind.escapes : ind.unboundReach);
+      }
+    if (fns.empty()) {
+      if (count) {
+        ++ind.unresolved;
+        ++(st.ts.self && !all ? ind.selfNotBound : ind.noTargetBound);
+      }
+      continue;
+    }
+    std::sort(fns.begin(), fns.end(), [](const Function *a, const Function *b) {
+      return a->getName() < b->getName();
+    });
+    bool setAside = st.ts.outside || st.ts.extent;
+    if (count) {
+      ++ind.bound;
+      ind.setAside += st.ts.outside + st.ts.extent;
+    }
+    // Only a call whose every target is bound and none of whose alternatives
+    // was set aside writes through its targets alone; any other bound call
+    // also keeps the writes of a call through a pointer (collectWrites).
+    if (all && !setAside)
+      out.complete.insert(st.CB);
+    out.targets[st.CB] = std::move(fns);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- matching
+
+// The key of a base with every index of its pointer cells written "[*]".
+std::string Engine::starKey(const PBase &b) const {
+  if (b.kind != PBase::Deref)
+    return b.key;
+  const Addr &L = *b.ptrLoc;
+  std::string k = "*(" + starKey(*L.base);
+  for (const Step &s : canonPath(L.path)) {
+    switch (s.kind) {
+    case Step::Field:
+      k += ".f" + std::to_string(s.n);
+      break;
+    case Step::Index:
+    case Step::Any:
+      k += "[*]";
+      break;
+    case Step::Offset:
+      k += "+" + std::to_string(s.n);
+      break;
+    }
+  }
+  return k + ")";
+}
+
+// Two pointer cells that may be one: the same steps from the same root,
+// except that where one takes a constant element the other may take a
+// variable index over elements of the same size. Two different constant
+// elements are two cells.
+bool Engine::cellsMayMeet(const PBase &w, const PBase &r) const {
+  if (w.kind != r.kind)
+    return false;
+  if (w.kind != PBase::Deref)
+    return w.key == r.key;
+  const Addr &a = *w.ptrLoc, &b = *r.ptrLoc;
+  if (!cellsMayMeet(*a.base, *b.base))
+    return false;
+  std::vector<Step> pa = canonPath(a.path), pb = canonPath(b.path);
+  if (pa.size() != pb.size())
+    return false;
+  for (size_t i = 0; i < pa.size(); ++i) {
+    const Step &x = pa[i], &y = pb[i];
+    bool xi = x.kind == Step::Index || x.kind == Step::Any;
+    bool yi = y.kind == Step::Index || y.kind == Step::Any;
+    if (xi && yi) {
+      if (x.stride <= 0 || x.stride != y.stride)
+        return false;
+      if (x.kind == Step::Index && y.kind == Step::Index && x.n != y.n)
+        return false;
+    } else if (x.kind != y.kind || x.n != y.n) {
+      return false;
+    }
+  }
+  return true;
+}
 
 // Offsets at which an access through A can start: [lo, hi], hi unknown when
 // an index has no known element count.

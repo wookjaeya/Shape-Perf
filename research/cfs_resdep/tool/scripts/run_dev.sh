@@ -4,9 +4,11 @@
 # comparison, one variant run, sha256 of the outputs, the step times and what the test suites ran
 # (tests.tsv: executed, skipped).
 #
-#   tool/scripts/run_dev.sh [--no-tests] [--records DIR]
+#   tool/scripts/run_dev.sh [--no-tests] [--records DIR] [--indirect-target-rule exact|module]
 #
 #   --records DIR   also write the small summary files (counts, sha256, times) into DIR
+#   --indirect-target-rule R   the extractor's rule for resolving the targets of indirect calls
+#                   (default exact; design.md 3.3); the facts record it in params
 #
 # Environment:
 #   RESDEP_WORK    work directory outside the repository (default <repo>/../work/resdep)
@@ -25,11 +27,13 @@ STARTUP=$SPACE/targets/cfs-v7.0.1-native_std-cpu1/cfe_es_startup.scr
 BUILD=$W/build/extract
 TESTS=1
 RECORDS=
+INDIRECT_RULE=exact
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --no-tests) TESTS=0 ;;
         --records) RECORDS=$2; shift ;;
+        --indirect-target-rule) INDIRECT_RULE=$2; shift ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
     shift
@@ -88,7 +92,8 @@ step apis resdep model apis "$MODEL" -o "$OUT/apis.json"
 
 rm -rf "$OUT/facts"
 step extract python3 "$SPACE/tool/tests/extract/run_target.py" --extract "$BUILD/resdep-extract" \
-    --target "$TARGET" --apis "$OUT/apis.json" --out "$OUT/facts" >"$OUT/extract.txt"
+    --target "$TARGET" --apis "$OUT/apis.json" --out "$OUT/facts" -- --indirect-target-rule "$INDIRECT_RULE" \
+    >"$OUT/extract.txt"
 if [ "$TESTS" = 1 ]; then
     # the format check of the extractor tests, on the facts that were just written (design.md 3.3-3.5, 3.10)
     step test_facts_format suite facts_format env RESDEP_FACTS_DIR="$OUT/facts" \

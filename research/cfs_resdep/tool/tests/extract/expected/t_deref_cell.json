@@ -1,0 +1,23 @@
+{
+ "fixture": "t_deref_cell.c",
+ "module": "t",
+ "checks": [
+  {"note": "writer through Tbl[*].ResAddr, read through Tbl[4].ResAddr: a possible writer (cell may)",
+   "section": "api_calls", "where": {"caller": "Reader", "site": {"file": "fixtures/t_deref_cell.c", "line": 51, "col": 5}},
+   "match": {"args": {"$contains": [{"index": 1, "value": {"k": "addr", "from": [
+       {"bounded_string": {"k": "str", "v": "OWNER.Any"}, "fn": "CFE_SB_MessageStringGet", "cell": "may", "scope": {"$absent": true}}]}}]}}},
+  {"note": "writer through Tbl[3].ResAddr, read through Tbl[4].ResAddr: two cells, no writer",
+   "section": "api_calls", "where": {"caller": "Reader", "site": {"file": "fixtures/t_deref_cell.c", "line": 52, "col": 5}},
+   "match": {"args": {"$contains": [{"index": 1, "value": {"k": "addr", "from": []}}]}}},
+  {"note": "the same constant cell: the writer, without the tag",
+   "section": "api_calls", "where": {"caller": "Reader", "site": {"file": "fixtures/t_deref_cell.c", "line": 53, "col": 5}},
+   "match": {"args": {"$contains": [{"index": 1, "value": {"k": "addr", "from": [
+       {"bounded_string": {"k": "str", "v": "OWNER.Three"}, "cell": {"$absent": true}}]}}]}}},
+  {"note": "read through some cell (Tbl[k]): the writers through the constant cells Tbl[3] and Tbl[2] are possible writers; the writer at a variable row below Tbl[2] carries no destination path",
+   "section": "api_calls", "where": {"caller": "ReaderAny"},
+   "match": {"args": {"$contains": [{"index": 1, "value": {"k": "addr", "from": [
+       {"bounded_string": {"k": "str", "v": "OWNER.Three"}, "cell": "may", "dst": {"$absent": true}},
+       {"bounded_string": {"k": "str", "v": "OWNER.Two"}, "cell": "may", "dst": {"$absent": true}, "in": {"$absent": true}}]}}]}}},
+  {"top": {"params": {"deref_cells_generalised": 3}}}
+ ]
+}

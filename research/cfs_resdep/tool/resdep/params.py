@@ -50,6 +50,11 @@ DEFAULTS = {
     # Arguments (model 'what') that name the file a table is loaded from; when several images share a
     # table name, the image whose TgtFilename is the loaded file is the default one.
     "load_source_whats": ["source"],
+    # Arguments (model 'what') that say where a load takes the table contents from; the model gives the value
+    # that means "from an address" (`values: {address: n}`). A load of a table from an address is recorded as
+    # evidence on the events whose key was read from that table's default image (other_load_paths); it is not
+    # a key alternative (table contents are the default image, design.md 5).
+    "load_source_type_whats": ["source_type"],
     # Roles of modules whose functions are followed when an execution context calls them.
     "follow_module_roles": ["lib", "core-lib", "support"],
     # Follow indirect calls whose targets the extractor resolved (design.md 4: they are not followed).

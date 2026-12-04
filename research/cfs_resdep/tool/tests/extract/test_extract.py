@@ -154,6 +154,9 @@ def check_src(s, where, sids=None):
         check_site(s["site"], where)
     if "scope" in s:
         assert s["scope"] in SCOPES, f"{where}: scope {s['scope']}"
+    # a writer through a pointer read from a cell that may be the cell of the read (design.md 3.3)
+    if "cell" in s:
+        assert s["cell"] == "may" and "dst" not in s, f"{where}: cell {s['cell']!r}"
     # Notes of a write (design.md 3.10). "dst": a store that wrote exactly the location, its destination path
     # with index variables. "sid": a write inside a guard operand, its number in the section "stores". Either
     # comes with "in", the function of the write; a write may carry both, or "sid" without "dst".
@@ -241,6 +244,12 @@ def check_facts(d, module=None):
     p = d["params"]
     for key in BOUNDS:
         assert isinstance(p[key], int) and isinstance(p["bound_hits"][key], int), f"params.{key}"
+    # counts of the copy and indirect-call rules (design.md 3.3); facts written before them have none
+    if "indirect_calls" in p:
+        ic = p["indirect_calls"]
+        assert p["indirect_target_rule"] in ("exact", "module"), "params.indirect_target_rule"
+        # every indirect call is either bound or unresolved (design.md 3.12)
+        assert ic["indirect_sites_bound"] + ic["indirect_targets_unresolved"] == ic["sites"], f"params.indirect_calls {ic}"
     assert p["passes"] == ["mem2reg", "sroa"]
     names = set()
     sids = []  # (sid, in, where) of the writes inside guard operands
@@ -254,6 +263,8 @@ def check_facts(d, module=None):
         check_site(c["site"], "calls")
         if "target" in c:
             check_av(c["target"], "calls.target")
+        if "bound" in c:
+            assert c["indirect"] and c["bound"] and all(f in names for f in c["bound"]), f"calls: bound {c['bound']}"
         # the guards of a direct call to a function of the module (design.md 3.10)
         for g in c.get("guards", []):
             assert not c["indirect"], f"calls: guards on an indirect call in {c['caller']}"
@@ -387,6 +398,31 @@ class ToolTests(unittest.TestCase):
         check_facts(d, "alts")
         self.assertEqual(d["params"]["max_alts"], 1)
         self.assertGreater(d["params"]["bound_hits"]["max_alts"], 0)
+
+    def test_indirect_target_rule_module(self):
+        # s_indirect_module under the rule "module". Dispatch: the alternatives through the dispatcher's
+        # parameter and the writer of unknown extent are set aside, but the table's address leaves the module
+        # (Touch), so Handle1 is not bound and keeps its parameter. Run: the alternative through the runner's
+        # parameter is set aside and Keep is bound; the call still keeps the writes of a call through a
+        # pointer to its argument, because a target from another module may write it.
+        d = build_facts("s_indirect_module.c", "smod", ["--indirect-target-rule", "module"], tag="-module")
+        check_facts(d, "smod")
+        p = d["params"]
+        self.assertEqual(p["indirect_target_rule"], "module")
+        ic = p["indirect_calls"]
+        self.assertEqual((ic["indirect_sites_bound"], ic["alternatives_set_aside"], ic["address_escapes"],
+                          ic["unresolved_by_reason"]["own_argument_written_and_not_every_target_bound"]),
+                         (1, 1, 1, 1))
+        bound = {c["caller"]: c.get("bound") for c in d["calls"] if c["indirect"]}
+        self.assertEqual(bound, {"Dispatch": None, "Run": ["Keep"]})
+        key = {c["caller"]: [a["value"] for a in c["args"] if a["index"] == 1][0] for c in d["api_calls"]}
+        self.assertEqual(key["Handle1"]["loc"]["base"], {"k": "param", "func": "Handle1", "index": 0})
+        self.assertEqual([sorted(s) for s in key["Run"]["from"]],
+                         [["init"], ["arg", "passed_to", "site"]])
+        self.assertEqual(key["Run"]["from"][1]["passed_to"], "(indirect)")
+        r = subprocess.run([EXTRACT, "--module", "x", "--apis", APIS, "--in", "x.bc", "--out", "x.json",
+                            "--indirect-target-rule", "other"], capture_output=True)
+        self.assertNotEqual(r.returncode, 0)
 
     def test_bad_arguments_are_refused(self):
         r = subprocess.run([EXTRACT, "--module", "x"], capture_output=True)

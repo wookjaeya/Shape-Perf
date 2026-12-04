@@ -26,7 +26,7 @@ python3 -m resdep report $W/out
 | `events.jsonl` | 사건(3.7 절). API 호출과 키 대안마다 한 줄. 사건마다 `activity`(3.10 절) |
 | `unresolved.json` | 풀지 못한 키와 까닭, 모델에 없는 API, 구성 문제 |
 | `contexts.json` | 앱·코어 서비스·라이브러리 표, 실행 문맥의 뿌리, 모듈별 도달 함수 수 |
-| `run.json` | 입력 경로와 sha256, 매개변수, 한계에 닿은 횟수(추출기 것과 Pass 4 것), `activity`(조건의 갈래·판정·까닭별 수, 행 대응의 수) |
+| `run.json` | 입력 경로와 sha256, 매개변수, 가정(`assumptions`. 아래 "테이블 내용"), 한계에 닿은 횟수(추출기 것과 Pass 4 것), `activity`(조건의 갈래·판정·까닭별 수, 행 대응의 수) |
 | `relations.jsonl` | 관계(3.8 절). 행위자가 다른 쌍만. 관계마다 `activity` |
 | `same_actor.jsonl` | 같은 행위자 안의 쌍. 결과가 아니라 범위를 보이는 부산물 |
 | `unprovided.jsonl` | 관계로 채워지지 않는 사용 사건. 행의 `kind`: `no_provider`(만드는 사건이 없음), `providers_without_actor`(만드는 사건은 있으나 도구가 그 행위자를 찾지 못함. 실행되지 않는다는 말이 아니다), `providers_off`(제공자가 모두 행위자가 있고 기본 구성에서 꺼짐), `providers_off_or_without_actor`(행위자가 있는 제공자는 모두 꺼졌고 행위자 없는 제공 사건이 더 있음) |
@@ -42,6 +42,11 @@ python3 -m resdep report $W/out
 - 간접 호출로만 닿는 함수의 사건은 `tasks: []` 와 `context_reason` 을 남긴다. 앱 모듈의 코드는 그래도 그 앱의 사건이다. 코어 모듈에서 서비스 문맥으로 닿지 않는 코드(앱이 부르는 API 구현)와 아무도 부르지 않는 라이브러리 코드는 행위자를 모른다(`actor: null`).
 - 키: 상수는 그대로. `phi` 는 대안마다 사건 하나(`may`). 모델의 `normalize` 로 키를 만든다(`{app}` 은 호출한 문맥의 앱 이름). 핸들(`via: handle`)은 `api_out` 을 따라 그 값을 쓴 호출의 키를 물려받는다. 위치(`via: location`)는 같은 위치에 묶은 `binds` 호출(`CFE_MSG_Init` 등)의 키다. 첫 멤버의 주소는 그것을 품은 구조체의 주소와 같게 본다.
 - 테이블 내용: 모델에서 `what` 이 `table_address` 인 out 인자가 만든 포인터로 읽은 값은, 그 호출의 핸들이 가리키는 테이블 이름과 `CFE_TBL_FileDef` 의 `TableName` 이 같은 기본 이미지에서 `ObjectName` 의 초기값을 읽어 푼다. `[*]` 는 모든 행이고, 값이 모두 0 인 행은 건너뛰고 센다. `resolution` 은 `may`, `source` 는 `default table image <이름>`.
+  - 가정: 테이블의 내용은 기본 이미지다. 그 파일의 적재는 성공하고, 뒤에 다시 적재되지 않는다고 본다(다른 파일, 주소, 명령). 모든 앱에 같이 쓰는 가정이고 `run.json` 의 `assumptions` 에 적는다(`docs/design.md` 5 절).
+  - 기본 이미지가 없는 테이블에서 읽은 위치에 프로그램의 쓰기(`store`, `copy_from`, `fmt`, `bounded_string`)가 있으면 그 쓰기가 내용이다. 이미지가 없다는 것은 까닭이 아니라 수(`table_without_default_image_filled_by_program`)로 남는다. 쓰기가 없으면 전과 같이 `no default table image named <이름>` 이다.
+  - 키를 읽은 테이블을 같은 모듈의 적재 호출이 주소에서도 적재하면(모델에서 `what` 이 `load_source_type_whats` 인 인자의 값이 그 인자의 `values.address`) 사건의 `resource.other_load_paths` 에 그 호출(`call`, `api`, `loc`, `source: address`, `table`)을 적는다. 근거일 뿐 키 대안이 아니다. 그런 사건의 수는 `run.json` 의 `stats.events_with_other_load_paths`.
+- 추출기가 `cell: "may"` 로 적은 쓰기(포인터를 읽은 칸이 읽기의 칸일 수 있는 쓰기)의 값은 `may` 대안이다. 길이 제한 문자열 복사(`bounded_string`)에도 쓴다. 수는 `cell_may_writers`.
+- 포인터의 `phi` 안에서 널(정수 0) 대안은 아무것도 가리키지 않으므로 그 대안으로는 읽지 않고 센다(`null_pointer_alternatives_dropped`).
 - `snprintf` 류는 풀린 인자를 형식에 넣는다. `strcat` 류와 상수가 아닌 형식은 풀지 않는다.
 - 다른 모듈에서 부르는 함수의 매개변수는 호출 지점의 인자 값(`calls[].args`)이 facts 에 있을 때만 푼다. 구성 안에 다른 호출자가 없으면 그 대안은 비어 있다고 본다.
 - 0 과 빈 문자열은 자원 키가 아니므로 대안에서 빼고 센다(`drop_zero_alternatives`). 핸들 자리의 초기값과 0 저장(`memset`)도 핸들이 아니므로 센다.
@@ -121,6 +126,7 @@ python3 -m resdep report $W/out
 | `follow_module_roles` | 문맥이 따라 들어가는 모듈의 역할 |
 | `follow_resolved_indirect_calls` | 추출기가 대상을 푼 간접 호출을 따라갈지(기본: 따라가지 않음) |
 | `content_out_whats` | 자원 내용의 주소를 쓰는 out 인자의 `what` |
+| `load_source_type_whats` | 적재가 내용을 어디서 가져오는지 말하는 인자의 `what`. 모델의 `values.address` 가 주소에서 적재하는 값이다(`other_load_paths`) |
 | `core_entry_fields`, `table_filedef_fields` | 구조체 필드의 위치(근거: `core_entry_evidence`, `table_filedef_evidence`) |
 | `drop_zero_alternatives` | 0 과 빈 문자열 대안을 뺄지 |
 | `weak_sources` | `maybe_enclosing` 쓰기를 뺄지(키와 조건에 같이 쓴다) |

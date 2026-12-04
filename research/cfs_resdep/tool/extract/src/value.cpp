@@ -370,17 +370,41 @@ AVp Engine::initAt(const GlobalVariable *GV, const Addr &A, Type *readTy, int re
 }
 
 // The steps of R below W, when the path of W is a prefix of the path of R
-// (W designates an object that contains R).
-static bool stepsBelow(const Addr &W, const Addr &R, std::vector<Step> &rest) {
+// (W designates an object that contains R). With `anyCovers`, a variable
+// index of W also covers an index of R (constant or variable) over elements
+// of the same size: W then designates some element of the sequence, R one of
+// them.
+static bool stepsBelow(const Addr &W, const Addr &R, std::vector<Step> &rest, bool anyCovers = false) {
   const std::vector<Step> &wp = W.path;
   if (W.base->key != R.base->key || wp.size() > R.path.size())
     return false;
   for (size_t i = 0; i < wp.size(); ++i) {
     const Step &a = wp[i], &b = R.path[i];
+    if (anyCovers && a.kind == Step::Any) {
+      if ((b.kind != Step::Any && b.kind != Step::Index) || a.stride <= 0 || a.stride != b.stride)
+        return false;
+      continue;
+    }
     if (a.kind != b.kind || a.n != b.n)
       return false;
   }
   rest.assign(R.path.begin() + wp.size(), R.path.end());
+  return true;
+}
+
+// True when a read through R starts at the first byte written through W, a
+// write of `wsize` bytes (same offsets, or R below W with no offset and no
+// variable index between, the write staying inside one element of each
+// variable index of W).
+static bool startsAtWrite(const Addr &W, int64_t wsize, const Addr &R) {
+  if (Engine::constPath(W) && Engine::constPath(R))
+    return Engine::pathOff(W) == Engine::pathOff(R);
+  std::vector<Step> rest;
+  if (!Engine::staysInElements(W, wsize) || !stepsBelow(W, R, rest, true))
+    return false;
+  for (const Step &s : rest)
+    if (s.kind == Step::Any || s.delta != 0)
+      return false;
   return true;
 }
 
@@ -407,20 +431,38 @@ void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, 
     s.value = initAt(b.gv, A, readTy, rem);
     out.push_back(std::move(s));
   }
+  // The writers through the same base, then (for a pointer read from memory)
+  // the writers through a pointer read from a cell that differs from this one
+  // only by a variable index against a constant one (design.md 3.3 `cell`).
+  std::vector<std::pair<const WEvent *, bool>> writers;
   auto it = windex.find(b.key);
-  if (it == windex.end())
+  if (it != windex.end())
+    for (const WEvent &E : it->second)
+      writers.push_back({&E, false});
+  if (b.kind == PBase::Deref) {
+    auto st = windexStar.find(starKey(b));
+    if (st != windexStar.end())
+      for (const WEvent &E : st->second)
+        if (E.dst.base->key != b.key && cellsMayMeet(*E.dst.base, b))
+          writers.push_back({&E, true});
+  }
+  if (writers.empty())
     return;
   bool skipped = false, tooMany = false;
   // One writer can reach the location through several pointer alternatives:
   // it is listed once, without a scope when one alternative hits exactly.
   std::map<std::pair<const Instruction *, unsigned>, size_t> listed;
-  for (const WEvent &E : it->second) {
+  for (const auto &w : writers) {
+    const WEvent &E = *w.first;
+    bool generalised = w.second;
     Rel r = relation(E, A, rsize);
     if (r == Rel::None)
       continue;
     auto lk = std::make_pair(E.inst, E.arg);
     auto li = listed.find(lk);
     if (li != listed.end()) {
+      if (generalised)
+        continue; // already listed through its own cell
       if (r == Rel::Exact)
         out[li->second].scope = nullptr;
       // reached through another pointer alternative with other index variables
@@ -438,6 +480,7 @@ void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, 
     Src s;
     s.scope = r == Rel::Enclosing ? (extentAmbiguous(E) ? "maybe_enclosing" : "enclosing")
                                   : r == Rel::Part ? "part" : nullptr;
+    s.cellMay = generalised;
     if (E.kind == WEvent::ApiOut) {
       s.kind = Src::ApiOut;
       s.text = apiId[cast<CallBase>(E.inst)];
@@ -451,6 +494,7 @@ void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, 
       s.kind = Src::PassedTo;
       s.text = E.fn;
       s.arg = E.arg;
+      s.inst = E.inst;
       out.push_back(std::move(s));
       continue;
     }
@@ -528,14 +572,23 @@ void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, 
         }
         if (!alts.empty())
           v = mkPhi(std::move(alts));
-      } else if (readTy && constPath(E.dst) && r != Rel::Part) {
+      } else if (readTy && r != Rel::Part) {
         // A variable index below the copied object: the same steps taken in
         // the source, when the source is seen as an object of the same type.
+        // A destination with a variable index (a copy of one object into
+        // some row of an array: the copy is the size of the destination's
+        // type and stays inside one element) covers a read of any row of
+        // that array, at the same stride and type; the read then sees the
+        // same field of the source rows.
+        bool varDst = !constPath(E.dst);
         std::vector<Step> rest;
-        if (stepsBelow(E.dst, A, rest)) {
+        bool oneObject = !varDst || (E.size >= 0 && E.dst.curTy && E.dst.curTy->isSized() &&
+                                     E.size == (int64_t)DL.getTypeAllocSize(E.dst.curTy) &&
+                                     Engine::staysInElements(E.dst, E.size));
+        if (oneObject && stepsBelow(E.dst, A, rest, varDst)) {
           std::vector<AVp> alts;
           for (PV &p : evalPtr(E.val, fr, rem - 1)) {
-            if (!p.isAddr || (p.a.curTy && p.a.curTy != E.dst.curTy))
+            if (!p.isAddr || (p.a.curTy && p.a.curTy != E.dst.curTy) || (varDst && !p.a.curTy))
               continue;
             Addr S = p.a;
             S.path.insert(S.path.end(), rest.begin(), rest.end());
@@ -546,8 +599,15 @@ void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, 
             v = mkPhi(std::move(alts));
         }
       }
-      if (!v)
-        v = withPointee(eval(E.val, fr, rem - 1), fr, rem - 1);
+      if (!v) {
+        // The value is the source object as a whole. A read that does not
+        // start at the first copied byte does not know its distance into the
+        // source: its value is not known (design.md 3.12). A copy of unknown
+        // length through a variable index can start elements before the read.
+        s.offsetLost = r != Rel::Part && !startsAtWrite(E.dst, E.size, A);
+        v = s.offsetLost ? unknownAV("copy of a whole object read inside it at a distance not known")
+                         : withPointee(eval(E.val, fr, rem - 1), fr, rem - 1);
+      }
       s.value = v;
       break;
     }
@@ -556,7 +616,7 @@ void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, 
       continue;
     }
     if ((E.kind == WEvent::Store || s.kind == Src::BoundedString) &&
-        r == Rel::Exact && plainBase(E.dst)) {
+        r == Rel::Exact && !generalised && plainBase(E.dst)) {
       std::vector<Step> path = canonPath(E.dst.path);
       if (std::any_of(path.begin(), path.end(), [](const Step &step) { return !step.vid.empty(); })) {
         s.dst = std::move(path);

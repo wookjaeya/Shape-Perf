@@ -522,7 +522,7 @@ apis:
     op: update
     args:
       - {index: 0, role: key, what: handle, via: handle}
-      - {index: 1, role: val, what: source_type}
+      - {index: 1, role: val, what: source_type, values: {file: 0, address: 1}, evidence: ["cfe/modules/core_api/fsw/inc/cfe_tbl_api_typedefs.h:84-98"]}
       - {index: 2, role: val, what: source}
     args_notes: "argument 1 is CFE_TBL_SRC_FILE (0) or CFE_TBL_SRC_ADDRESS (1); argument 2 is a file path for the first and a memory address for the second"
     pre: [owned]

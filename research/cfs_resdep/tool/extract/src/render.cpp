@@ -186,6 +186,8 @@ void Engine::putSrc(std::string &o, const Src &s) {
   case Src::CopyFrom:
     o += "\"copy_from\":";
     putAV(o, *s.value);
+    if (counting && s.offsetLost)
+      ++copyOffsetLost;
     break;
   case Src::PassedTo:
     o += "\"passed_to\":";
@@ -204,6 +206,12 @@ void Engine::putSrc(std::string &o, const Src &s) {
   if (s.scope) {
     o += ",\"scope\":";
     jsonStr(o, s.scope);
+  }
+  if (s.cellMay) {
+    // written through a pointer read from a cell that may be another one (design.md 3.3)
+    o += ",\"cell\":\"may\"";
+    if (counting)
+      ++derefCellsGeneralised;
   }
   bool hasDst = renderVars && !s.dst.empty();
   if (hasDst) {

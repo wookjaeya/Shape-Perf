@@ -31,7 +31,7 @@ static int usage(const char *argv0) {
   errs() << "usage: " << argv0
          << " --module <name> --apis <apis.json> --in <module.bc> --out <facts.json>\n"
             "       [--max-depth N] [--guard-depth N] [--max-alts N] [--max-nodes N]"
-            " [--zero-run N]\n";
+            " [--zero-run N] [--indirect-target-rule exact|module]\n";
   return 2;
 }
 
@@ -106,6 +106,7 @@ static bool loadApis(const std::string &path, std::map<std::string, ApiSpec> &ap
 
 int main(int argc, char **argv) {
   std::string modName, apisPath, inPath, outPath;
+  std::string indirectRule = "exact";
   Bounds B;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
@@ -129,6 +130,8 @@ int main(int argc, char **argv) {
       B.maxNodes = std::atoi(v);
     else if (a == "--zero-run" && (v = next()))
       B.zeroRun = std::atoi(v);
+    else if (a == "--indirect-target-rule" && (v = next()))
+      indirectRule = v;
     else
       return usage(argv[0]);
   }
@@ -136,6 +139,10 @@ int main(int argc, char **argv) {
     return usage(argv[0]);
   if (B.maxDepth < 1 || B.guardDepth < 0 || B.maxAlts < 1 || B.maxNodes < 1 || B.zeroRun < 1) {
     errs() << "bounds must be positive\n";
+    return 2;
+  }
+  if (indirectRule != "exact" && indirectRule != "module") {
+    errs() << "--indirect-target-rule must be exact or module\n";
     return 2;
   }
 
@@ -189,6 +196,7 @@ int main(int argc, char **argv) {
 
   Engine E(*M, modName, std::move(apis), B);
   E.bufferTransforms = std::move(transforms);
+  E.indirectRule = indirectRule;
   E.prepare();
 
   std::string functions, calls, apiCalls, flows, globals, params;

@@ -3,6 +3,7 @@
 import itertools
 import re
 
+from .facts import clean_file
 from .util import canon
 
 CAT_PARAM = "parameter with unknown callers"
@@ -166,6 +167,12 @@ def c_format(fmt, values):
 
 
 # ---------------------------------------------------------------------- aggregate initializers
+
+def _program_writes(srcs):
+    """The location has writers in the program that give it values (not only escapes and API outputs)."""
+    return any(isinstance(s, dict) and any(k in s for k in ("store", "copy_from", "fmt", "bounded_string"))
+               for s in srcs)
+
 
 def is_zero(av):
     if not isinstance(av, dict):
@@ -451,7 +458,9 @@ class Evaluator:
         self.model = model
         self.params = params
         self.stats = {"pass4_bound_hits": {"max_alts": 0, "max_depth": 0}, "extractor_cuts_seen": 0,
-                      "closed_world_parameters": 0, "table_rows_skipped": 0, "zero_alternatives_dropped": 0}
+                      "closed_world_parameters": 0, "table_rows_skipped": 0, "zero_alternatives_dropped": 0,
+                      # the counts the assumption on table contents points to (resolve.ASSUMPTIONS)
+                      "events_with_other_load_paths": 0, "tables_without_default_image_filled_by_program": 0}
         self.key_cache = {}
         self.extents = {}  # index variable -> length of the longest array it was seen to index
         self.bind_cache = {}
@@ -677,6 +686,14 @@ class Evaluator:
                     v.empty_rows[(origin, row)] = True
 
     def _src_value(self, s, env, v, bits=None):
+        if isinstance(s, dict) and s.get("cell") == "may":
+            # written through a pointer read from a cell that may be another one (design.md 3.3): every value
+            # of this writer is a possible value, never a certain one
+            w = Vals()
+            self._src_value({k: x for k, x in s.items() if k != "cell"}, env, w, bits)
+            v.merge(w, may=True)
+            v.count("cell_may_writers")
+            return
         if not isinstance(s, dict):
             v.why(CAT_UNSUPPORTED, "source entry is not an object")
         elif "init" in s:
@@ -748,7 +765,7 @@ class Evaluator:
         srcs = self._strong(av.get("from") or [], v)
         bits = av.get("bits")
         if isinstance(base, dict):
-            self._pointer_read(base, path, env, v, bits)
+            self._pointer_read(base, path, env, v, bits, program_writes=_program_writes(srcs))
         for s in srcs:
             senv = self._src_env(s, loc, env)
             if senv is not None:
@@ -768,7 +785,7 @@ class Evaluator:
             if senv is not None:
                 self._src_value(s, senv, v)
         if isinstance(base, dict):
-            self._pointer_read(base, path, env, v)
+            self._pointer_read(base, path, env, v, program_writes=_program_writes(srcs))
         elif srcs:
             pass
         elif isinstance(base, str) and base.startswith("@"):
@@ -853,7 +870,10 @@ class Evaluator:
 
     # ------------------------------------------------------------------ reading through pointers
 
-    def _pointer_read(self, ptr, path, env, v, bits=None):
+    def _pointer_read(self, ptr, path, env, v, bits=None, program_writes=False):
+        """Values read at `path` through the pointer value `ptr`. program_writes: the location that is read has
+        writers of its own in the program (stores, copies, string writes): for a table without a default image
+        they are its contents (design.md 5)."""
         if self._too_deep(env, v):
             return
         if not isinstance(ptr, dict):
@@ -873,8 +893,16 @@ class Evaluator:
             if not srcs:
                 v.why(CAT_UNSUPPORTED, "pointer without a recorded writer")
             for s in srcs:
-                if "api_out" in s:
-                    self._content_read(s, path, env, v, bits)
+                if s.get("cell") == "may":
+                    # the pointer was written through a cell that may be another one: what it points at is a
+                    # possible value only
+                    w = Vals()
+                    self._pointer_read({"k": "load", "from": [{k: x for k, x in s.items() if k != "cell"}]},
+                                       path, env, w, bits, program_writes)
+                    v.merge(w, may=True)
+                    v.count("cell_may_writers")
+                elif "api_out" in s:
+                    self._content_read(s, path, env, v, bits, program_writes)
                 elif "passed_to" in s:
                     v.why(CAT_RUNTIME, f"pointer written by {s.get('passed_to')}")
                 else:
@@ -888,15 +916,21 @@ class Evaluator:
                         # the reader's (the reader's pins hold for the reader's path only)
                         if env.rows is not None and has_vars(inner):
                             inner = strip_vars(inner)
-                        self._pointer_read(inner, path, env, v, bits)
+                        self._pointer_read(inner, path, env, v, bits, program_writes)
         elif k == "phi":
             for a in ptr.get("alts") or []:
-                self._pointer_read(a, path, env, v, bits)
+                if isinstance(a, dict) and a.get("k") == "int" and a.get("v") == 0:
+                    # a null alternative of a pointer designates nothing: nothing is read through it
+                    v.count("null_pointer_alternatives_dropped")
+                    self.stats["null_pointer_alternatives_dropped"] = \
+                        self.stats.get("null_pointer_alternatives_dropped", 0) + 1
+                    continue
+                self._pointer_read(a, path, env, v, bits, program_writes)
         elif k == "param":
             for a, cenv in self._param_avs(ptr, env, v):
                 if env.rows is not None and cenv.func != env.func:
                     cenv.rows = env.rows  # the path below the parameter is the reader's
-                self._pointer_read(a, path, cenv, v, bits)
+                self._pointer_read(a, path, cenv, v, bits, program_writes)
         elif k == "ret":
             v.why(CAT_RUNTIME, f"read through a pointer returned by {ptr.get('callee')}")
         elif k == "unknown":
@@ -904,7 +938,7 @@ class Evaluator:
         else:
             v.why(CAT_UNSUPPORTED, f"read through a pointer of kind {k!r}")
 
-    def _content_read(self, src, path, env, v, bits=None):
+    def _content_read(self, src, path, env, v, bits=None, program_writes=False):
         call = env.module.api_calls.get(src.get("api_out"))
         if call is None:
             v.why(CAT_UNSUPPORTED, f"api_out {src.get('api_out')} not in the facts of {env.module.name}")
@@ -921,6 +955,13 @@ class Evaluator:
                 v.why(r[0], f"table of {call['id']}: {r[1]}")
             for kalt in keys.list():
                 images = self.images.get(kalt.value)
+                if not images and program_writes:
+                    # a table that the program fills through its address: the writes of the location are its
+                    # contents (read by the caller); the missing image is counted, it is not a reason
+                    v.count("table_without_default_image_filled_by_program")
+                    self.stats["tables_without_default_image_filled_by_program"] = \
+                        self.stats.get("tables_without_default_image_filled_by_program", 0) + 1
+                    continue
                 if not images:
                     if env.guard:
                         # under a guard: a table that the program fills itself is program state
@@ -962,6 +1003,39 @@ class Evaluator:
             v.why(CAT_EXTERNAL, f"contents of a message received by {call['api']} ({call['id']})")
         else:
             v.why(CAT_RUNTIME, f"contents behind a pointer written by {call['api']} ({call['id']})")
+
+    def other_load_paths(self, module, table_key, actor):
+        """Calls in `module` that load the table `table_key` from an address (an argument whose model 'what' is
+        in load_source_type_whats has the model's value for 'address'): the table can get its contents from
+        somewhere else than its default image. Evidence only (design.md 5, the assumption on table contents);
+        these loads are not key alternatives."""
+        ck = ("other_load", module.name, table_key, actor)
+        if ck in self.load_cache:
+            return self.load_cache[ck]
+        self.load_cache[ck] = []
+        out = []
+        whats = set(self.params["load_source_type_whats"])
+        for call in module.api_calls.values():
+            types = {i: a for i, a in self.model.args_by_index(call["api"]).items() if a.get("what") in whats
+                     and isinstance(a.get("values"), dict) and isinstance(a["values"].get("address"), int)}
+            if not types:
+                continue
+            effect = self.model.effects(call["api"])[0]
+            k = self.effect_keys(module, call, effect, actor, 1)
+            if table_key not in [a.value for a in k.list()]:
+                continue
+            for a in call.get("args") or []:
+                spec = types.get(a.get("index"))
+                if spec is None:
+                    continue
+                vals = self.value(a.get("value"), Env(module, call["caller"], actor, 1))
+                if spec["values"]["address"] in [x.value for x in vals.list()]:
+                    site = call.get("site") or {}
+                    out.append({"call": call["id"], "api": call["api"],
+                                "loc": f"{clean_file(site.get('file'))}:{site.get('line')}",
+                                "source": "address"})
+        self.load_cache[ck] = out
+        return out
 
     def _loaded_files(self, module, table_key, actor):
         """Base names of the constant file names that calls in `module` load into the table `table_key`

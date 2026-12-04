@@ -139,6 +139,17 @@ void Engine::emitCalls(std::string &o) {
       if (!G) {
         o += ",\"target\":";
         putAV(o, *eval(CB->getCalledOperand(), nullptr, B.maxDepth));
+        // the functions whose parameters are bound to this call (design.md 3.3)
+        auto bt = boundTargets.find(CB);
+        if (bt != boundTargets.end()) {
+          o += ",\"bound\":[";
+          for (size_t i = 0; i < bt->second.size(); ++i) {
+            if (i)
+              o += ",";
+            jsonStr(o, bt->second[i]->getName());
+          }
+          o += "]";
+        }
       }
       if (G && !G->isDeclaration() && !apis.count(G->getName().str())) {
         // the conditions under which a function of the module is called (design.md 3.10)
@@ -902,6 +913,25 @@ void Engine::emitParams(std::string &o, const std::vector<std::string> &passes) 
   counts("bound_hits", cutCount);
   o += ",\"api_args\":" + std::to_string(argCount);
   counts("api_args_cut", argsWithCut);
+  o += ",\"copy_offset_lost\":" + std::to_string(copyOffsetLost);
+  o += ",\"deref_cells_generalised\":" + std::to_string(derefCellsGeneralised);
+  o += ",\"indirect_target_rule\":";
+  jsonStr(o, indirectRule);
+  o += ",\"indirect_calls\":{\"sites\":" + std::to_string(ind.sites);
+  o += ",\"indirect_sites_bound\":" + std::to_string(ind.bound);
+  o += ",\"indirect_targets_unresolved\":" + std::to_string(ind.unresolved);
+  o += ",\"unresolved_by_reason\":{\"value_not_a_function\":" + std::to_string(ind.notAFunction);
+  o += ",\"callers_in_other_modules\":" + std::to_string(ind.outsideCallers);
+  o += ",\"writers_of_unknown_extent\":" + std::to_string(ind.unknownExtent);
+  o += ",\"own_argument_written_and_not_every_target_bound\":" + std::to_string(ind.selfNotBound);
+  o += ",\"no_target_can_be_bound\":" + std::to_string(ind.noTargetBound) + "}";
+  o += ",\"alternatives_set_aside\":" + std::to_string(ind.setAside);
+  o += ",\"arity_mismatch\":" + std::to_string(ind.arity);
+  o += ",\"address_escapes\":" + std::to_string(ind.escapes);
+  o += ",\"reached_by_a_call_not_bound\":" + std::to_string(ind.unboundReach);
+  o += ",\"targets_not_defined\":" + std::to_string(ind.declared);
+  o += ",\"index_passes\":" + std::to_string(ind.passes);
+  o += ",\"not_settled\":" + std::to_string(ind.notStable) + "}";
   o += "}";
 }
 

@@ -106,6 +106,40 @@ public:
   // --- set-up (index.cpp)
   void prepare();
 
+  // --- indirect calls (index.cpp, design.md 3.3)
+  // How the target of an indirect call is judged resolved:
+  //   "exact"  every alternative of the callee pointer is a function constant or null
+  //   "module" the same, after setting aside the alternatives that come through a
+  //            parameter of a function that other modules may call, and writers
+  //            whose extent is not known (scope maybe_enclosing); both are counted
+  std::string indirectRule = "exact";
+  struct IndirectCounts {
+    uint64_t sites = 0;              // indirect call instructions
+    uint64_t bound = 0;              // sites whose parameters were bound to a target
+    uint64_t unresolved = 0;         // sites whose target set is not resolved
+    uint64_t notAFunction = 0;       // ... with an alternative that is not a function or null
+    uint64_t outsideCallers = 0;     // ... with an alternative through a parameter of a function other modules may call
+    uint64_t unknownExtent = 0;      // ... with a writer of unknown extent
+    uint64_t selfNotBound = 0;       // ... whose own argument is the written object and not every target is bound
+    uint64_t noTargetBound = 0;      // ... resolved, but no target can be bound
+    uint64_t arity = 0;              // (site, target) pairs with another number of arguments
+    uint64_t escapes = 0;            // (site, target) pairs whose target's address escapes elsewhere
+    uint64_t unboundReach = 0;       // (site, target) pairs whose target a call that is not bound can reach
+    uint64_t declared = 0;           // (site, target) pairs whose target is not defined in the module
+    uint64_t setAside = 0;           // alternatives set aside by the rule "module"
+    uint64_t passes = 0;             // index passes
+    uint64_t notStable = 0;          // 1 when the bindings did not settle (none are kept)
+  } ind;
+  struct Bindings {
+    std::map<const llvm::CallBase *, std::vector<const llvm::Function *>> targets;
+    // every target is bound and no alternative was set aside: the call writes
+    // only through its targets
+    std::set<const llvm::CallBase *> complete;
+    bool operator==(const Bindings &o) const { return targets == o.targets && complete == o.complete; }
+  };
+  std::map<const llvm::CallBase *, std::vector<const llvm::Function *>> boundTargets;
+  std::set<const llvm::CallBase *> boundAll; // Bindings::complete
+
   // --- pointer layer (ptr.cpp)
   PVs evalPtr(const llvm::Value *V, Frame *fr, int rem);
   bool applyGEP(Addr &A, const llvm::GEPOperator *G);
@@ -124,6 +158,7 @@ public:
   const llvm::DominatorTree &domTree(const llvm::Function *F);
   bool addOffset(Addr &A, int64_t c);
   static std::vector<Step> canonPath(const std::vector<Step> &p);
+  static bool staysInElements(const Addr &W, int64_t wsize);
   static bool constPath(const Addr &A);
   static int64_t pathOff(const Addr &A);
   std::string addrKey(const Addr &A) const;
@@ -197,12 +232,21 @@ public:
   std::vector<const llvm::CallBase *> apiCalls;
   std::map<const llvm::Instruction *, unsigned> instOrd;
   std::map<std::string, std::vector<WEvent>> windex;
+  // Writes through a pointer read from memory, by the cell's key with every
+  // index written as a variable index (starKey).
+  std::map<std::string, std::vector<WEvent>> windexStar;
+  std::string starKey(const PBase &b) const;
+  bool cellsMayMeet(const PBase &w, const PBase &r) const;
+  uint64_t derefCellsGeneralised = 0; // rendered writers with cellMay
 
   // rendering side effects
   std::set<const llvm::GlobalVariable *> globalsSeen;
   std::map<std::string, uint64_t> cutCount; // bound name -> emitted truncation marks
   std::map<std::string, uint64_t> argsWithCut; // bound name -> API arguments carrying a mark
   uint64_t argCount = 0;
+  // copy_from writers rendered with the whole source object for a read that
+  // starts inside the copied bytes (Src::offsetLost)
+  uint64_t copyOffsetLost = 0;
   // Parameters found as leaves of emitted API argument values.
   struct AvFlow {
     const llvm::Argument *param;
@@ -236,6 +280,15 @@ private:
   Frame *keepFrame(const llvm::Function *F);
   int memoTag(int rem) const { return rem * 2 + kind_; }
   void collectLocals(const llvm::Function &F);
+  void buildIndex(const Bindings &bound);
+  void resetEvaluation();
+  struct TargetScan;
+  void scanTarget(const AV &a, const llvm::CallBase *site, TargetScan &ts, int depth);
+  Bindings decideIndirect(bool count);
+  bool addressEscapes(const llvm::Function *F);
+  // calls through a pointer whose targets are resolved, none set aside, all defined (addressEscapes)
+  std::map<const llvm::CallBase *, std::vector<const llvm::Function *>> knownTargets_;
+  bool mayLoadFunction(const llvm::LoadInst *LI, const llvm::Function *F);
   void collectWrites(const llvm::Function &F);
   void addWrite(WEvent E, const llvm::Value *ptr);
 

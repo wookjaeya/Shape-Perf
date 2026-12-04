@@ -85,7 +85,14 @@ struct Src {
   std::vector<Step> dst;
   std::string dstVars;
   std::string inFn;
-  const llvm::Instruction *inst = nullptr; // Store: the store instruction
+  const llvm::Instruction *inst = nullptr; // Store: the store instruction, PassedTo: the call
+  // CopyFrom: the value is the whole source object although the read starts
+  // inside the copied bytes (the distance into the source is not known).
+  bool offsetLost = false;
+  // Written through a pointer read from another cell that may be the cell the
+  // read went through (a variable index against a constant one): a possible
+  // writer, never a certain one.
+  bool cellMay = false;
 };
 
 struct AV {

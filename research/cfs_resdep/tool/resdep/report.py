@@ -329,6 +329,7 @@ def run_report(outdir):
         },
         "bound_hits": (run.get("bound_hits") or {}),
         "params": run.get("params"),
+        "assumptions": run.get("assumptions"),
         "extractor_params": run.get("extractor_params"),
     }
     tables = activity_tables(events, relations)
@@ -582,6 +583,10 @@ def run_report(outdir):
                       (bh.get("extractor_per_module") or {}).items()}, ("module", "hits")))
     md.append("## Parameters\n")
     md.append("```\n" + "\n".join(f"{k} = {v}" for k, v in (data.get("params") or {}).items()) + "\n```\n")
+    if data.get("assumptions"):
+        md.append("## Assumptions\n")
+        md.extend(f"- `{a['name']}`: {a['text']}" for a in data["assumptions"])
+        md.append("")
 
     mdp = os.path.join(outdir, "report.md")
     with open(mdp, "w", encoding="utf-8") as f:

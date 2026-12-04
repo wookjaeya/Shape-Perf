@@ -1,0 +1,21 @@
+{
+ "fixture": "s_indirect_module.c",
+ "module": "s",
+ "checks": [
+  {"note": "rule exact: an alternative through the parameter of an externally visible dispatcher and a writer of unknown extent leave the target unresolved",
+   "section": "calls", "where": {"caller": "Dispatch", "indirect": true}, "match": {"bound": {"$absent": true}}},
+  {"note": "rule exact: the alternative through the parameter of an externally visible runner leaves the target unresolved",
+   "section": "calls", "where": {"caller": "Run", "indirect": true}, "match": {"bound": {"$absent": true}}},
+  {"top": {"params": {"indirect_target_rule": "exact",
+           "indirect_calls": {"sites": 2, "indirect_sites_bound": 0, "indirect_targets_unresolved": 2,
+                              "unresolved_by_reason": {"value_not_a_function": 0, "callers_in_other_modules": 2,
+                                                       "writers_of_unknown_extent": 1},
+                              "alternatives_set_aside": 0}}}},
+  {"section": "api_calls", "where": {"caller": "Handle1"},
+   "match": {"args": {"$contains": [{"index": 1, "value": {"k": "load", "loc": {"base": {"k": "param", "func": "Handle1", "index": 0}, "path": [{"field": 1}]}}}]}}},
+  {"note": "an unresolved call through a pointer may write its pointer arguments",
+   "section": "api_calls", "where": {"caller": "Run"},
+   "match": {"args": {"$contains": [{"index": 1, "value": {"k": "addr", "from": [{"init": {"k": "str", "v": "OWNER.Buf"}},
+       {"passed_to": "(indirect)", "arg": 0}]}}]}}}
+ ]
+}

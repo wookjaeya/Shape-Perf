@@ -1,0 +1,23 @@
+{
+ "fixture": "g_snprintf_name.c",
+ "module": "g",
+ "checks": [
+  {"note": "snprintf into a local buffer, arguments resolved at the only call site",
+   "section": "api_calls", "where": {"api": "CFE_TBL_Share", "caller": "Attach"},
+   "match": {"args": {"$contains": [{"index": 1, "value": {"k": "addr", "loc": {"base": "local:Attach:buf", "path": []},
+       "from": [{"fmt": "%s.%s", "fn": "snprintf", "args": [{"k": "str", "v": "APP_A"}, {"k": "str", "v": "Config"}],
+                 "site": {"file": "fixtures/g_snprintf_name.c", "line": 15}}]}}]}}},
+  {"note": "an external function keeps its parameters as format arguments",
+   "section": "api_calls", "where": {"api": "CFE_TBL_Share", "caller": "AttachShared"},
+   "match": {"id": "g#2", "args": {"$contains": [{"index": 1, "value": {"k": "addr", "loc": {"base": "local:AttachShared:buf", "path": []},
+       "from": [{"fmt": "%s.%s", "args": [{"k": "param", "func": "AttachShared", "index": 0},
+                                         {"k": "param", "func": "AttachShared", "index": 1}]}]}}]}}},
+  {"section": "param_flows", "contains": [{"func": "AttachShared", "param": 0, "to_api_call": "g#2", "to_arg": 1},
+                                          {"func": "AttachShared", "param": 1, "to_api_call": "g#2", "to_arg": 1}]},
+  {"note": "strncpy into the first member of a global (the IR folds &G.Name into @G)",
+   "section": "api_calls", "where": {"api": "CFE_TBL_Share", "caller": "InitCopy"},
+   "match": {"args": [{"index": 0, "value": {"k": "addr", "loc": {"base": "@G", "path": [{"field": 1}]}}},
+                      {"index": 1, "value": {"k": "addr", "loc": {"base": "@G", "path": []},
+                          "from": {"$contains": [{"fmt": "%s", "fn": "strncpy", "args": [{"k": "str", "v": "APP_A.Limits"}]}]}}}]}}
+ ]
+}

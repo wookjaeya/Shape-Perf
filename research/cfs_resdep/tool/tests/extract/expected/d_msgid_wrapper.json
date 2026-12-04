@@ -1,0 +1,16 @@
+{
+ "fixture": "d_msgid_wrapper.c",
+ "module": "d",
+ "checks": [
+  {"section": "api_calls", "where": {"api": "CFE_SB_CreatePipe"},
+   "match": {"id": "d#1", "args": {"$contains": [{"index": 2, "role": "key", "value": {"k": "str", "v": "APP_PIPE"}}]}}},
+  {"note": "message id 0x1882 through the static inline wrapper",
+   "section": "api_calls", "where": {"api": "CFE_SB_Subscribe", "site": {"line": 18}},
+   "match": {"args": [{"index": 0, "value": {"k": "int", "v": 6274, "bits": 32}},
+                      {"index": 1, "value": {"k": "load", "loc": {"base": "@Pipe", "path": []},
+                                             "from": {"$contains": [{"api_out": "d#1", "arg": 0}]}}}]}},
+  {"note": "0x1800 | 0x83 folded through two wrappers",
+   "section": "api_calls", "where": {"api": "CFE_SB_Subscribe", "site": {"line": 19}},
+   "match": {"args": {"$contains": [{"index": 0, "value": {"k": "int", "v": 6275, "bits": 32}}]}}}
+ ]
+}

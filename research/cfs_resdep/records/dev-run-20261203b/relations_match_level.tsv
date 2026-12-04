@@ -1,0 +1,5 @@
+match	association	resource_dependency	required_candidate	unknown	total
+	0	0	0	126	126
+may	681	204	0	0	885
+must	100	616	0	0	716
+total	781	820	0	126	1727

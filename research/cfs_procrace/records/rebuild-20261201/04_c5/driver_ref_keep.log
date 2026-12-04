@@ -1,0 +1,135 @@
+== 1 prepare 2026-12-01T05:00:01Z
+# derive_c5.sh prepare 1 2026-12-01T05:00:02Z: CB 2.1 (DV-1) at /home/user/work/c5tools/build/641/pristine/cFE-6.4.1-OSS-release
+ec26e33b4ab40b9616ccdbc984c5a00a790a7d05b260f2628c3335a29c23e98f  cFE-6.4.1-OSS-release.tar.gz
+8f0f2b23d8226256fdb8543bf9fcb560b38434411dc12cb4f7f35b9c19e61d46  osal-4.1.1-release.tar.gz
+tree cFE-6.4.1-OSS-release: 1744 files, sha256 of the sorted sha256 list 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435
+link-rules.mak L26: LIBS =  -lm -lpthread -ldl -lrt
+prepare rc=0
+== 1 ref 2026-12-01T05:00:02Z
+make config rc=0
+make rc=0
+# derive_c5.sh build 1 ref 2026-12-01T05:00:02Z user=root at /home/user/work/c5tools/build/641/b/cFE-6.4.1-OSS-release; gcc: gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0; make: GNU Make 4.3
+copy of /home/user/work/c5tools/build/641/pristine: tree sha256 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435 (prepare: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435)
+make config rc=0
+make rc=0
+compiler warnings in the build log: make config 22, make 32 (CB 2.4 counts the make part)
+compile lines (gcc ... -c): 58; with -m32: 58
+compile lines with -DEXCLUDE_CFE_TBL: 0
+compile lines with -fplugin: 0
+core link line: gcc  -o core-linux.bin ../psp/psp.o ../osal/osal.o ../es/es.o ../sb/sb.o ../time/time.o ../evs/evs.o ../fs/fs.o  ../tbl/tbl.o -m32 -Wl,-export-dynamic -lm -lpthread -ldl -lrt
+build/cpu1/exe/core-linux.bin sha256 116d229563877efe9aa4bd910746f7b9407ac081545a3844ab119bb98076be03 647132 B ELF 32-bit LSB pie executable, Intel 80386
+build/cpu1/exe/cf/apps/sample_app.so sha256 590d85d7467b716eac74aee53217c6544c0bdd2e580294babfd918e4bfadbd1f 19480 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/sample_lib.so sha256 bc651bd02b0c6e49ed02e5001655b197f0f1491b93f6ffe6688b1bf0d7888bad 15952 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/ci_lab.so sha256 d6f4f9a30f5052ecde5c89fa590d5f5b2bed787e992cd298805e2b4fca24b1cf 31016 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/to_lab.so sha256 316b15c7bbc03c2195502460a70533c0aa156b34ea80ebeba3ce7ef406f39cf3 24956 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/sch_lab.so sha256 1c878e59ce27e17958cd9bcea5d2801fc57a0de12089cfe1bae0bc5fefc13382 18728 B ELF 32-bit LSB shared object, Intel 80386
+objects: 66 (also hashed after objcopy --strip-debug: 66)
+reference build tree removed after the hashes (it was built only for the byte comparison at the same path)
+ref rc=0
+== 1 keep 2026-12-01T05:00:09Z
+make config rc=0
+make rc=0
+# derive_c5.sh build 1 keep 2026-12-01T05:00:09Z user=root at /home/user/work/c5tools/build/641/keep/cFE-6.4.1-OSS-release; gcc: gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0; make: GNU Make 4.3
+copy of /home/user/work/c5tools/build/641/pristine: tree sha256 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435 (prepare: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435)
+make config rc=0
+make rc=0
+compiler warnings in the build log: make config 22, make 32 (CB 2.4 counts the make part)
+compile lines (gcc ... -c): 58; with -m32: 58
+compile lines with -DEXCLUDE_CFE_TBL: 0
+compile lines with -fplugin: 0
+core link line: gcc  -o core-linux.bin ../psp/psp.o ../osal/osal.o ../es/es.o ../sb/sb.o ../time/time.o ../evs/evs.o ../fs/fs.o  ../tbl/tbl.o -m32 -Wl,-export-dynamic -lm -lpthread -ldl -lrt
+build/cpu1/exe/core-linux.bin sha256 867499f7546b0ee49a05abdd665db67612dcb3d5f8662b27cec117e1d192e1e8 647352 B ELF 32-bit LSB pie executable, Intel 80386
+build/cpu1/exe/cf/apps/sample_app.so sha256 3c16320d519842965ec2f5b4954dafda94db8d35bdcabdd32adfd708e919b8cd 19496 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/sample_lib.so sha256 099500dcf472f524e16e6526826b1c4cdc8b2b8ebb60c25bcf16308df6389a51 15964 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/ci_lab.so sha256 1b63f8a8cd98a2e45fdc35c63b713c5186d3a3c69e9e15b3793b95b5d36898c5 31028 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/to_lab.so sha256 5e291f838a52642bd44b84c23d06b85ca7f75a635fa177fc4e6e11e45117b65b 24972 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/sch_lab.so sha256 a4ce325251d609497a1f2fdff413338a3c72b9a315a1d1535699cc0115bc530d 18744 B ELF 32-bit LSB shared object, Intel 80386
+objects: 66 (also hashed after objcopy --strip-debug: 66)
+keep rc=0
+== 1 est_inputs 2026-12-01T05:00:16Z
+# est_inputs.sh 2026-12-01T05:00:16Z: log /home/user/work/c5tools/build/641/build_keep.log sha256 bc3e208696a6956b1d050c1e4a8125cd2c45f54a0d14b9432ba3218b81dc4931, part from line 233 (## make)
+commands:      58 compile;      1 executable;      5 module;      8 relocatable
+compile_commands.json: 58 entries, sha256 414d37da2b451d6b01ef4fb69c00598b7ec29cbd408f734607e1d6a0d96fc582
+relocatable build/cpu1/cfe/osal/osal.o.link.txt (log line 307) sha256 628c241afe7069b4bec00f417b260dee278f16a764e50f2e97a21a308b06a50c
+relocatable build/cpu1/cfe/psp/psp.o.link.txt (log line 368) sha256 fb4f324dc1ab605e3f2ac62f245eec1f97f9591374a602e9206b93e27b568046
+relocatable build/cpu1/cfe/es/es.o.link.txt (log line 425) sha256 1947efc9dba928fcc340ca81eef6c0390bee6adc4c5ebe0fe53fef2527bd0ff8
+relocatable build/cpu1/cfe/sb/sb.o.link.txt (log line 443) sha256 a2eb0e586b308a33c0156ffef7a1bf581125c1626097b57267cf10e4891eb7c4
+relocatable build/cpu1/cfe/evs/evs.o.link.txt (log line 451) sha256 e8b592f52ced5b093153ef0d60eb9f50ab0f8cb588bef8ecf0dd8a9f300831fd
+relocatable build/cpu1/cfe/tbl/tbl.o.link.txt (log line 463) sha256 bae7b3f77ae6ae90f76b3180f3945d908a9d7fa141a7720e851a8e797c34e2de
+relocatable build/cpu1/cfe/time/time.o.link.txt (log line 475) sha256 ebfa34a5a1da4e4718047554365e4adcd5f6e88e2ee570bc0ad178161093a896
+relocatable build/cpu1/cfe/fs/fs.o.link.txt (log line 482) sha256 f85d3c0916a12bf955efe536a92735a6745734340cdb1e9c5ce61ca460f2e7dd
+executable build/cpu1/cfe/link/core-linux.bin.link.txt (log line 486) sha256 3cb1e893a1bf2ecde1c8c1c511b6add9f631758cd7bb2facb5a40e96129fe11e
+module build/cpu1/sample_lib/sample_lib.so.link.txt (log line 494) sha256 a4e467188161ac5af10cb0b1ac8c27dbea1cdc47d7060dfb66a479d8b0419fae
+module build/cpu1/sample_app/sample_app.so.link.txt (log line 499) sha256 6c56fabc4446959c78471f4ff49621974b74b62277b3e7f098a85da9099fd16a
+module build/cpu1/ci_lab/ci_lab.so.link.txt (log line 518) sha256 ca4060aeee4e309f9f12723bc94cef4c492ef512e03f1973404f3f414d657eb3
+module build/cpu1/to_lab/to_lab.so.link.txt (log line 525) sha256 1010d35d73e197effe0841ee0c07bd02e936e1c80764ef8c78d19f6642d8188c
+module build/cpu1/sch_lab/sch_lab.so.link.txt (log line 534) sha256 e963264c2cd9d2ac8d96daecf24f1730d176ad145754dbe09b683f9a0b28f4e3
+est_inputs rc=0
+== 2 prepare 2026-12-01T05:00:17Z
+# derive_c5.sh prepare 2 2026-12-01T05:00:17Z: CB 2.1 (DV-1) at /home/user/work/c5tools/build/642/pristine/cFE-6.4.2-OSS-release
+c64ed2aac910e79a641f49279dfdff3b7b49374e54ed56b595d47e16a3f53a4f  cFE-6.4.2-OSS-release.tar.gz
+8f0f2b23d8226256fdb8543bf9fcb560b38434411dc12cb4f7f35b9c19e61d46  osal-4.1.1-release.tar.gz
+tree cFE-6.4.2-OSS-release: 1477 files, sha256 of the sorted sha256 list d3f084145d9a587a50b92c718084109ec1b79ceac6416ce57e4a62e536377858
+link-rules.mak L26: LIBS =  -lm -lpthread -ldl -lrt
+prepare rc=0
+== 2 ref 2026-12-01T05:00:18Z
+make config rc=2
+make rc=0
+# derive_c5.sh build 2 ref 2026-12-01T05:00:18Z user=root at /home/user/work/c5tools/build/642/b/cFE-6.4.2-OSS-release; gcc: gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0; make: GNU Make 4.3
+copy of /home/user/work/c5tools/build/642/pristine: tree sha256 d3f084145d9a587a50b92c718084109ec1b79ceac6416ce57e4a62e536377858 (prepare: d3f084145d9a587a50b92c718084109ec1b79ceac6416ce57e4a62e536377858)
+make config rc=2
+make rc=0
+compiler warnings in the build log: make config 0, make 32 (CB 2.4 counts the make part)
+compile lines (gcc ... -c): 58; with -m32: 58
+compile lines with -DEXCLUDE_CFE_TBL: 0
+compile lines with -fplugin: 0
+core link line: gcc  -o core-linux.bin ../psp/psp.o ../osal/osal.o ../es/es.o ../sb/sb.o ../time/time.o ../evs/evs.o ../fs/fs.o  ../tbl/tbl.o -m32 -Wl,-export-dynamic -lm -lpthread -ldl -lrt
+build/cpu1/exe/core-linux.bin sha256 93e465c6357691f1e39bf03c580e5763823beea66b7fd4f1437a1e59d8fce679 647220 B ELF 32-bit LSB pie executable, Intel 80386
+build/cpu1/exe/cf/apps/sample_app.so sha256 d690cb8e437c40a0fb151b0d326364667798f567b1df6f12b9a601f6ac40551f 19480 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/sample_lib.so sha256 c8ddf7f231d2160c6fdfc882dc486ebb451031b58b55020a1a9b442ab3e3c048 15952 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/ci_lab.so sha256 bfa5b01f941237e5a0eedcba7b4d09e4272997a08da227ae9a3d56b1f84956b5 31016 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/to_lab.so sha256 d2033236abffd81f859763fea226e107cffee31e8264a5c1c8fd1caa26129b2d 24956 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/sch_lab.so sha256 d697270552c5e2c75fc7c613a62a9137cc3c8e39563b85d4aa055f042e5d663a 18728 B ELF 32-bit LSB shared object, Intel 80386
+objects: 66 (also hashed after objcopy --strip-debug: 66)
+reference build tree removed after the hashes (it was built only for the byte comparison at the same path)
+ref rc=0
+== 2 keep 2026-12-01T05:00:25Z
+make config rc=2
+make rc=0
+# derive_c5.sh build 2 keep 2026-12-01T05:00:25Z user=root at /home/user/work/c5tools/build/642/keep/cFE-6.4.2-OSS-release; gcc: gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0; make: GNU Make 4.3
+copy of /home/user/work/c5tools/build/642/pristine: tree sha256 d3f084145d9a587a50b92c718084109ec1b79ceac6416ce57e4a62e536377858 (prepare: d3f084145d9a587a50b92c718084109ec1b79ceac6416ce57e4a62e536377858)
+make config rc=2
+make rc=0
+compiler warnings in the build log: make config 0, make 32 (CB 2.4 counts the make part)
+compile lines (gcc ... -c): 58; with -m32: 58
+compile lines with -DEXCLUDE_CFE_TBL: 0
+compile lines with -fplugin: 0
+core link line: gcc  -o core-linux.bin ../psp/psp.o ../osal/osal.o ../es/es.o ../sb/sb.o ../time/time.o ../evs/evs.o ../fs/fs.o  ../tbl/tbl.o -m32 -Wl,-export-dynamic -lm -lpthread -ldl -lrt
+build/cpu1/exe/core-linux.bin sha256 f19e6d9a60b956c201663f5a24331b76c74fd9722e80a53041278b2876d7869c 647444 B ELF 32-bit LSB pie executable, Intel 80386
+build/cpu1/exe/cf/apps/sample_app.so sha256 c69b1207617c31fed1279c168b8a9e31a6d823ad99273e591a4b362781277430 19496 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/sample_lib.so sha256 269fe82e07e8dc29d9577f68b4cfd8fd00a3d1bbe510cc4fe481fdde175a03c1 15964 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/ci_lab.so sha256 f86d6db9789aa916abdb684149d51fca99412fcc4f3d20786c1c13e6f49bca6c 31028 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/to_lab.so sha256 2b7c9540a8fbe3847e19fe3d54035d83ea5b60a342fe838935a663ea9b7c9113 24972 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/sch_lab.so sha256 ed8705c28cbb348d496b45587331ba314e70110c39eed2230688638b2bae4b54 18744 B ELF 32-bit LSB shared object, Intel 80386
+objects: 66 (also hashed after objcopy --strip-debug: 66)
+keep rc=0
+== 2 est_inputs 2026-12-01T05:00:31Z
+# est_inputs.sh 2026-12-01T05:00:31Z: log /home/user/work/c5tools/build/642/build_keep.log sha256 6e1aebc57eb49921f05256c4ffa4b52342a6ba3ce49d424fa3508be8c5e53bff, part from line 78 (## make)
+commands:      58 compile;      1 executable;      5 module;      8 relocatable
+compile_commands.json: 58 entries, sha256 8d0b053cfc756ed6dd8897b7b0a1d7b72d1315f109d0966740885e243eed8c46
+relocatable build/cpu1/cfe/osal/osal.o.link.txt (log line 152) sha256 628c241afe7069b4bec00f417b260dee278f16a764e50f2e97a21a308b06a50c
+relocatable build/cpu1/cfe/psp/psp.o.link.txt (log line 213) sha256 fb4f324dc1ab605e3f2ac62f245eec1f97f9591374a602e9206b93e27b568046
+relocatable build/cpu1/cfe/es/es.o.link.txt (log line 270) sha256 1947efc9dba928fcc340ca81eef6c0390bee6adc4c5ebe0fe53fef2527bd0ff8
+relocatable build/cpu1/cfe/sb/sb.o.link.txt (log line 288) sha256 a2eb0e586b308a33c0156ffef7a1bf581125c1626097b57267cf10e4891eb7c4
+relocatable build/cpu1/cfe/evs/evs.o.link.txt (log line 296) sha256 e8b592f52ced5b093153ef0d60eb9f50ab0f8cb588bef8ecf0dd8a9f300831fd
+relocatable build/cpu1/cfe/tbl/tbl.o.link.txt (log line 308) sha256 bae7b3f77ae6ae90f76b3180f3945d908a9d7fa141a7720e851a8e797c34e2de
+relocatable build/cpu1/cfe/time/time.o.link.txt (log line 320) sha256 ebfa34a5a1da4e4718047554365e4adcd5f6e88e2ee570bc0ad178161093a896
+relocatable build/cpu1/cfe/fs/fs.o.link.txt (log line 327) sha256 f85d3c0916a12bf955efe536a92735a6745734340cdb1e9c5ce61ca460f2e7dd
+executable build/cpu1/cfe/link/core-linux.bin.link.txt (log line 331) sha256 3cb1e893a1bf2ecde1c8c1c511b6add9f631758cd7bb2facb5a40e96129fe11e
+module build/cpu1/sample_lib/sample_lib.so.link.txt (log line 339) sha256 a4e467188161ac5af10cb0b1ac8c27dbea1cdc47d7060dfb66a479d8b0419fae
+module build/cpu1/sample_app/sample_app.so.link.txt (log line 344) sha256 6c56fabc4446959c78471f4ff49621974b74b62277b3e7f098a85da9099fd16a
+module build/cpu1/ci_lab/ci_lab.so.link.txt (log line 363) sha256 ca4060aeee4e309f9f12723bc94cef4c492ef512e03f1973404f3f414d657eb3
+module build/cpu1/to_lab/to_lab.so.link.txt (log line 370) sha256 1010d35d73e197effe0841ee0c07bd02e936e1c80764ef8c78d19f6642d8188c
+module build/cpu1/sch_lab/sch_lab.so.link.txt (log line 379) sha256 e963264c2cd9d2ac8d96daecf24f1730d176ad145754dbe09b683f9a0b28f4e3
+est_inputs rc=0
+done 2026-12-01T05:00:32Z

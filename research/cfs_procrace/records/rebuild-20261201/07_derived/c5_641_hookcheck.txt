@@ -1,0 +1,34 @@
+ok 131584 bound plugin=1 link=1 sample_app.so:SAMPLE_AppMain
+ok 65968 bound plugin=1 link=1 core-linux.bin:CFE_ES_GetAppIDInternal
+ok 65984 bound plugin=1 link=1 core-linux.bin:CFE_ES_GetAppIDInternal
+ok 66000 bound plugin=1 link=1 core-linux.bin:CFE_ES_GetAppIDInternal
+ok 65712 bound plugin=1 link=1 core-linux.bin:CFE_ES_LockSharedData
+ok 65728 bound plugin=1 link=1 core-linux.bin:CFE_ES_UnlockSharedData
+ok 65824 bound plugin=1 link=1 core-linux.bin:CFE_ES_RegisterApp
+ok 65888 bound plugin=1 link=1 core-linux.bin:CFE_ES_RegisterApp
+ok 65920 bound plugin=1 link=1 core-linux.bin:CFE_ES_GetAppID
+ok 65936 bound plugin=1 link=1 core-linux.bin:CFE_ES_GetAppID
+ok 65904 bound plugin=1 link=1 core-linux.bin:CFE_ES_GetAppID
+ok 65952 bound plugin=1 link=1 core-linux.bin:CFE_ES_GetAppID
+ok 65584 bound plugin=1 link=1 core-linux.bin:CFE_ES_AppCreate
+ok 65600 bound plugin=1 link=1 core-linux.bin:CFE_ES_AppCreate
+ok 65616 bound plugin=1 link=1 ctl=1 core-linux.bin:CFE_ES_AppCreate
+ok 65632 bound plugin=1 link=1 core-linux.bin:CFE_ES_AppCreate
+ok 65696 bound plugin=1 link=1 core-linux.bin:CFE_ES_AppCreate
+ok 65648 bound plugin=1 link=1 core-linux.bin:CFE_ES_AppCreate
+ok 65680 bound plugin=1 link=1 core-linux.bin:CFE_ES_AppCreate
+ok 65552 bound plugin=1 link=1 core-linux.bin:CFE_ES_AppCreate
+ok 65568 bound plugin=1 link=1 core-linux.bin:CFE_ES_AppCreate
+ok 65664 bound plugin=1 link=1 core-linux.bin:CFE_ES_AppCreate
+ok 66064 bound plugin=1 link=1 core-linux.bin:CFE_ES_AppCreate
+ok 66032 bound plugin=1 link=1 core-linux.bin:EVS_GetAppID
+ok 66016 bound plugin=1 link=1 core-linux.bin:CFE_SB_CreatePipe
+ok 65840 bound plugin=1 link=1 core-linux.bin:OS_TaskRegister
+ok 65856 bound plugin=1 link=1 core-linux.bin:OS_TaskRegister
+ok 65872 bound plugin=1 link=1 core-linux.bin:OS_TaskRegister
+ok 65760 bound plugin=1 link=1 core-linux.bin:OS_TaskCreate
+ok 65776 bound plugin=1 link=1 core-linux.bin:OS_TaskCreate
+ok 65792 bound plugin=1 link=1 core-linux.bin:OS_TaskCreate
+ok 65744 bound plugin=1 link=1 core-linux.bin:OS_TaskCreate
+ok 65808 bound plugin=1 link=1 core-linux.bin:OS_TaskCreate
+summary: ok=33

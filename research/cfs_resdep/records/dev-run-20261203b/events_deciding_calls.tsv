@@ -1,0 +1,28 @@
+status	call	module	api	loc	guards	events
+on	sch_lab#13	sch_lab	CFE_MSG_Init	apps/sch_lab/fsw/src/sch_lab_app.c:246	apps/sch_lab/fsw/src/sch_lab_app.c:243	22
+on	sch_lab#4	sch_lab	CFE_SB_TransmitMsg	apps/sch_lab/fsw/src/sch_lab_app.c:131	apps/sch_lab/fsw/src/sch_lab_app.c:125	22
+on	ds#23	ds	CFE_SB_SubscribeEx	apps/ds/fsw/src/ds_table.c:883	apps/ds/fsw/src/ds_table.c:880; apps/ds/fsw/src/ds_table.c:881	17
+on	ds#24	ds	CFE_SB_Unsubscribe	apps/ds/fsw/src/ds_table.c:915	apps/ds/fsw/src/ds_table.c:912; apps/ds/fsw/src/ds_table.c:913	16
+on	hs#40	hs	CFE_ES_GetTaskIDByName	apps/hs/fsw/src/hs_cmds.c:148	apps/hs/fsw/src/hs_cmds.c:144	5
+off	hs#1	hs	CFE_ES_GetAppIDByName	apps/hs/fsw/src/hs_monitors.c:69	apps/hs/fsw/src/hs_monitors.c:67	5
+off	hs#2	hs	CFE_ES_GetAppInfo	apps/hs/fsw/src/hs_monitors.c:73	apps/hs/fsw/src/hs_monitors.c:67	5
+off	hs#3	hs	CFE_ES_RestartApp	apps/hs/fsw/src/hs_monitors.c:159	apps/hs/fsw/src/hs_monitors.c:119; apps/hs/fsw/src/hs_monitors.c:67	5
+off	hs#39	hs	CFE_ES_GetAppIDByName	apps/hs/fsw/src/hs_cmds.c:89	apps/hs/fsw/src/hs_cmds.c:87	5
+off	hs#6	hs	CFE_ES_GetAppIDByName	apps/hs/fsw/src/hs_monitors.c:305	apps/hs/fsw/src/hs_monitors.c:261; apps/hs/fsw/src/hs_monitors.c:269	5
+off	hs#7	hs	CFE_ES_RestartApp	apps/hs/fsw/src/hs_monitors.c:313	apps/hs/fsw/src/hs_monitors.c:261; apps/hs/fsw/src/hs_monitors.c:269	5
+off	hs#8	hs	CFE_ES_GetAppIDByName	apps/hs/fsw/src/hs_monitors.c:331	apps/hs/fsw/src/hs_monitors.c:261; apps/hs/fsw/src/hs_monitors.c:269	5
+off	hs#9	hs	CFE_ES_DeleteApp	apps/hs/fsw/src/hs_monitors.c:339	apps/hs/fsw/src/hs_monitors.c:261; apps/hs/fsw/src/hs_monitors.c:269	5
+off	lc#37	lc	CFE_SB_Subscribe	apps/lc/fsw/src/lc_watch.c:225	apps/lc/fsw/src/lc_watch.c:130 [call site in LC_CreateHashTable]	4
+off	hs#10	hs	CFE_SB_TransmitMsg	apps/hs/fsw/src/hs_monitors.c:373	apps/hs/fsw/src/hs_monitors.c:261; apps/hs/fsw/src/hs_monitors.c:364	2
+off	hs#4	hs	CFE_SB_TransmitMsg	apps/hs/fsw/src/hs_monitors.c:202	apps/hs/fsw/src/hs_monitors.c:194; apps/hs/fsw/src/hs_monitors.c:67	2
+off	cf#16	cf	OS_CountSemTimedWait	apps/cf/fsw/src/cf_cfdp_sbintf.c:91	apps/cf/fsw/src/cf_cfdp_sbintf.c:89	1
+off	cf#24	cf	OS_CountSemGetIdByName	apps/cf/fsw/src/cf_cfdp.c:1282	apps/cf/fsw/src/cf_cfdp.c:1270	1
+some	fm#26	fm	CFE_TBL_Modified	apps/fm/fsw/src/fm_cmds.c:1028	apps/fm/fsw/src/fm_cmds.c:1011	1
+some	sch_lab#4	sch_lab	CFE_SB_TransmitMsg	apps/sch_lab/fsw/src/sch_lab_app.c:131	apps/sch_lab/fsw/src/sch_lab_app.c:125	1
+undecided	sbn#43	sbn	CFE_SB_ReceiveBuffer	apps/sbn/fsw/src/sbn_app.c:805	apps/sbn/fsw/src/sbn_app.c:769	3
+undecided	md#31	md	CFE_SB_TransmitMsg	apps/md/fsw/src/md_dwell_pkt.c:242	apps/md/fsw/src/md_dwell_pkt.c:56 [call site in MD_DwellLoop]	2
+undecided	sbn#40	sbn	CFE_ES_DeleteChildTask	apps/sbn/fsw/src/sbn_app.c:1325	apps/sbn/fsw/src/sbn_app.c:1321	1
+undecided	sbn#41	sbn	CFE_ES_DeleteChildTask	apps/sbn/fsw/src/sbn_app.c:1340	apps/sbn/fsw/src/sbn_app.c:1336	1
+undecided	sbn#42	sbn	CFE_ES_CreateChildTask	apps/sbn/fsw/src/sbn_app.c:783	apps/sbn/fsw/src/sbn_app.c:769	1
+undecided	sbn#44	sbn	CFE_ES_CreateChildTask	apps/sbn/fsw/src/sbn_app.c:883	apps/sbn/fsw/src/sbn_app.c:874	1
+undecided	sbn#45	sbn	CFE_ES_CreateChildTask	apps/sbn/fsw/src/sbn_app.c:913	apps/sbn/fsw/src/sbn_app.c:905	1

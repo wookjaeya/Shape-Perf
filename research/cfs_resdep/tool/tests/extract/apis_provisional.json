@@ -1,0 +1,1067 @@
+{
+ "CFE_ES_CopyToCDS": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   },
+   {
+    "index": 1,
+    "role": "val"
+   }
+  ],
+  "proto": "(CFE_ES_CDSHandle_t Handle, const void *DataToCopy)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_es.h"
+ },
+ "CFE_ES_CreateChildTask": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "fn"
+   },
+   {
+    "index": 3,
+    "role": "val"
+   },
+   {
+    "index": 4,
+    "role": "val"
+   },
+   {
+    "index": 5,
+    "role": "val"
+   },
+   {
+    "index": 6,
+    "role": "val"
+   }
+  ],
+  "proto": "(CFE_ES_TaskId_t *TaskIdPtr, const char *TaskName, CFE_ES_ChildTaskMainFuncPtr_t FunctionPtr, CFE_ES_StackPointer_t StackPtr, size_t StackSize, CFE_ES_TaskPriority_Atom_t Priority, uint32 Flags)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_es.h"
+ },
+ "CFE_ES_DeleteChildTask": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_ES_TaskId_t TaskId)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_es.h"
+ },
+ "CFE_ES_GetAppIDByName": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_ES_AppId_t *AppIdPtr, const char *AppName)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_es.h"
+ },
+ "CFE_ES_GetCDSBlockIDByName": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_ES_CDSHandle_t *BlockIdPtr, const char *BlockName)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_es.h"
+ },
+ "CFE_ES_GetGenCounterIDByName": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_ES_CounterId_t *CounterIdPtr, const char *CounterName)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_es.h"
+ },
+ "CFE_ES_GetLibIDByName": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_ES_LibId_t *LibIdPtr, const char *LibName)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_es.h"
+ },
+ "CFE_ES_GetTaskIDByName": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_ES_TaskId_t *TaskIdPtr, const char *TaskName)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_es.h"
+ },
+ "CFE_ES_RegisterCDS": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "val"
+   },
+   {
+    "index": 2,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_ES_CDSHandle_t *CDSHandlePtr, size_t BlockSize, const char *Name)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_es.h"
+ },
+ "CFE_ES_RestoreFromCDS": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(void *RestoreToMemory, CFE_ES_CDSHandle_t Handle)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_es.h"
+ },
+ "CFE_MSG_Init": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key",
+    "via": "location"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "val"
+   }
+  ],
+  "proto": "(CFE_MSG_Message_t *MsgPtr, CFE_SB_MsgId_t MsgId, CFE_MSG_Size_t Size)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_msg.h"
+ },
+ "CFE_SB_CreatePipe": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "val"
+   },
+   {
+    "index": 2,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_SB_PipeId_t *PipeIdPtr, uint16 Depth, const char *PipeName)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_sb.h"
+ },
+ "CFE_SB_DeletePipe": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_SB_PipeId_t PipeId)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_sb.h"
+ },
+ "CFE_SB_GetPipeIdByName": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_SB_PipeId_t *PipeIdPtr, const char *PipeName)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_sb.h"
+ },
+ "CFE_SB_GetPipeName": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "val"
+   },
+   {
+    "index": 2,
+    "role": "key"
+   }
+  ],
+  "proto": "(char *PipeNameBuf, size_t PipeNameSize, CFE_SB_PipeId_t PipeId)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_sb.h"
+ },
+ "CFE_SB_ReceiveBuffer": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "val"
+   }
+  ],
+  "proto": "(CFE_SB_Buffer_t **BufPtr, CFE_SB_PipeId_t PipeId, int32 TimeOut)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_sb.h"
+ },
+ "CFE_SB_Subscribe": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_SB_MsgId_t MsgId, CFE_SB_PipeId_t PipeId)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_sb.h"
+ },
+ "CFE_SB_SubscribeEx": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "val"
+   },
+   {
+    "index": 3,
+    "role": "val"
+   }
+  ],
+  "proto": "(CFE_SB_MsgId_t MsgId, CFE_SB_PipeId_t PipeId, CFE_SB_Qos_t Quality, uint16 MsgLim)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_sb.h"
+ },
+ "CFE_SB_SubscribeLocal": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "val"
+   }
+  ],
+  "proto": "(CFE_SB_MsgId_t MsgId, CFE_SB_PipeId_t PipeId, uint16 MsgLim)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_sb.h"
+ },
+ "CFE_SB_TransmitBuffer": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key",
+    "via": "location"
+   },
+   {
+    "index": 1,
+    "role": "val"
+   }
+  ],
+  "proto": "(CFE_SB_Buffer_t *BufPtr, bool IsOrigination)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_sb.h"
+ },
+ "CFE_SB_TransmitMsg": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key",
+    "via": "location"
+   },
+   {
+    "index": 1,
+    "role": "val"
+   }
+  ],
+  "proto": "(const CFE_MSG_Message_t *MsgPtr, bool IsOrigination)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_sb.h"
+ },
+ "CFE_SB_Unsubscribe": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_SB_MsgId_t MsgId, CFE_SB_PipeId_t PipeId)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_sb.h"
+ },
+ "CFE_SB_UnsubscribeLocal": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_SB_MsgId_t MsgId, CFE_SB_PipeId_t PipeId)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_sb.h"
+ },
+ "CFE_TBL_DumpToBuffer": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_TBL_Handle_t TblHandle)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_tbl.h"
+ },
+ "CFE_TBL_GetAddress": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(void **TblPtr, CFE_TBL_Handle_t TblHandle)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_tbl.h"
+ },
+ "CFE_TBL_GetAddresses": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "val"
+   },
+   {
+    "index": 2,
+    "role": "key"
+   }
+  ],
+  "proto": "(void **TblPtrs[], uint16 NumTables, const CFE_TBL_Handle_t TblHandles[])",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_tbl.h"
+ },
+ "CFE_TBL_GetInfo": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_TBL_Info_t *TblInfoPtr, const char *TblName)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_tbl.h"
+ },
+ "CFE_TBL_GetStatus": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_TBL_Handle_t TblHandle)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_tbl.h"
+ },
+ "CFE_TBL_Load": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   },
+   {
+    "index": 1,
+    "role": "val"
+   },
+   {
+    "index": 2,
+    "role": "val"
+   }
+  ],
+  "proto": "(CFE_TBL_Handle_t TblHandle, CFE_TBL_SrcEnum_t SrcType, const void *SrcDataPtr)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_tbl.h"
+ },
+ "CFE_TBL_Manage": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_TBL_Handle_t TblHandle)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_tbl.h"
+ },
+ "CFE_TBL_Modified": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_TBL_Handle_t TblHandle)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_tbl.h"
+ },
+ "CFE_TBL_NotifyByMessage": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "val"
+   },
+   {
+    "index": 3,
+    "role": "val"
+   }
+  ],
+  "proto": "(CFE_TBL_Handle_t TblHandle, CFE_SB_MsgId_t MsgId, CFE_MSG_FcnCode_t CommandCode, uint32 Parameter)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_tbl.h"
+ },
+ "CFE_TBL_Register": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "val"
+   },
+   {
+    "index": 3,
+    "role": "val"
+   },
+   {
+    "index": 4,
+    "role": "fn"
+   }
+  ],
+  "proto": "(CFE_TBL_Handle_t *TblHandlePtr, const char *Name, size_t Size, uint16 TblOptionFlags, CFE_TBL_CallbackFuncPtr_t TblValidationFuncPtr)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_tbl.h"
+ },
+ "CFE_TBL_ReleaseAddress": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_TBL_Handle_t TblHandle)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_tbl.h"
+ },
+ "CFE_TBL_ReleaseAddresses": {
+  "args": [
+   {
+    "index": 0,
+    "role": "val"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(uint16 NumTables, const CFE_TBL_Handle_t TblHandles[])",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_tbl.h"
+ },
+ "CFE_TBL_Share": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_TBL_Handle_t *TblHandlePtr, const char *TblName)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_tbl.h"
+ },
+ "CFE_TBL_Unregister": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_TBL_Handle_t TblHandle)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_tbl.h"
+ },
+ "CFE_TBL_Update": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_TBL_Handle_t TblHandle)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_tbl.h"
+ },
+ "CFE_TBL_Validate": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(CFE_TBL_Handle_t TblHandle)",
+  "header": "cfe/modules/core_api/fsw/inc/cfe_tbl.h"
+ },
+ "OS_BinSemCreate": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "val"
+   },
+   {
+    "index": 3,
+    "role": "val"
+   }
+  ],
+  "proto": "(osal_id_t *sem_id, const char *sem_name, uint32 sem_initial_value, uint32 options)",
+  "header": "osal/src/os/inc/osapi-binsem.h"
+ },
+ "OS_BinSemDelete": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t sem_id)",
+  "header": "osal/src/os/inc/osapi-binsem.h"
+ },
+ "OS_BinSemGetIdByName": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t *sem_id, const char *sem_name)",
+  "header": "osal/src/os/inc/osapi-binsem.h"
+ },
+ "OS_CondVarCreate": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "val"
+   }
+  ],
+  "proto": "(osal_id_t *var_id, const char *var_name, uint32 options)",
+  "header": "osal/src/os/inc/osapi-condvar.h"
+ },
+ "OS_CondVarDelete": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t var_id)",
+  "header": "osal/src/os/inc/osapi-condvar.h"
+ },
+ "OS_CondVarGetIdByName": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t *var_id, const char *var_name)",
+  "header": "osal/src/os/inc/osapi-condvar.h"
+ },
+ "OS_CountSemCreate": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "val"
+   },
+   {
+    "index": 3,
+    "role": "val"
+   }
+  ],
+  "proto": "(osal_id_t *sem_id, const char *sem_name, uint32 sem_initial_value, uint32 options)",
+  "header": "osal/src/os/inc/osapi-countsem.h"
+ },
+ "OS_CountSemDelete": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t sem_id)",
+  "header": "osal/src/os/inc/osapi-countsem.h"
+ },
+ "OS_CountSemGetIdByName": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t *sem_id, const char *sem_name)",
+  "header": "osal/src/os/inc/osapi-countsem.h"
+ },
+ "OS_MutSemCreate": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "val"
+   }
+  ],
+  "proto": "(osal_id_t *sem_id, const char *sem_name, uint32 options)",
+  "header": "osal/src/os/inc/osapi-mutex.h"
+ },
+ "OS_MutSemDelete": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t sem_id)",
+  "header": "osal/src/os/inc/osapi-mutex.h"
+ },
+ "OS_MutSemGetIdByName": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t *sem_id, const char *sem_name)",
+  "header": "osal/src/os/inc/osapi-mutex.h"
+ },
+ "OS_OpenCreate": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "val"
+   },
+   {
+    "index": 3,
+    "role": "val"
+   }
+  ],
+  "proto": "(osal_id_t *filedes, const char *path, int32 flags, int32 access_mode)",
+  "header": "osal/src/os/inc/osapi-file.h"
+ },
+ "OS_QueueCreate": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "val"
+   },
+   {
+    "index": 3,
+    "role": "val"
+   },
+   {
+    "index": 4,
+    "role": "val"
+   }
+  ],
+  "proto": "(osal_id_t *queue_id, const char *queue_name, osal_blockcount_t queue_depth, size_t data_size, uint32 flags)",
+  "header": "osal/src/os/inc/osapi-queue.h"
+ },
+ "OS_QueueDelete": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t queue_id)",
+  "header": "osal/src/os/inc/osapi-queue.h"
+ },
+ "OS_QueueGetIdByName": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t *queue_id, const char *queue_name)",
+  "header": "osal/src/os/inc/osapi-queue.h"
+ },
+ "OS_RwLockCreate": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "val"
+   }
+  ],
+  "proto": "(osal_id_t *rw_id, const char *rw_name, uint32 options)",
+  "header": "osal/src/os/inc/osapi-rwlock.h"
+ },
+ "OS_RwLockDelete": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t rw_id)",
+  "header": "osal/src/os/inc/osapi-rwlock.h"
+ },
+ "OS_RwLockGetIdByName": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t *rw_id, const char *rw_name)",
+  "header": "osal/src/os/inc/osapi-rwlock.h"
+ },
+ "OS_SocketGetIdByName": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t *sock_id, const char *sock_name)",
+  "header": "osal/src/os/inc/osapi-sockets.h"
+ },
+ "OS_TaskCreate": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "fn"
+   },
+   {
+    "index": 3,
+    "role": "val"
+   },
+   {
+    "index": 4,
+    "role": "val"
+   },
+   {
+    "index": 5,
+    "role": "val"
+   },
+   {
+    "index": 6,
+    "role": "val"
+   }
+  ],
+  "proto": "(osal_id_t *task_id, const char *task_name, osal_task_entry function_pointer, osal_stackptr_t stack_pointer, size_t stack_size, osal_priority_t priority, uint32 flags)",
+  "header": "osal/src/os/inc/osapi-task.h"
+ },
+ "OS_TaskDelete": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t task_id)",
+  "header": "osal/src/os/inc/osapi-task.h"
+ },
+ "OS_TaskGetIdByName": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t *task_id, const char *task_name)",
+  "header": "osal/src/os/inc/osapi-task.h"
+ },
+ "OS_TimeBaseCreate": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "val"
+   }
+  ],
+  "proto": "(osal_id_t *timebase_id, const char *timebase_name, OS_TimerSync_t external_sync)",
+  "header": "osal/src/os/inc/osapi-timebase.h"
+ },
+ "OS_TimeBaseDelete": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t timebase_id)",
+  "header": "osal/src/os/inc/osapi-timebase.h"
+ },
+ "OS_TimeBaseGetIdByName": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t *timebase_id, const char *timebase_name)",
+  "header": "osal/src/os/inc/osapi-timebase.h"
+ },
+ "OS_TimerAdd": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "key"
+   },
+   {
+    "index": 3,
+    "role": "fn"
+   },
+   {
+    "index": 4,
+    "role": "val"
+   }
+  ],
+  "proto": "(osal_id_t *timer_id, const char *timer_name, osal_id_t timebase_id, OS_ArgCallback_t callback_ptr, void *callback_arg)",
+  "header": "osal/src/os/inc/osapi-timer.h"
+ },
+ "OS_TimerCreate": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   },
+   {
+    "index": 2,
+    "role": "out"
+   },
+   {
+    "index": 3,
+    "role": "fn"
+   }
+  ],
+  "proto": "(osal_id_t *timer_id, const char *timer_name, uint32 *clock_accuracy, OS_TimerCallback_t callback_ptr)",
+  "header": "osal/src/os/inc/osapi-timer.h"
+ },
+ "OS_TimerDelete": {
+  "args": [
+   {
+    "index": 0,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t timer_id)",
+  "header": "osal/src/os/inc/osapi-timer.h"
+ },
+ "OS_TimerGetIdByName": {
+  "args": [
+   {
+    "index": 0,
+    "role": "out"
+   },
+   {
+    "index": 1,
+    "role": "key"
+   }
+  ],
+  "proto": "(osal_id_t *timer_id, const char *timer_name)",
+  "header": "osal/src/os/inc/osapi-timer.h"
+ }
+}

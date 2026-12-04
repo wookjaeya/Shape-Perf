@@ -1,0 +1,8 @@
+2279c2279
+< FIND_PACKAGE_MESSAGE_DETAILS_Python3:INTERNAL=[/usr/local/bin/python3][cfound components: Interpreter ][v3.11.17()]
+---
+> FIND_PACKAGE_MESSAGE_DETAILS_Python3:INTERNAL=[/usr/local/bin/python3][cfound components: Interpreter ][v3.11.18()]
+2780c2780
+< _Python3_INTERPRETER_PROPERTIES:INTERNAL=Python;3;11;17;64;32;;cpython-311-x86_64-linux-gnu;abi3;/usr/lib/python3.11;/usr/lib/python3.11;/usr/local/lib/python3.11/dist-packages;/usr/local/lib/python3.11/dist-packages
+---
+> _Python3_INTERPRETER_PROPERTIES:INTERNAL=Python;3;11;18;64;32;;cpython-311-x86_64-linux-gnu;abi3;/usr/lib/python3.11;/usr/lib/python3.11;/usr/local/lib/python3.11/dist-packages;/usr/local/lib/python3.11/dist-packages

@@ -1,0 +1,30 @@
+== runtimes 2026-12-01T05:07:00Z
+rt-pre rc=0
+rt-post rc=0
+rt-r2 rc=0
+== c1 pre 1df262a 2026-12-01T05:07:17Z
+prepare rc=0
+build ref rc=0
+build instr rc=0
+check rc=0
+== c1 post 1df262a 2026-12-01T05:08:02Z
+prepare rc=0
+build ref rc=0
+build instr rc=0
+check rc=0
+== c1 pre 1b0b338 2026-12-01T05:08:49Z
+prepare rc=0
+build ref rc=0
+build instr rc=0
+check rc=0
+== c1 post 1b0b338 2026-12-01T05:09:34Z
+prepare rc=0
+build ref rc=0
+build instr rc=0
+check rc=0
+== r2 2026-12-01T05:10:33Z
+prepare rc=0
+build ref rc=0
+build instr rc=0
+check rc=0
+done 2026-12-01T05:19:07Z

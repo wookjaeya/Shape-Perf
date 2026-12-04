@@ -1,0 +1,1083 @@
+# API semantic model: cFE Software Bus (CFE_SB) and the message-ID part of CFE_MSG. Target: cFS bundle v7.0.1.
+# Every statement is taken from the implementation; `evidence` paths are relative to the bundle root.
+#
+# Format: docs/design.md section 3.6. Fields added to that format (same meaning in every file of this directory):
+#   meta.bundle                 commit of the bundle that the evidence paths refer to
+#   codes                       numeric value (signed 32-bit) of every status code named in the file
+#   value_wrappers              functions that only convert the representation of a key value
+#   messages                    messages that the service itself sends as a side effect (named in side_effects)
+#   resource_types.<t>:
+#     key_notes, key_evidence   how the key is formed and compared
+#     owner_service             service whose data structure holds the resource
+#     handle                    the handle or ID type that stands for the resource in later calls
+#     links                     relation between two resource types that a call creates (pipe <-> message ID)
+#     scoped_by                 {resource, states, meaning, evidence}: the listed states exist per key of another
+#                               resource type as well; a provider and a consumer that both key that type must name
+#                               the same instance of it
+#     event_unmet               for a service-state type: the outcome when a state is not set, written once and
+#                               referred to from the API entries with a YAML alias
+#     state_ops                 per state: meaning, created_by, removed_by (API names or ids of non_api_ops)
+#     initial_state             what exists before any application acts: {instances, note, evidence}
+#     non_api_ops               operations on the resource that are not calls of a modelled API by an application
+#   apis.<f>:
+#     removes                   states the call removes
+#     success                   return codes after which `post` holds
+#     pre_absent, on_present    states that must NOT hold for the key, and what the call does when they hold
+#     on_unmet_pre              keyed by the state of `pre` that does not hold: {returns, out, events, counters, tolerated}
+#     unmet_pre_tolerated       true only if the call treats every unmet `pre` state as a normal outcome
+#     caller                    which application may make the call, and the return code otherwise
+#     on_error                  what the call does on any error return
+#     binds                     for op bind: the call stores the key of key_arg at the location of location_arg
+#     also                      further effects of the same call on another resource type or key.
+#                               key forms: {arg, normalize, via} | {through_link, of_arg}
+#     side_effects              messages sent, queue writes, events: [{kind, ...}]
+#     notes                     free text
+#   args[]:
+#     what                      short name of the argument
+#     via                       handle | location; absent when the argument is the name or ID itself
+#     resource                  resource type keyed by this argument when it is not the `resource` of the entry
+# Sub-fields (same meaning wherever they occur):
+#   key forms                   {arg: i, normalize} or {arg: i, via}: argument i; {const: K}: a fixed key;
+#                               {caller: true}: the application of the calling task; {script_field: i}: field i of a
+#                               startup-script entry; {through_link: l, of_arg: i}: every key that link l connects
+#                               to the resource of argument i
+#   outcome mappings            on_unmet_pre.<state>, on_present.<state>, caller, on_error, on_bad_handle and
+#                               event_unmet.<state> use: returns, out {argument index: value written}, events,
+#                               counters, syslog, effect (what happens instead), blocks (the call waits instead of
+#                               returning), tolerated; caller also has must_be (who may call) and else_returns
+#   side_effects[]              kind: transmit | event | callback | queue_put | delivery_loss | sequence_count |
+#                               notify_accessors | release_previous | wake_waiter | wake_waiters | file_read |
+#                               file_stat | cds_write. Further: id, type, sent_as (event ID, event type, the service
+#                               the event is sent as); message (a name in `messages`), msgid ({macro: M} or
+#                               {from_api: F, arg: i}); fn {from_api: F, arg: i} (the function given to an earlier
+#                               call); path {arg: i} (file name argument); on_missing (outcome when the file does not
+#                               exist); deferred (true when a non_api_op carries the effect out later); when; runs_in
+#   messages.<m>                what, msgid, sent_by, runs_in, api (the call that sends it), requires (resource
+#                               state needed for it to be sent), when, on_transmit_error
+#   links.<l>                   to (the other resource type); made_by and removed_by: {API or non_api_op: {pipe_arg,
+#                               key_arg, all_keys, all_pipes_of_application}}; also[].makes_link and
+#                               also[].removes_link name the link that the call creates or removes
+#   non_api_ops.<op>            what, actor (the service that performs it), runs_in, runs_in_detail, trigger,
+#                               trigger_message {msgid, command_code}, script_fields, key, op, pre, pre_absent,
+#                               on_present, post, post_if, removes, also, fn, side_effects, order (processing
+#                               order), steps (what it does, in order), calls (non_api_ops it runs), notes
+#   handle.scope                how many handles stand for one resource, and who holds them
+#   initial_state.instances     [{key, states, evidence}]: resources that exist before any application acts
+#   removal_condition           when a removal named in removed_by takes effect
+#   *_notes                     free text that qualifies the field of the same stem (args_notes, success_notes, ...)
+#   codes.<c>                   value, hex, alias_of (another code name with the same value)
+# A key argument has `normalize` when the argument is the name or ID itself. It has `via` and no `normalize` when
+# the key is reached through a handle or a memory location: the key is then the key of the resource addressed by
+# the call that produced the handle (api_out) or bound the location (op bind).
+# In `normalize`, {value} is the resolved argument (for a message ID: its integer value).
+meta: {cfe: c5fb2b4d, osal: d2d877a6, bundle: 088b2fa8}
+
+value_wrappers:
+  CFE_SB_ValueToMsgId:
+    what: returns a CFE_SB_MsgId_t that holds the integer argument unchanged
+    arg: 0
+    notes: >-
+      static inline function of the header, so each module that uses it has its own internal copies; when the
+      translation units of a module are linked the copies can carry a numeric suffix in the symbol name
+    evidence: ["cfe/modules/core_api/fsw/inc/cfe_sb.h:856-860", "cfe/modules/core_api/fsw/inc/cfe_sb_api_typedefs.h:64"]
+  CFE_SB_MsgIdToValue:
+    what: returns the integer held in a CFE_SB_MsgId_t unchanged
+    arg: 0
+    notes: static inline function of the header (see CFE_SB_ValueToMsgId)
+    evidence: ["cfe/modules/core_api/fsw/inc/cfe_sb.h:827-830", "cfe/modules/core_api/fsw/inc/cfe_sb_api_typedefs.h:89"]
+
+resource_types:
+  sb_pipe:
+    key: "{name}"
+    key_notes: >-
+      Pipe name. CFE_SB_CreatePipe passes it unchanged to OS_QueueCreate, so a pipe name is a name in the OSAL
+      queue name space (resource type osal_queue in osal.yaml). CFE_SB_GetPipeIdByName resolves the name with
+      OS_QueueGetIdByName and then searches the pipe table for the pipe that uses that queue.
+    key_evidence:
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:162-163"
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:801-839"
+    owner_service: CFE_SB
+    handle:
+      type: CFE_SB_PipeId_t
+      scope: one per pipe; the pipe descriptor records the application that created the pipe
+      from: [CFE_SB_CreatePipe, CFE_SB_GetPipeIdByName]
+      evidence:
+        - "cfe/modules/sb/fsw/src/cfe_sb_api.c:187-194"
+        - "cfe/modules/sb/fsw/src/cfe_sb_api.c:283-284"
+        - "cfe/modules/sb/fsw/src/cfe_sb_api.c:829-833"
+    links:
+      subscription:
+        what: the pipe is a destination of the route of a message ID
+        to: sb_route
+        made_by:
+          CFE_SB_Subscribe: {pipe_arg: 1, key_arg: 0}
+          CFE_SB_SubscribeEx: {pipe_arg: 1, key_arg: 0}
+          CFE_SB_SubscribeLocal: {pipe_arg: 1, key_arg: 0}
+        removed_by:
+          CFE_SB_Unsubscribe: {pipe_arg: 1, key_arg: 0}
+          CFE_SB_UnsubscribeLocal: {pipe_arg: 1, key_arg: 0}
+          CFE_SB_DeletePipe: {pipe_arg: 0, all_keys: true}
+          sb_cleanup_app: {all_pipes_of_application: true}
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1040-1062"
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1322-1329"
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:387-390"
+    states: [created]
+    state_ops:
+      created:
+        meaning: a pipe descriptor with a valid pipe ID exists and has an OSAL queue
+        created_by: [CFE_SB_CreatePipe]
+        removed_by: [CFE_SB_DeletePipe, sb_cleanup_app]
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:187-194"
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:444-448"
+    initial_state:
+      instances: []
+      note: >-
+        CFE_SB_EarlyInit clears the service global, which holds the pipe table. The pipes of the core services are
+        created later by CFE_SB_CreatePipe calls in the core service tasks, like the pipes of any application.
+      evidence:
+        - "cfe/modules/sb/fsw/src/cfe_sb_init.c:49-50"
+        - "cfe/modules/sb/fsw/src/cfe_sb_init.c:70-71"
+    non_api_ops:
+      sb_cleanup_app:
+        what: deletion of every pipe owned by an application that is being removed
+        actor: CFE_ES
+        runs_in: task that removes the application record (see non_api_ops es_app_cleanup in es.yaml)
+        trigger: the Cleanup entry of the CFE_SB module, called for the application ID being removed
+        key: every pipe whose descriptor records the removed application
+        op: remove
+        removes: [created]
+        notes: uses the same deletion path as CFE_SB_DeletePipe, so the subscriptions of those pipes are removed too
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_objtab.c:33-38"
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:87-124"
+
+  sb_route:
+    key: "{msgid}"
+    key_notes: >-
+      Integer value of the message ID. A value is valid when it is not 0 and not above
+      CFE_PLATFORM_SB_HIGHEST_VALID_MSGID. Subscribe calls take the message ID as an argument. Transmit calls read
+      it from the header of the message they are given (CFE_MSG_GetMsgId), that is, the value last stored at that
+      location by CFE_MSG_Init or CFE_MSG_SetMsgId.
+    key_evidence:
+      - "cfe/modules/sb/fsw/src/cfe_sb_msg_id_util.c:200-204"
+      - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:929-936"
+      - "cfe/modules/msg/fsw/src/cfe_msg_msgid_v1.c:34-47"
+    owner_service: CFE_SB
+    scoped_by:
+      resource: sb_pipe
+      states: [subscribed]
+      meaning: a subscription is a destination of one pipe. A receive sees only the messages of the message IDs
+        subscribed to its own pipe, and an unsubscribe removes only the destination of the pipe it names; the
+        transmit of a message ID needs a destination on any pipe and names no pipe.
+      evidence:
+        - cfe/modules/sb/fsw/src/cfe_sb_api.c:1025
+        - cfe/modules/sb/fsw/src/cfe_sb_api.c:1049-1058
+        - cfe/modules/sb/fsw/src/cfe_sb_api.c:1288-1300
+        - cfe/modules/sb/fsw/src/cfe_sb_api.c:1328
+        - cfe/modules/sb/fsw/src/cfe_sb_priv.c:1170-1179
+    states: [subscribed, published]
+    state_ops:
+      subscribed:
+        meaning: >-
+          the route of the message ID has at least one destination pipe. Which pipe is recorded by the link
+          `subscription` of sb_pipe. A route is added at the first subscription and is never deleted; removing
+          the last destination leaves an empty route.
+        created_by: [CFE_SB_Subscribe, CFE_SB_SubscribeEx, CFE_SB_SubscribeLocal]
+        removed_by: [CFE_SB_Unsubscribe, CFE_SB_UnsubscribeLocal, CFE_SB_DeletePipe, sb_cleanup_app]
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:989-1013"
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1040-1062"
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:399-404"
+      published:
+        meaning: >-
+          a message with this ID is waiting on the queue of a pipe. A transmit puts one reference on the queue of
+          every pipe that is an active destination of the route at that moment; a receive on the pipe takes one.
+        created_by: [CFE_SB_TransmitMsg, CFE_SB_TransmitBuffer]
+        removed_by: [CFE_SB_ReceiveBuffer, CFE_SB_DeletePipe, sb_cleanup_app]
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1024-1079"
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1163-1178"
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1474-1491"
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:414-433"
+    initial_state:
+      instances: []
+      note: >-
+        CFE_SB_EarlyInit initialises the routing module with an empty routing table. Subscription reporting is
+        switched off there. The subscriptions of the core services are made later by subscribe calls in the core
+        service tasks.
+      evidence:
+        - "cfe/modules/sb/fsw/src/cfe_sb_init.c:59-60"
+        - "cfe/modules/sb/fsw/src/cfe_sb_init.c:73-74"
+        - "cfe/modules/sbr/fsw/src/cfe_sbr_route_unsorted.c:72-87"
+
+  sb_service:
+    key: "CFE_SB"
+    key_notes: >-
+      Single instance: state of the Software Bus service itself that its API functions read while they run in
+      the task of the caller.
+    key_evidence:
+      - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:784-786"
+      - "cfe/modules/sb/fsw/src/cfe_sb_task.c:659"
+    owner_service: CFE_SB
+    states: [app_id_set, evs_registered, sub_reporting]
+    state_ops:
+      app_id_set:
+        meaning: >-
+          the service global holds the application ID of the CFE_SB task. Every event of a Software Bus API
+          function is sent under this ID, whichever task makes the call.
+        created_by: [sb_task_init]
+        removed_by: []
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_task.c:137-138"
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:275-281"
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:784-786"
+      evs_registered:
+        meaning: the CFE_SB task has registered with Event Services, so events sent under its application ID are accepted
+        created_by: [sb_task_init]
+        removed_by: []
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_task.c:154-155"
+          - "cfe/modules/evs/fsw/src/cfe_evs.c:185-194"
+      sub_reporting:
+        meaning: subscription reporting is enabled
+        created_by: [sb_cmd_enable_sub_reporting]
+        removed_by: [sb_cmd_disable_sub_reporting]
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_task.c:294-310"
+          - "cfe/modules/sb/fsw/src/cfe_sb_task.c:1224-1227"
+    initial_state:
+      instances: []
+      note: >-
+        CFE_SB_EarlyInit clears the service global, so the stored application ID is undefined, and switches
+        subscription reporting off. The API functions can be called from then on, before the CFE_SB task has run
+        its initialisation; until then only their events are lost.
+      evidence:
+        - "cfe/modules/sb/fsw/src/cfe_sb_init.c:49-50"
+        - "cfe/modules/sb/fsw/src/cfe_sb_init.c:59-60"
+    event_unmet: &sb_event_unmet
+      app_id_set:
+        effect: >-
+          the event is not sent. Event Services finds no application data for an undefined application ID and
+          returns CFE_EVS_APP_ILLEGAL_APP_ID; the calling function does not look at that return value, so the
+          return value of the API call is not affected.
+        tolerated: true
+        evidence:
+          - "cfe/modules/evs/fsw/src/cfe_evs.c:185-189"
+          - "cfe/modules/evs/fsw/src/cfe_evs_utils.c:48-63"
+          - "cfe/modules/es/fsw/src/cfe_es_api.c:1998-2004"
+          - "cfe/modules/resourceid/fsw/src/cfe_resourceid_api.c:123-141"
+      evs_registered:
+        effect: >-
+          the event is not sent. Event Services returns CFE_EVS_APP_NOT_REGISTERED and, once per application ID,
+          sends the event CFE_EVS_ERR_UNREGISTERED_EVS_APP and writes to the system log. The return value of the
+          API call is not affected.
+        tolerated: true
+        evidence:
+          - "cfe/modules/evs/fsw/src/cfe_evs.c:190-194"
+          - "cfe/modules/evs/fsw/src/cfe_evs_utils.c:153-182"
+    non_api_ops:
+      sb_task_init:
+        what: initialisation of the CFE_SB task; it stores its application ID in the service global and registers with Event Services
+        actor: CFE_SB
+        runs_in: service task
+        trigger: start of the CFE_SB main task (es_core_start in es.yaml)
+        key: CFE_SB
+        op: update
+        post: [app_id_set, evs_registered]
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_task.c:70-122"
+          - "cfe/modules/sb/fsw/src/cfe_sb_task.c:130-160"
+      sb_cmd_enable_sub_reporting:
+        what: command that switches subscription reporting on
+        actor: CFE_SB
+        runs_in: service task
+        trigger: >-
+          a message with the ID CFE_SB_SUB_RPT_CTRL_MID and the command code CFE_SB_ENABLE_SUB_REPORTING_CC, received
+          by the CFE_SB task on its command pipe
+        trigger_message: {msgid: {macro: CFE_SB_SUB_RPT_CTRL_MID}, command_code: {macro: CFE_SB_ENABLE_SUB_REPORTING_CC}}
+        key: CFE_SB
+        op: control
+        post: [sub_reporting]
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_dispatch.c:93-98"
+          - "cfe/modules/sb/fsw/src/cfe_sb_dispatch.c:232-236"
+          - "cfe/modules/sb/fsw/src/cfe_sb_task.c:206"
+          - "cfe/modules/sb/fsw/src/cfe_sb_task.c:294-298"
+          - "cfe/modules/sb/config/default_cfe_sb_msgids.h:33"
+      sb_cmd_disable_sub_reporting:
+        what: command that switches subscription reporting off
+        actor: CFE_SB
+        runs_in: service task
+        trigger: >-
+          a message with the ID CFE_SB_SUB_RPT_CTRL_MID and the command code CFE_SB_DISABLE_SUB_REPORTING_CC,
+          received by the CFE_SB task on its command pipe
+        trigger_message: {msgid: {macro: CFE_SB_SUB_RPT_CTRL_MID}, command_code: {macro: CFE_SB_DISABLE_SUB_REPORTING_CC}}
+        key: CFE_SB
+        op: control
+        removes: [sub_reporting]
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_dispatch.c:100-105"
+          - "cfe/modules/sb/fsw/src/cfe_sb_dispatch.c:232-236"
+          - "cfe/modules/sb/fsw/src/cfe_sb_task.c:306-310"
+          - "cfe/modules/sb/config/default_cfe_sb_msgids.h:33"
+          - "cfe/modules/sb/fsw/src/cfe_sb_task.c:206"
+
+# Messages that the service itself sends as a side effect of an API call (referred to from side_effects).
+messages:
+  sb_subscription_report:
+    what: telemetry message that reports one new subscription (message ID, pipe, quality)
+    msgid: {macro: CFE_SB_ONESUB_TLM_MID}
+    msgid_notes: >-
+      the value is a mission configuration value; it is the constant given to CFE_MSG_Init in
+      CFE_SB_SendSubscriptionReport
+    sent_by: the task that calls the subscribe API
+    runs_in: caller task
+    api: CFE_SB_TransmitMsg
+    requires: {resource: sb_service, key: CFE_SB, states: [sub_reporting]}
+    when: >-
+      subscription reporting is enabled. It is disabled by CFE_SB_EarlyInit and changed only by the
+      enable and disable subscription reporting commands handled in the CFE_SB task.
+    evidence:
+      - "cfe/modules/sb/fsw/src/cfe_sb_task.c:652-681"
+      - "cfe/modules/sb/config/default_cfe_sb_msgids.h:41"
+      - "cfe/modules/sb/fsw/src/cfe_sb_init.c:59-60"
+      - "cfe/modules/sb/fsw/src/cfe_sb_task.c:294-310"
+      - "cfe/modules/sb/fsw/src/cfe_sb_task.c:1224-1227"
+
+apis:
+  CFE_SB_CreatePipe:
+    resource: sb_pipe
+    op: create
+    args:
+      - {index: 0, role: out, what: pipe_id}
+      - {index: 1, role: val, what: depth}
+      - {index: 2, role: key, what: name, normalize: "{value}"}
+    pre: []
+    pre_absent: [created]
+    on_present:
+      created:
+        - when: "an OSAL queue with this name exists (another pipe, or a queue made with OS_QueueCreate)"
+          returns: CFE_SB_PIPE_CR_ERR
+          events: [CFE_SB_CR_PIPE_NAME_TAKEN_EID]
+          counters: [CreatePipeErrorCounter]
+      evidence:
+        - "cfe/modules/sb/fsw/src/cfe_sb_api.c:160-183"
+        - "cfe/modules/sb/fsw/src/cfe_sb_api.c:204-218"
+        - "cfe/modules/sb/fsw/src/cfe_sb_api.c:244-251"
+    post: [created]
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    on_error:
+      out: {0: not written}
+      counters: [CreatePipeErrorCounter]
+      notes: "other errors: CFE_SB_BAD_ARGUMENT (null pointer, depth 0 or above OS_QUEUE_MAX_DEPTH, empty name), CFE_SB_MAX_PIPES_MET"
+      evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:125-131", "cfe/modules/sb/fsw/src/cfe_sb_api.c:142-147", "cfe/modules/sb/fsw/src/cfe_sb_api.c:204-218"]
+    also:
+      - resource: osal_queue
+        op: create
+        key: {arg: 2, normalize: "{value}"}
+        pre_absent: [created]
+        post: [created]
+        notes: the queue is created with the pipe name and the given depth
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:160-183"]
+      - resource: sb_service
+        op: use
+        key: {const: CFE_SB}
+        when: every successful call sends a DEBUG event; the error outcomes send events too
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *sb_event_unmet
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:222-281"]
+    side_effects:
+      - {kind: event, id: CFE_SB_PIPE_ADDED_EID, type: DEBUG, when: "return value == CFE_SUCCESS", sent_as: CFE_SB}
+    notes: the pipe descriptor records the application of the calling task as the owner of the pipe
+    evidence:
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:95-288"
+
+  CFE_SB_DeletePipe:
+    resource: sb_pipe
+    op: remove
+    args:
+      - {index: 0, role: key, what: pipe_id, via: handle}
+    pre: [created]
+    post: []
+    removes: [created]
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: CFE_SB_BAD_ARGUMENT
+        events: [CFE_SB_DEL_PIPE_ERR1_EID]
+        counters: [CreatePipeErrorCounter]
+        tolerated: false
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:372-378"
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:449-452"
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:471-478"
+    unmet_pre_tolerated: false
+    caller:
+      must_be: the application that created the pipe
+      else_returns: CFE_SB_BAD_ARGUMENT
+      events: [CFE_SB_DEL_PIPE_ERR2_EID]
+      evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:379-384", "cfe/modules/sb/fsw/src/cfe_sb_api.c:479-486"]
+    also:
+      - resource: sb_route
+        op: remove
+        key: {through_link: subscription, of_arg: 0}
+        removes: [subscribed, published]
+        notes: the pipe is removed from every route, and the messages still on its queue are discarded
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:331-344"
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:387-390"
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:414-433"
+      - resource: osal_queue
+        op: remove
+        key: {arg: 0, via: handle}
+        removes: [created]
+        notes: the OSAL queue that carries the pipe name is deleted
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:435-436"]
+      - resource: sb_service
+        op: use
+        key: {const: CFE_SB}
+        when: every successful call sends a DEBUG event; the error outcomes send events too
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *sb_event_unmet
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:456-508"]
+    side_effects:
+      - {kind: event, id: CFE_SB_PIPE_DELETED_EID, type: DEBUG, when: "return value == CFE_SUCCESS", sent_as: CFE_SB}
+    evidence:
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:296-307"
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:352-511"
+
+  CFE_SB_GetPipeIdByName:
+    resource: sb_pipe
+    op: query
+    args:
+      - {index: 0, role: out, what: pipe_id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+    pre: [created]
+    post: []
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: CFE_SB_BAD_ARGUMENT
+        out: {0: not written}
+        events: [CFE_SB_GETPIPEIDBYNAME_NAME_ERR_EID]
+        counters: [GetPipeIdByNameErrorCounter]
+        tolerated: false
+        notes: the same outcome when an OSAL queue with the name exists but is not the queue of a pipe
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:801-812"
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:816-844"
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:869-875"
+    unmet_pre_tolerated: false
+    caller: {must_be: any caller, evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:780-846"]}
+    also:
+      - resource: osal_queue
+        op: query
+        key: {arg: 1, normalize: "{value}"}
+        pre: [created]
+        notes: the name is looked up with OS_QueueGetIdByName
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:801-803"]
+      - resource: sb_service
+        op: use
+        key: {const: CFE_SB}
+        when: every successful call sends a DEBUG event; the error outcomes send events too
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *sb_event_unmet
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:848-889"]
+    side_effects:
+      - {kind: event, id: CFE_SB_GETPIPEIDBYNAME_EID, type: DEBUG, when: "return value == CFE_SUCCESS", sent_as: CFE_SB}
+    notes: >-
+      The ID obtained this way does not make the caller the owner of the pipe: subscribe, unsubscribe and delete
+      calls check that the calling application created the pipe. CFE_SB_ReceiveBuffer makes no such check.
+    evidence:
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:780-892"
+
+  CFE_SB_Subscribe:
+    resource: sb_route
+    op: register
+    args:
+      - {index: 0, role: key, what: msgid, normalize: "{value}"}
+      - {index: 1, role: key, what: pipe_id, via: handle, resource: sb_pipe}
+    pre: []
+    post: [subscribed]
+    removes: []
+    success: [CFE_SUCCESS]
+    success_notes: >-
+      a second subscription of the same pipe to the same message ID also returns CFE_SUCCESS; it changes nothing
+      and reports CFE_SB_DUP_SUBSCRIP_EID (INFORMATION) and DuplicateSubscriptionsCounter
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    caller:
+      must_be: the application that created the pipe
+      else_returns: CFE_SB_BAD_ARGUMENT
+      events: [CFE_SB_SUB_INV_CALLER_EID]
+      counters: [SubscribeErrorCounter]
+      evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:976-980", "cfe/modules/sb/fsw/src/cfe_sb_api.c:1076-1085"]
+    on_error:
+      counters: [SubscribeErrorCounter]
+      notes: "other errors: CFE_SB_BAD_ARGUMENT (invalid message ID), CFE_SB_MAX_MSGS_MET, CFE_SB_MAX_DESTS_MET, CFE_SB_BUF_ALOC_ERR"
+      evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:981-1002", "cfe/modules/sb/fsw/src/cfe_sb_api.c:1031-1048", "cfe/modules/sb/fsw/src/cfe_sb_api.c:1076-1085"]
+    also:
+      - resource: sb_pipe
+        op: use
+        key: {arg: 1, via: handle}
+        pre: [created]
+        on_unmet_pre:
+          created:
+            returns: CFE_SB_BAD_ARGUMENT
+            events: [CFE_SB_SUB_INV_PIPE_EID]
+            counters: [SubscribeErrorCounter]
+            tolerated: false
+            evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:969-975", "cfe/modules/sb/fsw/src/cfe_sb_api.c:1076-1085"]
+        makes_link: subscription
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:969-975", "cfe/modules/sb/fsw/src/cfe_sb_api.c:1040-1062"]
+      - resource: sb_service
+        op: use
+        key: {const: CFE_SB}
+        when: every successful call sends a DEBUG event; the error outcomes send events too
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *sb_event_unmet
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:1093-1190"]
+      - resource: sb_service
+        op: use
+        key: {const: CFE_SB}
+        when: for the subscription report (side effect sb_subscription_report)
+        pre: [sub_reporting]
+        on_unmet_pre:
+          sub_reporting:
+            returns: CFE_SUCCESS
+            effect: no subscription report is sent
+            tolerated: true
+            evidence: ["cfe/modules/sb/fsw/src/cfe_sb_task.c:659-678"]
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:1192-1195", "cfe/modules/sb/fsw/src/cfe_sb_task.c:652-681"]
+    side_effects:
+      - kind: transmit
+        message: sb_subscription_report
+        msgid: {macro: CFE_SB_ONESUB_TLM_MID}
+        runs_in: caller task
+        when: the call returns CFE_SUCCESS (also for a duplicate subscription) and subscription reporting is enabled
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1192-1195"
+          - "cfe/modules/sb/fsw/src/cfe_sb_task.c:652-681"
+      - {kind: event, id: CFE_SB_SUBSCRIPTION_RCVD_EID, type: DEBUG, when: a new destination was added, sent_as: CFE_SB}
+      - {kind: event, id: CFE_SB_SUBSCRIPTION_RPT_EID, type: DEBUG, when: the subscription report was sent, sent_as: CFE_SB,
+         evidence: ["cfe/modules/sb/fsw/src/cfe_sb_task.c:671-678"]}
+    notes: >-
+      Only messages transmitted after the destination was added reach the pipe: a transmit walks the destination
+      list of the route as it is at that moment. Message limit per pipe is CFE_PLATFORM_SB_DEFAULT_MSG_LIMIT.
+    evidence:
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:922-929"
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:937-1208"
+
+  CFE_SB_SubscribeEx:
+    resource: sb_route
+    op: register
+    args:
+      - {index: 0, role: key, what: msgid, normalize: "{value}"}
+      - {index: 1, role: key, what: pipe_id, via: handle, resource: sb_pipe}
+      - {index: 2, role: val, what: quality}
+      - {index: 3, role: val, what: msg_limit}
+    pre: []
+    post: [subscribed]
+    removes: []
+    success: [CFE_SUCCESS]
+    success_notes: a duplicate subscription also returns CFE_SUCCESS (see CFE_SB_Subscribe)
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    caller:
+      must_be: the application that created the pipe
+      else_returns: CFE_SB_BAD_ARGUMENT
+      events: [CFE_SB_SUB_INV_CALLER_EID]
+      counters: [SubscribeErrorCounter]
+      evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:976-980"]
+    also:
+      - resource: sb_pipe
+        op: use
+        key: {arg: 1, via: handle}
+        pre: [created]
+        on_unmet_pre:
+          created:
+            returns: CFE_SB_BAD_ARGUMENT
+            events: [CFE_SB_SUB_INV_PIPE_EID]
+            counters: [SubscribeErrorCounter]
+            tolerated: false
+            evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:969-975", "cfe/modules/sb/fsw/src/cfe_sb_api.c:1076-1085"]
+        makes_link: subscription
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:969-975", "cfe/modules/sb/fsw/src/cfe_sb_api.c:1040-1062"]
+      - resource: sb_service
+        op: use
+        key: {const: CFE_SB}
+        when: every successful call sends a DEBUG event; the error outcomes send events too
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *sb_event_unmet
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:1093-1190"]
+      - resource: sb_service
+        op: use
+        key: {const: CFE_SB}
+        when: for the subscription report (side effect sb_subscription_report)
+        pre: [sub_reporting]
+        on_unmet_pre:
+          sub_reporting:
+            returns: CFE_SUCCESS
+            effect: no subscription report is sent
+            tolerated: true
+            evidence: ["cfe/modules/sb/fsw/src/cfe_sb_task.c:659-678"]
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:1192-1195", "cfe/modules/sb/fsw/src/cfe_sb_task.c:652-681"]
+    side_effects:
+      - kind: transmit
+        message: sb_subscription_report
+        msgid: {macro: CFE_SB_ONESUB_TLM_MID}
+        runs_in: caller task
+        when: the call returns CFE_SUCCESS (also for a duplicate subscription) and subscription reporting is enabled
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1192-1195"
+          - "cfe/modules/sb/fsw/src/cfe_sb_task.c:652-681"
+      - {kind: event, id: CFE_SB_SUBSCRIPTION_RCVD_EID, type: DEBUG, when: a new destination was added, sent_as: CFE_SB}
+    notes: same implementation as CFE_SB_Subscribe with the given quality and message limit (scope global)
+    evidence:
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:900-903"
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:937-1208"
+
+  CFE_SB_SubscribeLocal:
+    resource: sb_route
+    op: register
+    args:
+      - {index: 0, role: key, what: msgid, normalize: "{value}"}
+      - {index: 1, role: key, what: pipe_id, via: handle, resource: sb_pipe}
+      - {index: 2, role: val, what: msg_limit}
+    pre: []
+    post: [subscribed]
+    removes: []
+    success: [CFE_SUCCESS]
+    success_notes: a duplicate subscription also returns CFE_SUCCESS (see CFE_SB_Subscribe)
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    caller:
+      must_be: the application that created the pipe
+      else_returns: CFE_SB_BAD_ARGUMENT
+      events: [CFE_SB_SUB_INV_CALLER_EID]
+      counters: [SubscribeErrorCounter]
+      evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:976-980"]
+    also:
+      - resource: sb_pipe
+        op: use
+        key: {arg: 1, via: handle}
+        pre: [created]
+        on_unmet_pre:
+          created:
+            returns: CFE_SB_BAD_ARGUMENT
+            events: [CFE_SB_SUB_INV_PIPE_EID]
+            counters: [SubscribeErrorCounter]
+            tolerated: false
+            evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:969-975", "cfe/modules/sb/fsw/src/cfe_sb_api.c:1076-1085"]
+        makes_link: subscription
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:969-975", "cfe/modules/sb/fsw/src/cfe_sb_api.c:1040-1062"]
+      - resource: sb_service
+        op: use
+        key: {const: CFE_SB}
+        when: every successful call sends a DEBUG event; the error outcomes send events too
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *sb_event_unmet
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:1093-1190"]
+    side_effects:
+      - {kind: event, id: CFE_SB_SUBSCRIPTION_RCVD_EID, type: DEBUG, when: a new destination was added, sent_as: CFE_SB}
+    notes: >-
+      Same implementation as CFE_SB_Subscribe with scope local. No subscription report is sent: the report is
+      sent only for scope global.
+    evidence:
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:911-914"
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:937-1208"
+
+  CFE_SB_Unsubscribe:
+    resource: sb_route
+    op: remove
+    args:
+      - {index: 0, role: key, what: msgid, normalize: "{value}"}
+      - {index: 1, role: key, what: pipe_id, via: handle, resource: sb_pipe}
+    pre: [subscribed]
+    post: []
+    removes: [subscribed]
+    removes_notes: removes the destination of this pipe only; other pipes stay subscribed
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      subscribed:
+        returns: CFE_SUCCESS
+        events: [CFE_SB_UNSUB_NO_SUBS_EID]
+        counters: []
+        tolerated: true
+        notes: reported as an INFORMATION event when the route does not exist or the pipe is not one of its destinations
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1311-1334"
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1341-1346"
+    unmet_pre_tolerated: true
+    caller:
+      must_be: the application that created the pipe
+      else_returns: CFE_SB_BAD_ARGUMENT
+      events: [CFE_SB_UNSUB_INV_CALLER_EID]
+      evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:1297-1302"]
+    also:
+      - resource: sb_pipe
+        op: use
+        key: {arg: 1, via: handle}
+        pre: [created]
+        on_unmet_pre:
+          created:
+            returns: CFE_SB_BAD_ARGUMENT
+            events: [CFE_SB_UNSUB_INV_PIPE_EID]
+            tolerated: false
+            evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:1290-1296"]
+        removes_link: subscription
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:1290-1296", "cfe/modules/sb/fsw/src/cfe_sb_api.c:1322-1329"]
+      - resource: sb_service
+        op: use
+        key: {const: CFE_SB}
+        when: every successful call sends a DEBUG event; the error outcomes send events too
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *sb_event_unmet
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:1339-1397"]
+    side_effects:
+      - {kind: event, id: CFE_SB_SUBSCRIPTION_REMOVED_EID, type: DEBUG, when: a destination was removed, sent_as: CFE_SB}
+    evidence:
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1216-1227"
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1269-1400"
+
+  CFE_SB_UnsubscribeLocal:
+    resource: sb_route
+    op: remove
+    args:
+      - {index: 0, role: key, what: msgid, normalize: "{value}"}
+      - {index: 1, role: key, what: pipe_id, via: handle, resource: sb_pipe}
+    pre: [subscribed]
+    post: []
+    removes: [subscribed]
+    removes_notes: removes the destination of this pipe only; other pipes stay subscribed
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      subscribed:
+        returns: CFE_SUCCESS
+        events: [CFE_SB_UNSUB_NO_SUBS_EID]
+        counters: []
+        tolerated: true
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1311-1334"
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1341-1346"
+    unmet_pre_tolerated: true
+    caller:
+      must_be: the application that created the pipe
+      else_returns: CFE_SB_BAD_ARGUMENT
+      events: [CFE_SB_UNSUB_INV_CALLER_EID]
+      evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:1297-1302"]
+    also:
+      - resource: sb_pipe
+        op: use
+        key: {arg: 1, via: handle}
+        pre: [created]
+        on_unmet_pre:
+          created:
+            returns: CFE_SB_BAD_ARGUMENT
+            events: [CFE_SB_UNSUB_INV_PIPE_EID]
+            tolerated: false
+            evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:1290-1296"]
+        removes_link: subscription
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:1290-1296", "cfe/modules/sb/fsw/src/cfe_sb_api.c:1322-1329"]
+      - resource: sb_service
+        op: use
+        key: {const: CFE_SB}
+        when: every successful call sends a DEBUG event; the error outcomes send events too
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *sb_event_unmet
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:1339-1397"]
+    side_effects:
+      - {kind: event, id: CFE_SB_SUBSCRIPTION_REMOVED_EID, type: DEBUG, when: a destination was removed, sent_as: CFE_SB}
+    notes: same implementation as CFE_SB_Unsubscribe with scope local
+    evidence:
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1235-1246"
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1269-1400"
+
+  CFE_SB_TransmitMsg:
+    resource: sb_route
+    op: send
+    args:
+      - {index: 0, role: key, what: message, via: location}
+      - {index: 1, role: val, what: is_origination}
+    pre: [subscribed]
+    post: [published]
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      subscribed:
+        returns: CFE_SUCCESS
+        events: [CFE_SB_SEND_NO_SUBS_EID]
+        counters: [NoSubscribersCounter]
+        tolerated: true
+        notes: >-
+          The message is dropped. The INFORMATION event and the counter are produced when no route was ever added
+          for the message ID. When the route exists but has no destination left, the message is dropped without
+          event or counter. The event passes through the event filter table that CFE_SB registers; the default
+          configuration filters this event ID with the mask CFE_EVS_FIRST_4_STOP.
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1009-1026"
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1081-1087"
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:655-657"
+          - "cfe/modules/sb/fsw/inc/cfe_sb_internal_cfg.h:221-225"
+          - "cfe/modules/sb/fsw/src/cfe_sb_task.c:140-155"
+    unmet_pre_tolerated: true
+    on_error:
+      counters: [MsgSendErrorCounter]
+      notes: >-
+        error returns: CFE_SB_BAD_ARGUMENT (null pointer, or invalid message ID in the header, events
+        CFE_SB_SEND_BAD_ARG_EID and CFE_SB_SEND_INV_MSGID_EID), CFE_SB_MSG_TOO_BIG, CFE_SB_BUF_ALOC_ERR
+      evidence:
+        - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:886-915"
+        - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:969-981"
+        - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1602-1611"
+        - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:832-847"
+    also:
+      - resource: sb_service
+        op: use
+        key: {const: CFE_SB}
+        when: only on the outcomes that send an event (see on_unmet_pre, on_error and side_effects)
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *sb_event_unmet
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_priv.c:763-794", "cfe/modules/sb/fsw/src/cfe_sb_priv.c:802-830"]
+    side_effects:
+      - kind: queue_put
+        what: puts a reference to a copy of the message on the OSAL queue of every active destination pipe of the route
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_priv.c:1163-1178"]
+      - kind: delivery_loss
+        what: >-
+          a destination is skipped, with the return value unchanged, when its message limit is reached
+          (CFE_SB_MSGID_LIM_ERR_EID, MsgLimitErrorCounter) or its queue is full (CFE_SB_Q_FULL_ERR_EID,
+          PipeOverflowErrorCounter)
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1056-1064"
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1184-1200"
+      - kind: sequence_count
+        what: when argument 1 is true the sequence counter of the route is incremented and written into the message
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_priv.c:1015-1022"]
+    notes: >-
+      The message is copied into a Software Bus buffer during the call. Destinations whose pipe has the option
+      CFE_SB_PIPEOPTS_IGNOREMINE are skipped when the pipe belongs to the sending application.
+    evidence:
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1587-1646"
+      - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:923-955"
+      - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:989-1121"
+      - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1255-1287"
+
+  CFE_SB_TransmitBuffer:
+    resource: sb_route
+    op: send
+    args:
+      - {index: 0, role: key, what: message_buffer, via: location}
+      - {index: 1, role: val, what: is_origination}
+    pre: [subscribed]
+    post: [published]
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      subscribed:
+        returns: CFE_SUCCESS
+        events: [CFE_SB_SEND_NO_SUBS_EID]
+        counters: [NoSubscribersCounter]
+        tolerated: true
+        notes: same as CFE_SB_TransmitMsg
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1009-1026"
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1081-1087"
+    unmet_pre_tolerated: true
+    also:
+      - resource: sb_service
+        op: use
+        key: {const: CFE_SB}
+        when: only on the outcomes that send an event (see on_unmet_pre, on_error and side_effects)
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *sb_event_unmet
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_priv.c:763-794", "cfe/modules/sb/fsw/src/cfe_sb_priv.c:802-830"]
+    side_effects:
+      - kind: queue_put
+        what: puts a reference to the buffer on the OSAL queue of every active destination pipe of the route
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_priv.c:1163-1178"]
+      - kind: delivery_loss
+        what: same as CFE_SB_TransmitMsg
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1056-1064"
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1184-1200"
+    notes: >-
+      Argument 0 is a buffer obtained from CFE_SB_AllocateMessageBuffer
+      (cfe/modules/sb/fsw/src/cfe_sb_api.c:1453-1512); the message starts at the beginning of the buffer and its
+      header gives the message ID. The buffer is not copied and must not be used by the caller after the call.
+    evidence:
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1554-1579"
+      - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:989-1121"
+      - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1255-1287"
+
+  CFE_SB_ReceiveBuffer:
+    resource: sb_pipe
+    op: receive
+    args:
+      - {index: 0, role: out, what: message_buffer}
+      - {index: 1, role: key, what: pipe_id, via: handle}
+      - {index: 2, role: val, what: timeout}
+    pre: [created]
+    post: []
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: CFE_SB_BAD_ARGUMENT
+        out: {0: "NULL"}
+        events: [CFE_SB_BAD_PIPEID_EID]
+        counters: [MsgReceiveErrorCounter]
+        tolerated: false
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1344-1354"
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:832-851"
+          - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1432-1440"
+    unmet_pre_tolerated: false
+    caller: {must_be: any caller, evidence: ["cfe/modules/sb/fsw/src/cfe_sb_priv.c:1333-1383"]}
+    also:
+      - resource: sb_route
+        op: receive
+        key: {through_link: subscription, of_arg: 1}
+        pre: [subscribed, published]
+        removes: [published]
+        on_unmet_pre:
+          subscribed:
+            returns: [CFE_SB_NO_MESSAGE, CFE_SB_TIME_OUT]
+            tolerated: false
+            notes: without a subscription no message is ever queued on the pipe; the outcome is that of `published`
+            evidence: ["cfe/modules/sb/fsw/src/cfe_sb_priv.c:1024-1026"]
+          published:
+            returns: [CFE_SB_NO_MESSAGE, CFE_SB_TIME_OUT]
+            out: {0: "NULL"}
+            events: []
+            counters: []
+            blocks: "with timeout CFE_SB_PEND_FOREVER (-1) the call waits until a message is queued"
+            tolerated: false
+            notes: >-
+              CFE_SB_NO_MESSAGE with timeout CFE_SB_POLL (0), CFE_SB_TIME_OUT with a positive timeout in
+              milliseconds. The implementation produces no event for either.
+            evidence:
+              - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:556-578"
+              - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1129-1155"
+              - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1474-1512"
+        notes: >-
+          The messages that can arrive are those of the message IDs to which this pipe is subscribed. The buffer
+          returned carries the message as transmitted, including its message ID.
+        evidence:
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1466-1516"
+          - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1524-1596"
+      - resource: sb_service
+        op: use
+        key: {const: CFE_SB}
+        when: only on the outcomes that send an event (see on_unmet_pre, on_error and side_effects)
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *sb_event_unmet
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_priv.c:763-794", "cfe/modules/sb/fsw/src/cfe_sb_priv.c:802-830"]
+    side_effects:
+      - kind: release_previous
+        what: the buffer returned by the previous call on the same pipe is released
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_priv.c:1359-1379"]
+    notes: "other error returns: CFE_SB_BAD_ARGUMENT (null pointer or timeout below -1), CFE_SB_PIPE_RD_ERR"
+    evidence:
+      - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1408-1445"
+      - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1333-1383"
+      - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1524-1596"
+      - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1444-1448"
+      - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:1505-1510"
+
+  CFE_MSG_Init:
+    resource: sb_route
+    op: bind
+    args:
+      - {index: 0, role: out, what: message}
+      - {index: 1, role: key, what: msgid, normalize: "{value}"}
+      - {index: 2, role: val, what: size}
+    binds: {location_arg: 0, key_arg: 1}
+    pre: []
+    post: []
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: >-
+      Clears `size` bytes at the location, writes the default header, stores the message ID in the header and
+      sets the size. A message ID of 0 (CFE_SB_INVALID_MSG_ID) is accepted and then no message ID is stored; the
+      comment in the code says that the real one is filled in later. Any other invalid message ID gives
+      CFE_MSG_BAD_ARGUMENT. No Software Bus state changes.
+    evidence:
+      - "cfe/modules/msg/fsw/src/cfe_msg_init.c:35-66"
+      - "cfe/modules/msg/fsw/src/cfe_msg_msgid_v1.c:55-69"
+
+  CFE_MSG_SetMsgId:
+    resource: sb_route
+    op: bind
+    args:
+      - {index: 0, role: out, what: message}
+      - {index: 1, role: key, what: msgid, normalize: "{value}"}
+    binds: {location_arg: 0, key_arg: 1}
+    pre: []
+    post: []
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: >-
+      Stores the message ID in the two stream-ID bytes of the primary header at the location. An invalid message
+      ID or a null pointer gives CFE_MSG_BAD_ARGUMENT and nothing is stored. No Software Bus state changes.
+    evidence:
+      - "cfe/modules/msg/fsw/src/cfe_msg_msgid_v1.c:55-69"
+      - "cfe/modules/sb/fsw/src/cfe_sb_msg_id_util.c:200-204"
+
+  CFE_MSG_GetMsgId:
+    resource: sb_route
+    op: query
+    args:
+      - {index: 0, role: key, what: message, via: location}
+      - {index: 1, role: out, what: msgid}
+    pre: []
+    post: []
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: >-
+      Reads the message ID from the two stream-ID bytes of the primary header at the location and stores it in
+      argument 1. This is how the receiver of a buffer from CFE_SB_ReceiveBuffer learns which message it got.
+      A null pointer gives CFE_MSG_BAD_ARGUMENT. No Software Bus state changes.
+    evidence:
+      - "cfe/modules/msg/fsw/src/cfe_msg_msgid_v1.c:34-47"
+
+# These helpers write buffers but do not create resource-access events.
+buffer_transforms:
+  CFE_SB_MessageStringGet:
+    dst: 0
+    src: 1
+    default: 2
+    dst_size: 3
+    src_size: 4
+    evidence: ["cfe/modules/sb/fsw/src/cfe_sb_util.c:131-178"]
+
+codes:
+  CFE_EVS_APP_ILLEGAL_APP_ID: {value: -1040187389, hex: "0xc2000003", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:267"]}
+  CFE_EVS_APP_NOT_REGISTERED: {value: -1040187390, hex: "0xc2000002", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:258"]}
+  CFE_SB_PIPE_CR_ERR: {value: -905969659, hex: "0xca000005", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:772"]}
+  CFE_SUCCESS: {value: 0, evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:147"]}
+  CFE_SB_BAD_ARGUMENT: {value: -905969661, hex: "0xca000003", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:750"]}
+  CFE_SB_MAX_PIPES_MET: {value: -905969660, hex: "0xca000004", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:761"]}
+  CFE_SB_MAX_MSGS_MET: {value: -905969655, hex: "0xca000009", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:818"]}
+  CFE_SB_MAX_DESTS_MET: {value: -905969654, hex: "0xca00000a", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:830"]}
+  CFE_SB_BUF_ALOC_ERR: {value: -905969656, hex: "0xca000008", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:808"]}
+  CFE_SB_MSG_TOO_BIG: {value: -905969657, hex: "0xca000007", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:795"]}
+  CFE_SB_NO_MESSAGE: {value: -905969662, hex: "0xca000002", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:741"]}
+  CFE_SB_TIME_OUT: {value: -905969663, hex: "0xca000001", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:732"]}
+  CFE_SB_PIPE_RD_ERR: {value: -905969658, hex: "0xca000006", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:785"]}
+  CFE_MSG_BAD_ARGUMENT: {value: -905969661, hex: "0xca000003", alias_of: CFE_SB_BAD_ARGUMENT, evidence: ["cfe/modules/core_api/fsw/inc/cfe_msg_api_typedefs.h:39"]}

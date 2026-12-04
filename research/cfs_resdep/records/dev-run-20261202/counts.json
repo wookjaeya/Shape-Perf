@@ -1,0 +1,121 @@
+{
+ "baselines_compared_tool_relations": {
+  "by_level": {
+   "association": 781,
+   "resource_dependency": 820
+  },
+  "by_type": {
+   "es_app": 326,
+   "es_system_state": 19,
+   "osal_mutex": 4,
+   "osal_task": 10,
+   "osal_timebase": 4,
+   "sb_route": 647,
+   "sb_service": 409,
+   "tbl_service": 182
+  },
+  "left_out": {
+   "no_provider_or_consumer": 126
+  },
+  "relations": 1601
+ },
+ "events": {
+  "by_layer": {
+   "core-service": 369,
+   "library": 53,
+   "user-app": 1270
+  },
+  "by_resolution": {
+   "may": 469,
+   "must": 1035,
+   "unknown": 188
+  },
+  "by_source": {
+   "arithmetic": 1,
+   "bound": 80,
+   "calling": 73,
+   "constant": 606,
+   "core": 10,
+   "default": 164,
+   "handle": 389,
+   "initializer": 16,
+   "link": 117,
+   "snprintf": 11,
+   "startup": 31,
+   "strcpy": 4,
+   "strncpy": 2
+  },
+  "total": 1692,
+  "without_actor": 135,
+  "without_tasks_by_reason": {
+   "core service code not reached from the service's entries (callers in other modules are not followed)": 68,
+   "not called from any execution context": 22,
+   "not reached from any entry by direct calls": 18,
+   "reached only through indirect calls": 46
+  }
+ },
+ "extractor": {
+  "api_args": 1644,
+  "api_args_cut": {
+   "guard_depth": 0,
+   "max_alts": 1,
+   "max_depth": 11,
+   "max_nodes": 1
+  },
+  "bound_hits": {
+   "guard_depth": 173,
+   "max_alts": 27,
+   "max_depth": 91,
+   "max_nodes": 5
+  },
+  "failed": [],
+  "modules": 77,
+  "wall_seconds": 0.47
+ },
+ "relations": {
+  "actor_pairs_with_dependency": 129,
+  "by_level": {
+   "association": 781,
+   "resource_dependency": 820,
+   "unknown": 126
+  },
+  "not_required_because": {
+   "consumer_retries": 219,
+   "consumer_tests_unmet_code": 32,
+   "initial_state_satisfies": 65,
+   "other_providers": 29,
+   "provider_starts_consumer": 15,
+   "unmet_pre_tolerated": 669
+  },
+  "total": 1727,
+  "with_removals": 196
+ },
+ "same_actor": {
+  "association": 3351,
+  "required_candidate": 528,
+  "resource_dependency": 427
+ },
+ "unprovided": {
+  "by_type_state": {
+   "es_app.registered": 1,
+   "es_system_state.reached": 6,
+   "osal_queue.queued": 1,
+   "sb_route.published": 24,
+   "sb_route.subscribed": 4
+  },
+  "tolerated": 8,
+  "total": 36,
+  "with_unresolved_providers": 29
+ },
+ "unresolved_keys": 188,
+ "variant_follow_resolved_indirect_calls": {
+  "by_level": {
+   "association": 826,
+   "resource_dependency": 840,
+   "unknown": 125
+  },
+  "events": 1697,
+  "relations": 1791,
+  "without_actor": 118
+ }
+}

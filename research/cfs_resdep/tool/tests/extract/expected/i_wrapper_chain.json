@@ -1,0 +1,13 @@
+{
+ "fixture": "i_wrapper_chain.c",
+ "module": "chain",
+ "checks": [
+  {"note": "three static wrappers: the name is found at the only caller",
+   "section": "api_calls", "where": {"api": "OS_QueueCreate"},
+   "match": {"caller": "Level3", "args": {"$contains": [{"index": 1, "value": {"k": "str", "v": "DEEP_QUEUE"}}]}}},
+  {"section": "param_flows", "contains": [{"func": "Level3", "param": 0, "to_arg": 1},
+                                          {"func": "Level2", "param": 0, "to_arg": 1},
+                                          {"func": "Level1", "param": 0, "to_arg": 1}]},
+  {"top": {"params": {"max_depth": 8, "bound_hits": {"max_depth": 0}}}}
+ ]
+}

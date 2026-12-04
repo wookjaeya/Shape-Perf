@@ -1,0 +1,20 @@
+{
+ "fixture": "f_table_ptr_loop.c",
+ "module": "f",
+ "checks": [
+  {"section": "api_calls", "where": {"api": "CFE_TBL_GetAddress"},
+   "match": {"id": "f#2",
+             "args": [{"index": 0, "value": {"k": "addr", "loc": {"base": "@G", "path": [{"field": 2}]}}},
+                      {"index": 1, "value": {"k": "load", "loc": {"base": "@G", "path": [{"field": 1}]},
+                                             "from": {"$contains": [{"api_out": "f#1", "arg": 0}]}}}]}},
+  {"note": "TblPtr[i].Name: a location whose base is the pointer GetAddress wrote",
+   "section": "api_calls", "where": {"api": "CFE_TBL_Share"},
+   "match": {"in_loop": true,
+             "args": [{"index": 0, "value": {"k": "addr", "loc": {"base": "@G", "path": [{"field": 3}, {"index": "*"}]}}},
+                      {"index": 1, "value": {"k": "addr", "loc": {
+                          "base": {"k": "load", "loc": {"base": "@G", "path": [{"field": 2}]},
+                                   "from": {"$contains": [{"api_out": "f#2", "arg": 0}]}},
+                          "path": [{"index": "*"}, {"field": 1}]}}}],
+             "guards": {"$contains": [{"op": "lt", "rhs": {"k": "int", "v": 4}, "taken": true}]}}}
+ ]
+}

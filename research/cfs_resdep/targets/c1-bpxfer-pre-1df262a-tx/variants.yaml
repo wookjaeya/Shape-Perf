@@ -1,0 +1,70 @@
+# Controlled variants of target c1-bpxfer-pre-1df262a-tx.
+#
+# EXPERIMENTAL CONTROLS. Only V0 is the mission configuration as it was built. Every other variant is
+# the pinned build with ONE described change, made to see how the analysis output follows its input.
+# No variant is a configuration of the BP workflow, and no value below is a finding about the mission.
+# The changes are data; tool/scripts/make_variants.py applies them in the work directory and no changed
+# copy of a third-party source is kept in this repository.
+#
+# The changed file is the CF configuration table of cpu tx. Its two channel entries name the counting
+# semaphores that CF looks up (cf_cfdp.c:991-994); the field is char sem_name[OS_MAX_API_NAME]
+# (cf/fsw/src/cf_tbldefs.h:74; OS_MAX_API_NAME is 20 in this build, build/native/default/osal/inc/osconfig.h:163).
+# The CF table source is the same file in both builds (the BP commit is the same), so the same description
+# serves the build with the fix. The bitcode of the changed table differs between the two builds (it holds
+# the checksum of a CF header), so each target directory has its own variants.sha256.
+target: [c1-bpxfer-pre-1df262a-tx, c1-bpxfer-post-1df262a-tx]
+
+controls:
+  no_provider_name:
+    value: RESDEP_CTRL_NOPROV
+    what: >-
+      A control string. It is not a name of the mission. It stands for "a name that no module of this
+      target creates"; 18 characters, so it fits the 20-byte field with its terminator.
+    absent_from_base: true   # checked by the script on every module of the base target
+
+variants:
+  V0:
+    control: false
+    what: the mission table, the startup script and the module set as built
+    changes: []
+
+  V1:
+    what: control - the semaphore name of ONE channel (channel 0) emptied; channel 1 keeps BP1_tsem
+    changes:
+      - source: mission_defs/tx/tables/cf_def_config.c
+        sha256: 9872f4345715b07efd86f5adc87133dae67321aa0f2a2e2bf60765a8a37959fa
+        lines:
+          - {line: 40, old: '         "BP0_tsem",', new: '         "",'}
+
+  V2:
+    what: control - the semaphore names of both channels emptied
+    changes:
+      - source: mission_defs/tx/tables/cf_def_config.c
+        sha256: 9872f4345715b07efd86f5adc87133dae67321aa0f2a2e2bf60765a8a37959fa
+        lines:
+          - {line: 40, old: '         "BP0_tsem",', new: '         "",'}
+          - line: 54
+            old: '      "BP1_tsem", /* throttle sem for channel 2, empty string means no throttle */'
+            new: '      "", /* throttle sem for channel 2, empty string means no throttle */'
+
+  V3:
+    what: control - the semaphore name of channel 0 changed to the control string no_provider_name; channel 1 keeps BP1_tsem
+    changes:
+      - source: mission_defs/tx/tables/cf_def_config.c
+        sha256: 9872f4345715b07efd86f5adc87133dae67321aa0f2a2e2bf60765a8a37959fa
+        lines:
+          - {line: 40, old: '         "BP0_tsem",', new: '         "RESDEP_CTRL_NOPROV",'}
+
+  V4a:
+    what: >-
+      control - provider application absent from the startup script: the entry of application BP removed,
+      module bp still in the module set (its code is analysed but nothing starts it)
+    changes:
+      - startup_remove_entry: {type: CFE_APP, name: BP}
+
+  V4b:
+    what: >-
+      control - provider module absent: module bp left out of the module set, the startup script unchanged
+      (its entry of BP then names a module that is not there)
+    changes:
+      - remove_module: bp

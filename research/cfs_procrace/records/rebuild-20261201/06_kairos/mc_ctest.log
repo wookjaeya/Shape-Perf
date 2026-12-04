@@ -1,0 +1,577 @@
+Test project /home/user/work/merge-check/kz-llvm
+        Start   1: instr_clang_transform
+  1/276 Test   #1: instr_clang_transform .........................   Passed    0.20 sec
+        Start   2: rt_bootstrap
+  2/276 Test   #2: rt_bootstrap ..................................   Passed    0.00 sec
+        Start   3: rt_order
+  3/276 Test   #3: rt_order ......................................   Passed    0.01 sec
+        Start   4: rt_loss
+  4/276 Test   #4: rt_loss .......................................   Passed    0.00 sec
+        Start   5: rt_serial
+  5/276 Test   #5: rt_serial .....................................   Passed    0.00 sec
+        Start   6: rt_gate_separation
+  6/276 Test   #6: rt_gate_separation ............................   Passed    0.02 sec
+        Start   7: rt_gate_record
+  7/276 Test   #7: rt_gate_record ................................   Passed    0.00 sec
+        Start   8: rt_gate_context
+  8/276 Test   #8: rt_gate_context ...............................   Passed    0.00 sec
+        Start   9: rt_gate_isr
+  9/276 Test   #9: rt_gate_isr ...................................   Passed    0.00 sec
+        Start  10: rt_gate_nowait
+ 10/276 Test  #10: rt_gate_nowait ................................   Passed    0.00 sec
+        Start  11: rt_gate_timeout
+ 11/276 Test  #11: rt_gate_timeout ...............................   Passed    0.05 sec
+        Start  12: rt_gate_preattach
+ 12/276 Test  #12: rt_gate_preattach .............................   Passed    0.00 sec
+        Start  13: rt_holdsem_rearm
+ 13/276 Test  #13: rt_holdsem_rearm ..............................   Passed    0.00 sec
+        Start  14: rt_holdsem_nth
+ 14/276 Test  #14: rt_holdsem_nth ................................   Passed    0.00 sec
+        Start  15: rt_holdsem_defer
+ 15/276 Test  #15: rt_holdsem_defer ..............................   Passed    0.00 sec
+        Start  16: rt_holdsem_busy
+ 16/276 Test  #16: rt_holdsem_busy ...............................   Passed    0.01 sec
+        Start  17: rt_manifest
+ 17/276 Test  #17: rt_manifest ...................................   Passed    0.00 sec
+        Start  18: rt_dump_tool
+ 18/276 Test  #18: rt_dump_tool ..................................   Passed    0.00 sec
+        Start  19: rt_dump_tool_strict
+ 19/276 Test  #19: rt_dump_tool_strict ...........................   Passed    0.00 sec
+        Start  20: rt_auto
+ 20/276 Test  #20: rt_auto .......................................   Passed    0.00 sec
+        Start  21: rt_auto_dump
+ 21/276 Test  #21: rt_auto_dump ..................................   Passed    0.00 sec
+        Start  22: rt_auto_bi
+ 22/276 Test  #22: rt_auto_bi ....................................   Passed    0.00 sec
+        Start  23: rt_auto_bi_dump
+ 23/276 Test  #23: rt_auto_bi_dump ...............................   Passed    0.00 sec
+        Start  24: rt_auto_bad
+ 24/276 Test  #24: rt_auto_bad ...................................   Passed    0.00 sec
+        Start  25: rt_auto_bad_dump
+ 25/276 Test  #25: rt_auto_bad_dump ..............................   Passed    0.00 sec
+        Start  26: rt_pool_big
+ 26/276 Test  #26: rt_pool_big ...................................   Passed    0.01 sec
+        Start  27: rt_pool_quota
+ 27/276 Test  #27: rt_pool_quota .................................   Passed    0.00 sec
+        Start  28: rt_pool_dumps
+ 28/276 Test  #28: rt_pool_dumps .................................   Passed    0.04 sec
+        Start  29: rt_pool_empty
+ 29/276 Test  #29: rt_pool_empty .................................   Passed    0.00 sec
+        Start  30: rt_pool_empty_dump
+ 30/276 Test  #30: rt_pool_empty_dump ............................   Passed    0.00 sec
+        Start  31: rt_mode_off
+ 31/276 Test  #31: rt_mode_off ...................................   Passed    0.00 sec
+        Start  32: rt_mode_off_dump
+ 32/276 Test  #32: rt_mode_off_dump ..............................   Passed    0.00 sec
+        Start  33: rt_mode_record
+ 33/276 Test  #33: rt_mode_record ................................   Passed    0.00 sec
+        Start  34: rt_mode_record_dump
+ 34/276 Test  #34: rt_mode_record_dump ...........................   Passed    0.00 sec
+        Start  35: rt_mode_control
+ 35/276 Test  #35: rt_mode_control ...............................   Passed    0.00 sec
+        Start  36: rt_mode_control_dump
+ 36/276 Test  #36: rt_mode_control_dump ..........................   Passed    0.00 sec
+        Start  37: rt_mode_unset
+ 37/276 Test  #37: rt_mode_unset .................................   Passed    0.00 sec
+        Start  38: rt_mode_unset_dump
+ 38/276 Test  #38: rt_mode_unset_dump ............................   Passed    0.00 sec
+        Start  39: rt_mode_bogus
+ 39/276 Test  #39: rt_mode_bogus .................................   Passed    0.00 sec
+        Start  40: rt_mode_bogus_dump
+ 40/276 Test  #40: rt_mode_bogus_dump ............................   Passed    0.00 sec
+        Start  41: rt_mode_api_latch
+ 41/276 Test  #41: rt_mode_api_latch .............................   Passed    0.00 sec
+        Start  42: rt_mode_api_late
+ 42/276 Test  #42: rt_mode_api_late ..............................   Passed    0.00 sec
+        Start  43: rt_mode_api_latch_dump
+ 43/276 Test  #43: rt_mode_api_latch_dump ........................   Passed    0.00 sec
+        Start  44: rt_mode_api_late_dump
+ 44/276 Test  #44: rt_mode_api_late_dump .........................   Passed    0.00 sec
+        Start  45: rt_plan_ok
+ 45/276 Test  #45: rt_plan_ok ....................................   Passed    0.00 sec
+        Start  46: rt_plan_mismatch
+ 46/276 Test  #46: rt_plan_mismatch ..............................   Passed    0.00 sec
+        Start  47: rt_plan_crc
+ 47/276 Test  #47: rt_plan_crc ...................................   Passed    0.00 sec
+        Start  48: rt_plan_format
+ 48/276 Test  #48: rt_plan_format ................................   Passed    0.00 sec
+        Start  49: rt_plan_size
+ 49/276 Test  #49: rt_plan_size ..................................   Passed    0.00 sec
+        Start  50: rt_plan_points
+ 50/276 Test  #50: rt_plan_points ................................   Passed    0.00 sec
+        Start  51: rt_plan_twice
+ 51/276 Test  #51: rt_plan_twice .................................   Passed    0.00 sec
+        Start  52: rt_plan_nobuild
+ 52/276 Test  #52: rt_plan_nobuild ...............................   Passed    0.00 sec
+        Start  53: rt_plan_write
+ 53/276 Test  #53: rt_plan_write .................................   Passed    0.00 sec
+        Start  54: rt_auto_plan_control
+ 54/276 Test  #54: rt_auto_plan_control ..........................   Passed    0.00 sec
+        Start  55: rt_auto_plan_record
+ 55/276 Test  #55: rt_auto_plan_record ...........................   Passed    0.00 sec
+        Start  56: rt_auto_plan_none
+ 56/276 Test  #56: rt_auto_plan_none .............................   Passed    0.00 sec
+        Start  57: rt_auto_plan_control_dump
+ 57/276 Test  #57: rt_auto_plan_control_dump .....................   Passed    0.00 sec
+        Start  58: rt_auto_plan_record_dump
+ 58/276 Test  #58: rt_auto_plan_record_dump ......................   Passed    0.00 sec
+        Start  59: rt_auto_plan_none_dump
+ 59/276 Test  #59: rt_auto_plan_none_dump ........................   Passed    0.00 sec
+        Start  60: rt_end_kill
+ 60/276 Test  #60: rt_end_kill ...................................   Passed    0.02 sec
+        Start  61: rt_end_segv
+ 61/276 Test  #61: rt_end_segv ...................................   Passed    0.03 sec
+        Start  62: rt_end_abort
+ 62/276 Test  #62: rt_end_abort ..................................   Passed    0.03 sec
+        Start  63: rt_end_term
+ 63/276 Test  #63: rt_end_term ...................................   Passed    0.04 sec
+        Start  64: rt_end_term-kill
+ 64/276 Test  #64: rt_end_term-kill ..............................   Passed    0.54 sec
+        Start  65: rt_end_normal
+ 65/276 Test  #65: rt_end_normal .................................   Passed    0.05 sec
+        Start  66: rt_end_notstore
+ 66/276 Test  #66: rt_end_notstore ...............................   Passed    0.00 sec
+        Start  67: rt_objects
+ 67/276 Test  #67: rt_objects ....................................   Passed    0.00 sec
+        Start  68: rt_objects_readelf
+ 68/276 Test  #68: rt_objects_readelf ............................   Passed    0.03 sec
+        Start  69: rt_objects_noreader
+ 69/276 Test  #69: rt_objects_noreader ...........................   Passed    0.00 sec
+        Start  70: rt_format15
+ 70/276 Test  #70: rt_format15 ...................................   Passed    0.00 sec
+        Start  71: rt_format15_dump
+ 71/276 Test  #71: rt_format15_dump ..............................   Passed    0.00 sec
+        Start  72: rt_no_library_symbols
+ 72/276 Test  #72: rt_no_library_symbols .........................   Passed    0.04 sec
+        Start  73: test_core_schema
+ 73/276 Test  #73: test_core_schema ..............................   Passed    0.00 sec
+        Start  74: test_core_identity
+ 74/276 Test  #74: test_core_identity ............................   Passed    0.02 sec
+        Start  75: test_core_kzdump
+ 75/276 Test  #75: test_core_kzdump ..............................   Passed    0.07 sec
+        Start  76: tool_identity_schema_revision
+ 76/276 Test  #76: tool_identity_schema_revision .................   Passed    0.04 sec
+        Start  77: source_identity_cmake
+ 77/276 Test  #77: source_identity_cmake .........................   Passed    0.03 sec
+        Start  78: test_core_container
+ 78/276 Test  #78: test_core_container ...........................   Passed    0.02 sec
+        Start  79: test_core_container_corrupt
+ 79/276 Test  #79: test_core_container_corrupt ...................   Passed    0.06 sec
+        Start  80: test_core_crc32
+ 80/276 Test  #80: test_core_crc32 ...............................   Passed    0.00 sec
+        Start  81: test_core_dump
+ 81/276 Test  #81: test_core_dump ................................   Passed    0.01 sec
+        Start  82: test_core_eval
+ 82/276 Test  #82: test_core_eval ................................   Passed    0.00 sec
+        Start  83: test_core_monitor
+ 83/276 Test  #83: test_core_monitor .............................   Passed    0.01 sec
+        Start  84: test_core_phi_allowed
+ 84/276 Test  #84: test_core_phi_allowed .........................   Passed    0.01 sec
+        Start  85: test_core_phi_canonical
+ 85/276 Test  #85: test_core_phi_canonical .......................   Passed    0.02 sec
+        Start  86: test_core_phi_check
+ 86/276 Test  #86: test_core_phi_check ...........................   Passed    0.05 sec
+        Start  87: test_core_phi_parser
+ 87/276 Test  #87: test_core_phi_parser ..........................   Passed    0.00 sec
+        Start  88: test_core_phi_provenance
+ 88/276 Test  #88: test_core_phi_provenance ......................   Passed    0.03 sec
+        Start  89: test_core_realrecord
+ 89/276 Test  #89: test_core_realrecord ..........................   Passed    0.02 sec
+        Start  90: test_core_replay
+ 90/276 Test  #90: test_core_replay ..............................   Passed    0.04 sec
+        Start  91: test_core_sha256
+ 91/276 Test  #91: test_core_sha256 ..............................   Passed    0.01 sec
+        Start  92: test_core_state_order
+ 92/276 Test  #92: test_core_state_order .........................   Passed    0.01 sec
+        Start  93: test_core_verdict
+ 93/276 Test  #93: test_core_verdict .............................   Passed    0.00 sec
+        Start  94: test_core_verify
+ 94/276 Test  #94: test_core_verify ..............................   Passed    0.01 sec
+        Start  95: test_core_vocab
+ 95/276 Test  #95: test_core_vocab ...............................   Passed    0.00 sec
+        Start  96: schema_bpf_compile
+ 96/276 Test  #96: schema_bpf_compile ............................   Passed    0.19 sec
+        Start  97: schema_probe_0_cxx
+ 97/276 Test  #97: schema_probe_0_cxx ............................   Passed    0.12 sec
+        Start  98: schema_probe_0_c99
+ 98/276 Test  #98: schema_probe_0_c99 ............................   Passed    0.12 sec
+        Start  99: schema_probe_1_cxx
+ 99/276 Test  #99: schema_probe_1_cxx ............................   Passed    0.10 sec
+        Start 100: schema_probe_1_c99
+100/276 Test #100: schema_probe_1_c99 ............................   Passed    0.12 sec
+        Start 101: schema_probe_2_cxx
+101/276 Test #101: schema_probe_2_cxx ............................   Passed    0.09 sec
+        Start 102: schema_probe_2_c99
+102/276 Test #102: schema_probe_2_c99 ............................   Passed    0.12 sec
+        Start 103: golden_layout
+103/276 Test #103: golden_layout .................................   Passed    0.01 sec
+        Start 104: golden_records
+104/276 Test #104: golden_records ................................   Passed    0.01 sec
+        Start 105: golden_container_facts
+105/276 Test #105: golden_container_facts ........................   Passed    0.00 sec
+        Start 106: golden_container_run
+106/276 Test #106: golden_container_run ..........................   Passed    0.00 sec
+        Start 107: golden_container_verdicts
+107/276 Test #107: golden_container_verdicts .....................   Passed    0.00 sec
+        Start 108: golden_render
+108/276 Test #108: golden_render .................................   Passed    0.00 sec
+        Start 109: golden_tool_hash
+109/276 Test #109: golden_tool_hash ..............................   Passed    0.00 sec
+        Start 110: lint_selftest
+110/276 Test #110: lint_selftest .................................   Passed    0.04 sec
+        Start 111: lint_case-ids
+111/276 Test #111: lint_case-ids .................................   Passed    2.38 sec
+        Start 112: lint_case-ids-data
+112/276 Test #112: lint_case-ids-data ............................   Passed    0.23 sec
+        Start 113: lint_semantics-names
+113/276 Test #113: lint_semantics-names ..........................   Passed    0.07 sec
+        Start 114: lint_retired-term
+114/276 Test #114: lint_retired-term .............................   Passed    0.08 sec
+        Start 115: lint_banned-files
+115/276 Test #115: lint_banned-files .............................   Passed    0.04 sec
+        Start 116: lint_no-llvm
+116/276 Test #116: lint_no-llvm ..................................   Passed    0.05 sec
+        Start 117: lint_no-generated
+117/276 Test #117: lint_no-generated .............................   Passed    0.09 sec
+        Start 118: test_trace_decode_fetch
+118/276 Test #118: test_trace_decode_fetch .......................   Passed    0.00 sec
+        Start 119: test_trace_decode_merge
+119/276 Test #119: test_trace_decode_merge .......................   Passed    0.00 sec
+        Start 120: test_trace_decode_perf
+120/276 Test #120: test_trace_decode_perf ........................   Passed    0.00 sec
+        Start 121: test_trace_decode_real
+121/276 Test #121: test_trace_decode_real ........................   Passed    0.00 sec
+        Start 122: test_trace_decode_sites
+122/276 Test #122: test_trace_decode_sites .......................   Passed    0.00 sec
+        Start 123: test_trace_hold_nctl
+123/276 Test #123: test_trace_hold_nctl ..........................   Passed    0.01 sec
+        Start 124: test_trace_identity
+124/276 Test #124: test_trace_identity ...........................   Passed    0.00 sec
+        Start 125: test_trace_key_separation
+125/276 Test #125: test_trace_key_separation .....................   Passed    0.00 sec
+        Start 126: test_trace_merge_order
+126/276 Test #126: test_trace_merge_order ........................   Passed    0.01 sec
+        Start 127: test_trace_neutral
+127/276 Test #127: test_trace_neutral ............................   Passed    0.01 sec
+        Start 128: test_trace_neutral_rev12
+128/276 Test #128: test_trace_neutral_rev12 ......................   Passed    0.00 sec
+        Start 129: test_trace_occ_basis
+129/276 Test #129: test_trace_occ_basis ..........................   Passed    0.01 sec
+        Start 130: test_trace_occ_match
+130/276 Test #130: test_trace_occ_match ..........................   Passed    0.00 sec
+        Start 131: test_trace_replay_out
+131/276 Test #131: test_trace_replay_out .........................   Passed    0.01 sec
+        Start 132: test_trace_static_closure
+132/276 Test #132: test_trace_static_closure .....................   Passed    0.01 sec
+        Start 133: test_trace_symbols
+133/276 Test #133: test_trace_symbols ............................   Passed    0.00 sec
+        Start 134: test_trace_occ_basis_cli
+134/276 Test #134: test_trace_occ_basis_cli ......................   Passed    0.01 sec
+        Start 135: test_realrecord_derived
+135/276 Test #135: test_realrecord_derived .......................   Passed    0.43 sec
+        Start 136: test_trace_neutral_real
+136/276 Test #136: test_trace_neutral_real .......................   Passed    0.03 sec
+        Start 137: test_neutral_kzrt
+137/276 Test #137: test_neutral_kzrt .............................   Passed    0.01 sec
+        Start 138: test_kzrt_identity
+138/276 Test #138: test_kzrt_identity ............................   Passed    0.01 sec
+        Start 139: test_kzrt_app_request
+139/276 Test #139: test_kzrt_app_request .........................   Passed    0.01 sec
+        Start 140: test_kzrt_recovered
+140/276 Test #140: test_kzrt_recovered ...........................   Passed    0.03 sec
+        Start 141: test_probe_anchor_compilers
+141/276 Test #141: test_probe_anchor_compilers ...................   Passed    0.02 sec
+        Start 142: test_probe_anchor_reached
+142/276 Test #142: test_probe_anchor_reached .....................***Skipped   0.03 sec
+        Start 143: test_probe_basis
+143/276 Test #143: test_probe_basis ..............................   Passed    0.03 sec
+        Start 144: test_probe_elf_dwarf
+144/276 Test #144: test_probe_elf_dwarf ..........................   Passed    0.02 sec
+        Start 145: test_probe_golden
+145/276 Test #145: test_probe_golden .............................   Passed    0.01 sec
+        Start 146: test_probe_observe
+146/276 Test #146: test_probe_observe ............................   Passed   18.80 sec
+        Start 147: test_probe_profile
+147/276 Test #147: test_probe_profile ............................   Passed    0.00 sec
+        Start 148: test_probe_record
+148/276 Test #148: test_probe_record .............................   Passed    0.01 sec
+        Start 149: probe_anchor_xcheck_script
+149/276 Test #149: probe_anchor_xcheck_script ....................   Passed    0.13 sec
+        Start 150: test_hold_ptrace
+150/276 Test #150: test_hold_ptrace ..............................   Passed    0.25 sec
+        Start 151: test_hold_sequence
+151/276 Test #151: test_hold_sequence ............................   Passed    0.72 sec
+        Start 152: test_hold_plan
+152/276 Test #152: test_hold_plan ................................   Passed    0.00 sec
+        Start 153: test_rt_plan_convert
+153/276 Test #153: test_rt_plan_convert ..........................   Passed    0.00 sec
+        Start 154: phi_golden_profile_canonical
+154/276 Test #154: phi_golden_profile_canonical ..................   Passed    0.01 sec
+        Start 155: phi_golden_profile_summary
+155/276 Test #155: phi_golden_profile_summary ....................   Passed    0.01 sec
+        Start 156: phi_golden_replay_startup_ok
+156/276 Test #156: phi_golden_replay_startup_ok ..................   Passed    0.01 sec
+        Start 157: phi_golden_replay_startup_old_version
+157/276 Test #157: phi_golden_replay_startup_old_version .........   Passed    0.01 sec
+        Start 158: phi_golden_replay_startup_no_version
+158/276 Test #158: phi_golden_replay_startup_no_version ..........   Passed    0.01 sec
+        Start 159: phi_golden_replay_startup_no_predicate
+159/276 Test #159: phi_golden_replay_startup_no_predicate ........   Passed    0.01 sec
+        Start 160: phi_golden_replay_kid_illegal
+160/276 Test #160: phi_golden_replay_kid_illegal .................   Passed    0.01 sec
+        Start 161: phi_golden_replay_kid_unregistered
+161/276 Test #161: phi_golden_replay_kid_unregistered ............   Passed    0.00 sec
+        Start 162: phi_golden_replay_kid_ordinals
+162/276 Test #162: phi_golden_replay_kid_ordinals ................   Passed    0.01 sec
+        Start 163: phi_golden_replay_kid_disagree
+163/276 Test #163: phi_golden_replay_kid_disagree ................   Passed    0.00 sec
+        Start 164: phi_golden_replay_shutdown_scope
+164/276 Test #164: phi_golden_replay_shutdown_scope ..............   Passed    0.01 sec
+        Start 165: phi_golden_replay_poll_timeout
+165/276 Test #165: phi_golden_replay_poll_timeout ................   Passed    0.00 sec
+        Start 166: phi_golden_replay_poll_timeout_wrong
+166/276 Test #166: phi_golden_replay_poll_timeout_wrong ..........   Passed    0.01 sec
+        Start 167: phi_golden_replay_kid_outcomes
+167/276 Test #167: phi_golden_replay_kid_outcomes ................   Passed    0.00 sec
+        Start 168: phi_golden_replay_effects_core
+168/276 Test #168: phi_golden_replay_effects_core ................   Passed    0.01 sec
+        Start 169: phi_golden_replay_effects_external
+169/276 Test #169: phi_golden_replay_effects_external ............   Passed    0.00 sec
+        Start 170: phi_golden_replay_cleanup_window
+170/276 Test #170: phi_golden_replay_cleanup_window ..............   Passed    0.01 sec
+        Start 171: phi_profile_check
+171/276 Test #171: phi_profile_check .............................   Passed    0.00 sec
+        Start 172: phi_profile_provenance
+172/276 Test #172: phi_profile_provenance ........................   Passed    0.05 sec
+        Start 173: test_phi_cli
+173/276 Test #173: test_phi_cli ..................................   Passed    0.11 sec
+        Start 174: phi_c1_check_281a941_1df262a
+174/276 Test #174: phi_c1_check_281a941_1df262a ..................   Passed    0.00 sec
+        Start 175: phi_c1_provenance_281a941_1df262a
+175/276 Test #175: phi_c1_provenance_281a941_1df262a .............   Passed    0.07 sec
+        Start 176: phi_c1_golden_summary_281a941_1df262a
+176/276 Test #176: phi_c1_golden_summary_281a941_1df262a .........   Passed    0.00 sec
+        Start 177: phi_c1_golden_canonical_281a941_1df262a
+177/276 Test #177: phi_c1_golden_canonical_281a941_1df262a .......   Passed    0.01 sec
+        Start 178: phi_c1_check_281a941_1df262a-altP3
+178/276 Test #178: phi_c1_check_281a941_1df262a-altP3 ............   Passed    0.00 sec
+        Start 179: phi_c1_provenance_281a941_1df262a-altP3
+179/276 Test #179: phi_c1_provenance_281a941_1df262a-altP3 .......   Passed    0.01 sec
+        Start 180: phi_c1_golden_summary_281a941_1df262a-altP3
+180/276 Test #180: phi_c1_golden_summary_281a941_1df262a-altP3 ...   Passed    0.00 sec
+        Start 181: phi_c1_check_281a941_1b0b338
+181/276 Test #181: phi_c1_check_281a941_1b0b338 ..................   Passed    0.00 sec
+        Start 182: phi_c1_provenance_281a941_1b0b338
+182/276 Test #182: phi_c1_provenance_281a941_1b0b338 .............   Passed    0.05 sec
+        Start 183: phi_c1_golden_summary_281a941_1b0b338
+183/276 Test #183: phi_c1_golden_summary_281a941_1b0b338 .........   Passed    0.00 sec
+        Start 184: phi_c1_check_281a941_1b0b338-altP3
+184/276 Test #184: phi_c1_check_281a941_1b0b338-altP3 ............   Passed    0.00 sec
+        Start 185: phi_c1_provenance_281a941_1b0b338-altP3
+185/276 Test #185: phi_c1_provenance_281a941_1b0b338-altP3 .......   Passed    0.01 sec
+        Start 186: phi_c1_check_833fdbb_1df262a
+186/276 Test #186: phi_c1_check_833fdbb_1df262a ..................   Passed    0.00 sec
+        Start 187: phi_c1_provenance_833fdbb_1df262a
+187/276 Test #187: phi_c1_provenance_833fdbb_1df262a .............   Passed    0.03 sec
+        Start 188: phi_c1_golden_summary_833fdbb_1df262a
+188/276 Test #188: phi_c1_golden_summary_833fdbb_1df262a .........   Passed    0.01 sec
+        Start 189: phi_c1_golden_canonical_833fdbb_1df262a
+189/276 Test #189: phi_c1_golden_canonical_833fdbb_1df262a .......   Passed    0.00 sec
+        Start 190: phi_c1_check_833fdbb_1df262a-altP3
+190/276 Test #190: phi_c1_check_833fdbb_1df262a-altP3 ............   Passed    0.00 sec
+        Start 191: phi_c1_provenance_833fdbb_1df262a-altP3
+191/276 Test #191: phi_c1_provenance_833fdbb_1df262a-altP3 .......   Passed    0.01 sec
+        Start 192: phi_c1_golden_summary_833fdbb_1df262a-altP3
+192/276 Test #192: phi_c1_golden_summary_833fdbb_1df262a-altP3 ...   Passed    0.01 sec
+        Start 193: phi_c1_check_833fdbb_1b0b338
+193/276 Test #193: phi_c1_check_833fdbb_1b0b338 ..................   Passed    0.00 sec
+        Start 194: phi_c1_provenance_833fdbb_1b0b338
+194/276 Test #194: phi_c1_provenance_833fdbb_1b0b338 .............   Passed    0.01 sec
+        Start 195: phi_c1_golden_summary_833fdbb_1b0b338
+195/276 Test #195: phi_c1_golden_summary_833fdbb_1b0b338 .........   Passed    0.01 sec
+        Start 196: phi_c1_check_833fdbb_1b0b338-altP3
+196/276 Test #196: phi_c1_check_833fdbb_1b0b338-altP3 ............   Passed    0.01 sec
+        Start 197: phi_c1_provenance_833fdbb_1b0b338-altP3
+197/276 Test #197: phi_c1_provenance_833fdbb_1b0b338-altP3 .......   Passed    0.01 sec
+        Start 198: phi_golden_replay_c1_pre_fail
+198/276 Test #198: phi_golden_replay_c1_pre_fail .................   Passed    0.01 sec
+        Start 199: phi_golden_replay_c1_post_retry
+199/276 Test #199: phi_golden_replay_c1_post_retry ...............   Passed    0.01 sec
+        Start 200: phi_golden_replay_c1_post_retry_altP3
+200/276 Test #200: phi_golden_replay_c1_post_retry_altP3 .........   Passed    0.01 sec
+        Start 201: phi_golden_replay_c1_role_unbound
+201/276 Test #201: phi_golden_replay_c1_role_unbound .............   Passed    0.01 sec
+        Start 202: test_predict_model
+202/276 Test #202: test_predict_model ............................   Passed    0.01 sec
+        Start 203: test_property_eval_agreement
+203/276 Test #203: test_property_eval_agreement ..................   Passed    1.62 sec
+        Start 204: static_fixture_compile_writers
+204/276 Test #204: static_fixture_compile_writers ................   Passed    0.02 sec
+        Start 205: static_fixture_compile_outptr
+205/276 Test #205: static_fixture_compile_outptr .................   Passed    0.02 sec
+        Start 206: static_fixture_compile_derives
+206/276 Test #206: static_fixture_compile_derives ................   Passed    0.02 sec
+        Start 207: static_fixture_compile_loops
+207/276 Test #207: static_fixture_compile_loops ..................   Passed    0.03 sec
+        Start 208: static_fixture_compile_spawn
+208/276 Test #208: static_fixture_compile_spawn ..................   Passed    0.02 sec
+        Start 209: static_fixture_compile_atype
+209/276 Test #209: static_fixture_compile_atype ..................   Passed    0.02 sec
+        Start 210: static_fixture_compile_wrappers
+210/276 Test #210: static_fixture_compile_wrappers ...............   Passed    0.02 sec
+        Start 211: static_fixture_compile_flowfacts
+211/276 Test #211: static_fixture_compile_flowfacts ..............   Passed    0.02 sec
+        Start 212: static_fixture_compile_argflow
+212/276 Test #212: static_fixture_compile_argflow ................   Passed    0.02 sec
+        Start 213: static_fixture_compile_lockset
+213/276 Test #213: static_fixture_compile_lockset ................   Passed    0.02 sec
+        Start 214: static_fixture_compile_relations
+214/276 Test #214: static_fixture_compile_relations ..............   Passed    0.02 sec
+        Start 215: static_fixture_compile_relpaths
+215/276 Test #215: static_fixture_compile_relpaths ...............   Passed    0.03 sec
+        Start 216: static_fixture_compile_relsound
+216/276 Test #216: static_fixture_compile_relsound ...............   Passed    0.07 sec
+        Start 217: static_fixture_compile_deepcond
+217/276 Test #217: static_fixture_compile_deepcond ...............   Passed    0.03 sec
+        Start 218: static_fixture_compile_imgbudget
+218/276 Test #218: static_fixture_compile_imgbudget ..............   Passed    0.01 sec
+        Start 219: static_fixture_compile_relincomplete
+219/276 Test #219: static_fixture_compile_relincomplete ..........   Passed    0.02 sec
+        Start 220: static_fixture_compile_relcallback
+220/276 Test #220: static_fixture_compile_relcallback ............   Passed    0.03 sec
+        Start 221: static_fixture_compile_plangen
+221/276 Test #221: static_fixture_compile_plangen ................   Passed    0.02 sec
+        Start 222: static_fixture_compile_order
+222/276 Test #222: static_fixture_compile_order ..................   Passed    0.05 sec
+        Start 223: static_fixture_compile_anonrec
+223/276 Test #223: static_fixture_compile_anonrec ................   Passed    0.02 sec
+        Start 224: static_fixture_compile_objaccess
+224/276 Test #224: static_fixture_compile_objaccess ..............   Passed    0.02 sec
+        Start 225: static_fixture_compile_plankey
+225/276 Test #225: static_fixture_compile_plankey ................   Passed    0.03 sec
+        Start 226: static_fixture_compile_semantics
+226/276 Test #226: static_fixture_compile_semantics ..............   Passed    0.03 sec
+        Start 227: static_fixture_compile_resultflow
+227/276 Test #227: static_fixture_compile_resultflow .............   Passed    0.05 sec
+        Start 228: static_fixture_compile_looplock
+228/276 Test #228: static_fixture_compile_looplock ...............   Passed    0.05 sec
+        Start 229: static_fixture_compile_planv4
+229/276 Test #229: static_fixture_compile_planv4 .................   Passed    0.03 sec
+        Start 230: static_fixture_compile_closure
+230/276 Test #230: static_fixture_compile_closure ................   Passed    0.06 sec
+        Start 231: static_fixture_compile_planv5
+231/276 Test #231: static_fixture_compile_planv5 .................   Passed    0.03 sec
+        Start 232: static_golden_writers
+232/276 Test #232: static_golden_writers .........................   Passed    0.04 sec
+        Start 233: static_golden_outptr
+233/276 Test #233: static_golden_outptr ..........................   Passed    0.04 sec
+        Start 234: static_golden_derives
+234/276 Test #234: static_golden_derives .........................   Passed    0.04 sec
+        Start 235: static_golden_loops
+235/276 Test #235: static_golden_loops ...........................   Passed    0.05 sec
+        Start 236: static_golden_spawn
+236/276 Test #236: static_golden_spawn ...........................   Passed    0.04 sec
+        Start 237: static_golden_atype
+237/276 Test #237: static_golden_atype ...........................   Passed    0.05 sec
+        Start 238: static_golden_wrappers
+238/276 Test #238: static_golden_wrappers ........................   Passed    0.08 sec
+        Start 239: static_golden_flowfacts
+239/276 Test #239: static_golden_flowfacts .......................   Passed    0.05 sec
+        Start 240: static_golden_argflow
+240/276 Test #240: static_golden_argflow .........................   Passed    0.06 sec
+        Start 241: static_golden_lockset
+241/276 Test #241: static_golden_lockset .........................   Passed    0.06 sec
+        Start 242: static_golden_relations
+242/276 Test #242: static_golden_relations .......................   Passed    0.10 sec
+        Start 243: static_golden_clobber
+243/276 Test #243: static_golden_clobber .........................   Passed    0.03 sec
+        Start 244: static_golden_flowfacts_np
+244/276 Test #244: static_golden_flowfacts_np ....................   Passed    0.08 sec
+        Start 245: static_golden_argflow_np
+245/276 Test #245: static_golden_argflow_np ......................   Passed    0.06 sec
+        Start 246: static_golden_lockset_np
+246/276 Test #246: static_golden_lockset_np ......................   Passed    0.07 sec
+        Start 247: static_golden_relations_np
+247/276 Test #247: static_golden_relations_np ....................   Passed    0.12 sec
+        Start 248: static_golden_lockpaths_np
+248/276 Test #248: static_golden_lockpaths_np ....................   Passed    0.15 sec
+        Start 249: static_golden_relpaths_np
+249/276 Test #249: static_golden_relpaths_np .....................   Passed    0.16 sec
+        Start 250: static_golden_relsound_np
+250/276 Test #250: static_golden_relsound_np .....................   Passed    0.28 sec
+        Start 251: static_golden_imgbudget_np
+251/276 Test #251: static_golden_imgbudget_np ....................   Passed    0.06 sec
+        Start 252: static_golden_relincomplete_np
+252/276 Test #252: static_golden_relincomplete_np ................   Passed    0.11 sec
+        Start 253: static_golden_relincomplete_cut_np
+253/276 Test #253: static_golden_relincomplete_cut_np ............   Passed    0.11 sec
+        Start 254: static_golden_relcallback_np
+254/276 Test #254: static_golden_relcallback_np ..................   Passed    0.14 sec
+        Start 255: static_golden_order_np
+255/276 Test #255: static_golden_order_np ........................   Passed    0.21 sec
+        Start 256: static_golden_anonrec_np
+256/276 Test #256: static_golden_anonrec_np ......................   Passed    0.06 sec
+        Start 257: static_golden_objaccess
+257/276 Test #257: static_golden_objaccess .......................   Passed    0.06 sec
+        Start 258: static_golden_objaccess_off
+258/276 Test #258: static_golden_objaccess_off ...................   Passed    0.06 sec
+        Start 259: static_golden_semantics_np
+259/276 Test #259: static_golden_semantics_np ....................   Passed    0.12 sec
+        Start 260: static_golden_resultflow_np
+260/276 Test #260: static_golden_resultflow_np ...................   Passed    0.15 sec
+        Start 261: static_golden_resultflow_order_np
+261/276 Test #261: static_golden_resultflow_order_np .............   Passed    0.17 sec
+        Start 262: static_golden_looplock_np
+262/276 Test #262: static_golden_looplock_np .....................   Passed    0.16 sec
+        Start 263: static_golden_looplock_order_np
+263/276 Test #263: static_golden_looplock_order_np ...............   Passed    0.19 sec
+        Start 264: static_golden_closure_np
+264/276 Test #264: static_golden_closure_np ......................   Passed    0.23 sec
+        Start 265: static_golden_core_cpu1
+265/276 Test #265: static_golden_core_cpu1 .......................***Failed    9.77 sec
+        Start 266: test_static_expr
+266/276 Test #266: test_static_expr ..............................   Passed    0.01 sec
+        Start 267: test_static_flow
+267/276 Test #267: test_static_flow ..............................   Passed    0.01 sec
+        Start 268: test_static_recipe
+268/276 Test #268: test_static_recipe ............................   Passed    0.01 sec
+        Start 269: test_static_gitrev
+269/276 Test #269: test_static_gitrev ............................   Passed    0.01 sec
+        Start 270: test_static_unroll
+270/276 Test #270: test_static_unroll ............................   Passed    0.01 sec
+        Start 271: test_static_wrappers
+271/276 Test #271: test_static_wrappers ..........................   Passed    0.01 sec
+        Start 272: test_static_link
+272/276 Test #272: test_static_link ..............................   Passed    0.01 sec
+        Start 273: test_static_elf32
+273/276 Test #273: test_static_elf32 .............................   Passed    2.57 sec
+        Start 274: test_static_reasons
+274/276 Test #274: test_static_reasons ...........................   Passed    0.01 sec
+        Start 275: test_static_plan
+275/276 Test #275: test_static_plan ..............................   Passed    0.81 sec
+        Start 276: test_static_cli
+276/276 Test #276: test_static_cli ...............................   Passed    4.78 sec
+
+99% tests passed, 1 tests failed out of 276
+
+Label Time Summary:
+golden         =  13.33 sec*proc (71 tests)
+instr          =   0.20 sec*proc (1 test)
+integration    =  29.53 sec*proc (4 tests)
+legacy-case    =  10.77 sec*proc (51 tests)
+lint           =   2.98 sec*proc (8 tests)
+property       =   1.62 sec*proc (1 test)
+runtime        =   1.02 sec*proc (71 tests)
+static         =  22.19 sec*proc (73 tests)
+unit           =  22.34 sec*proc (86 tests)
+
+Total Test time (real) =  50.60 sec
+
+The following tests did not run:
+	142 - test_probe_anchor_reached (Skipped)
+
+The following tests FAILED:
+	265 - static_golden_core_cpu1 (Failed)
+Errors while running CTest
+Output from these tests are in: /home/user/work/merge-check/kz-llvm/Testing/Temporary/LastTest.log
+Use "--rerun-failed --output-on-failure" to re-run the failed cases verbosely.

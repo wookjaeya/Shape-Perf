@@ -1,0 +1,12 @@
+type.state	app-app	core-app	core-core	total
+es_app.registered	0	45	10	55
+es_app.running	0	15	0	15
+osal_task.created	0	5	0	5
+sb_route.published	42	34	0	76
+sb_route.subscribed	42	36	0	78
+sb_service.app_id_set	0	146	32	178
+sb_service.evs_registered	0	146	32	178
+sb_service.sub_reporting	0	44	9	53
+tbl_service.app_id_set	0	91	0	91
+tbl_service.evs_registered	0	91	0	91
+total	84	653	83	820

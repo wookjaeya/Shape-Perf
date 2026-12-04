@@ -1,0 +1,1440 @@
+# API semantic model: OSAL objects identified by name (queues, semaphores, mutexes, tasks, timers, time bases).
+# Target: cFS bundle v7.0.1. Every statement is taken from the implementation;
+# `evidence` paths are relative to the bundle root.
+#
+# Format: docs/design.md section 3.6. Fields added to that format (same meaning in every file of this directory):
+#   meta.bundle                 commit of the bundle that the evidence paths refer to
+#   codes                       numeric value (signed 32-bit) of every status code named in the file
+#   resource_types.<t>:
+#     key_notes, key_evidence   how the key is formed and compared
+#     owner_service             service whose data structure holds the resource
+#     handle                    the handle or ID type that stands for the resource in later calls
+#     state_ops                 per state: meaning, created_by, removed_by (API names or ids of non_api_ops)
+#     initial_state             what exists before any application acts: {instances, note, evidence}
+#     non_api_ops               operations on the resource that are not calls of a modelled API by an application
+#   apis.<f>:
+#     removes                   states the call removes
+#     success                   return codes after which `post` holds
+#     pre_absent, on_present    states that must NOT hold for the key, and what the call does when they hold
+#     on_unmet_pre              keyed by the state of `pre` that does not hold: {returns, out, blocks, tolerated}
+#     unmet_pre_tolerated       true only if the call treats every unmet `pre` state as a normal outcome
+#     post_if                   states created only under a condition: [{state, when}]
+#     also                      further effects of the same call on another resource type or key
+#     side_effects              callbacks invoked, waiters released: [{kind, ...}]
+#     notes                     free text
+#   args[]:
+#     what                      short name of the argument
+#     via                       handle | location; absent when the argument is the name or ID itself
+#     resource                  resource type keyed by this argument when it is not the `resource` of the entry
+#     runs_in                   for role fn: caller task | service task | new task | timer context
+#     runs_in_detail, optional
+# Sub-fields (same meaning wherever they occur):
+#   key forms                   {arg: i, normalize} or {arg: i, via}: argument i; {const: K}: a fixed key;
+#                               {caller: true}: the application of the calling task; {script_field: i}: field i of a
+#                               startup-script entry; {through_link: l, of_arg: i}: every key that link l connects
+#                               to the resource of argument i
+#   outcome mappings            on_unmet_pre.<state>, on_present.<state>, caller, on_error, on_bad_handle and
+#                               event_unmet.<state> use: returns, out {argument index: value written}, events,
+#                               counters, syslog, effect (what happens instead), blocks (the call waits instead of
+#                               returning), tolerated; caller also has must_be (who may call) and else_returns
+#   side_effects[]              kind: transmit | event | callback | queue_put | delivery_loss | sequence_count |
+#                               notify_accessors | release_previous | wake_waiter | wake_waiters | file_read |
+#                               file_stat | cds_write. Further: id, type, sent_as (event ID, event type, the service
+#                               the event is sent as); message (a name in `messages`), msgid ({macro: M} or
+#                               {from_api: F, arg: i}); fn {from_api: F, arg: i} (the function given to an earlier
+#                               call); path {arg: i} (file name argument); on_missing (outcome when the file does not
+#                               exist); deferred (true when a non_api_op carries the effect out later); when; runs_in
+#   messages.<m>                what, msgid, sent_by, runs_in, api (the call that sends it), requires (resource
+#                               state needed for it to be sent), when, on_transmit_error
+#   links.<l>                   to (the other resource type); made_by and removed_by: {API or non_api_op: {pipe_arg,
+#                               key_arg, all_keys, all_pipes_of_application}}; also[].makes_link and
+#                               also[].removes_link name the link that the call creates or removes
+#   non_api_ops.<op>            what, actor (the service that performs it), runs_in, runs_in_detail, trigger,
+#                               trigger_message {msgid, command_code}, script_fields, key, op, pre, pre_absent,
+#                               on_present, post, post_if, removes, also, fn, side_effects, order (processing
+#                               order), steps (what it does, in order), calls (non_api_ops it runs), notes
+#   handle.scope                how many handles stand for one resource, and who holds them
+#   initial_state.instances     [{key, states, evidence}]: resources that exist before any application acts
+#   removal_condition           when a removal named in removed_by takes effect
+#   *_notes                     free text that qualifies the field of the same stem (args_notes, success_notes, ...)
+#   codes.<c>                   value, hex, alias_of (another code name with the same value)
+# A key argument has `normalize` when the argument is the name or ID itself. It has `via` and no `normalize` when
+# the key is reached through a handle or a memory location: the key is then the key of the resource addressed by
+# the call that produced the handle (api_out) or bound the location (op bind).
+# In `normalize`, {value} is the resolved argument.
+# OSAL calls report nothing through events or counters; an outcome is only the return code.
+meta: {cfe: c5fb2b4d, osal: d2d877a6, bundle: 088b2fa8}
+
+resource_types:
+  osal_queue:
+    key: "{name}"
+    key_notes: >-
+      Name of the queue, given to the create call. Names are compared with strcmp and only among objects of
+      the same OSAL object type (OS_OBJECT_TYPE_OS_QUEUE), so each type has its own name space. A name that is not shorter
+      than OS_MAX_API_NAME is rejected with OS_ERR_NAME_TOO_LONG.
+    key_evidence:
+      - "osal/src/os/shared/src/osapi-idmap.c:275-278"
+      - "osal/src/os/shared/src/osapi-idmap.c:544-576"
+      - "osal/src/os/shared/src/osapi-idmap.c:173-208"
+      - "osal/src/os/shared/inc/os-shared-globaldefs.h:128-140"
+    owner_service: OSAL
+    handle:
+      type: osal_id_t
+      scope: one per object; any task that knows the ID can use it
+      from: [OS_QueueCreate, OS_QueueGetIdByName]
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:838-874"
+        - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+    states: [created, queued]
+    state_ops:
+      created:
+        meaning: a queue object with this name exists
+        created_by: [OS_QueueCreate, CFE_SB_CreatePipe]
+        created_by_notes: CFE_SB_CreatePipe (sb.yaml) creates the queue of a pipe under the pipe name
+        removed_by: [OS_QueueDelete, CFE_SB_DeletePipe, es_app_cleanup]
+        removed_by_notes: es_app_cleanup (es.yaml) deletes the objects that the tasks of a removed application created
+        evidence:
+          - "osal/src/os/shared/src/osapi-queue.c:84-120"
+          - "osal/src/os/shared/src/osapi-queue.c:128-143"
+          - "cfe/modules/es/fsw/src/cfe_es_apps.c:1664-1734"
+      queued:
+        meaning: at least one message is waiting on the queue
+        created_by: [OS_QueuePut]
+        removed_by: [OS_QueueGet, OS_QueueDelete]
+        evidence:
+          - "osal/src/os/posix/src/os-impl-queues.c:285-323"
+          - "osal/src/os/posix/src/os-impl-queues.c:188-277"
+    initial_state:
+      instances: []
+      note: >-
+        OS_API_Init clears the common object table and the table of this object type, so no object of the type
+        exists before a create call. Objects of the core services and of the PSP are made later by the same
+        create calls in those modules.
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:119-124"
+        - "osal/src/os/shared/src/osapi-queue.c:72-76"
+        - "osal/src/os/shared/src/osapi-common.c:134"
+
+  osal_binsem:
+    key: "{name}"
+    key_notes: >-
+      Name of the binary semaphore, given to the create call. Names are compared with strcmp and only among objects of
+      the same OSAL object type (OS_OBJECT_TYPE_OS_BINSEM), so each type has its own name space. A name that is not shorter
+      than OS_MAX_API_NAME is rejected with OS_ERR_NAME_TOO_LONG.
+    key_evidence:
+      - "osal/src/os/shared/src/osapi-idmap.c:275-278"
+      - "osal/src/os/shared/src/osapi-idmap.c:544-576"
+      - "osal/src/os/shared/src/osapi-idmap.c:173-208"
+      - "osal/src/os/shared/inc/os-shared-globaldefs.h:128-140"
+    owner_service: OSAL
+    handle:
+      type: osal_id_t
+      scope: one per object; any task that knows the ID can use it
+      from: [OS_BinSemCreate, OS_BinSemGetIdByName]
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:838-874"
+        - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+    states: [created, given]
+    state_ops:
+      created:
+        meaning: a binary semaphore object with this name exists
+        created_by: [OS_BinSemCreate]
+        removed_by: [OS_BinSemDelete, es_app_cleanup]
+        removed_by_notes: es_app_cleanup (es.yaml) deletes the objects that the tasks of a removed application created
+        evidence:
+          - "osal/src/os/shared/src/osapi-binsem.c:91-118"
+          - "osal/src/os/shared/src/osapi-binsem.c:126-141"
+          - "cfe/modules/es/fsw/src/cfe_es_apps.c:1664-1734"
+      given:
+        meaning: the value of the semaphore is 1, so one take returns without waiting
+        created_by: [OS_BinSemGive, OS_BinSemCreate]
+        created_by_notes: OS_BinSemCreate creates it only when the initial value argument is not 0
+        removed_by: [OS_BinSemTake, OS_BinSemTimedWait, OS_BinSemDelete]
+        evidence:
+          - "osal/src/os/posix/src/os-impl-binsem.c:311-315"
+          - "osal/src/os/posix/src/os-impl-binsem.c:128-136"
+          - "osal/src/os/posix/src/os-impl-binsem.c:212"
+          - "osal/src/os/posix/src/os-impl-binsem.c:409-428"
+    initial_state:
+      instances: []
+      note: >-
+        OS_API_Init clears the common object table and the table of this object type, so no object of the type
+        exists before a create call. Objects of the core services and of the PSP are made later by the same
+        create calls in those modules.
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:119-124"
+        - "osal/src/os/shared/src/osapi-binsem.c:79-83"
+        - "osal/src/os/shared/src/osapi-common.c:134"
+
+  osal_countsem:
+    key: "{name}"
+    key_notes: >-
+      Name of the counting semaphore, given to the create call. Names are compared with strcmp and only among objects of
+      the same OSAL object type (OS_OBJECT_TYPE_OS_COUNTSEM), so each type has its own name space. A name that is not shorter
+      than OS_MAX_API_NAME is rejected with OS_ERR_NAME_TOO_LONG.
+    key_evidence:
+      - "osal/src/os/shared/src/osapi-idmap.c:275-278"
+      - "osal/src/os/shared/src/osapi-idmap.c:544-576"
+      - "osal/src/os/shared/src/osapi-idmap.c:173-208"
+      - "osal/src/os/shared/inc/os-shared-globaldefs.h:128-140"
+    owner_service: OSAL
+    handle:
+      type: osal_id_t
+      scope: one per object; any task that knows the ID can use it
+      from: [OS_CountSemCreate, OS_CountSemGetIdByName]
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:838-874"
+        - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+    states: [created, given]
+    state_ops:
+      created:
+        meaning: a counting semaphore object with this name exists
+        created_by: [OS_CountSemCreate]
+        removed_by: [OS_CountSemDelete, es_app_cleanup]
+        removed_by_notes: es_app_cleanup (es.yaml) deletes the objects that the tasks of a removed application created
+        evidence:
+          - "osal/src/os/shared/src/osapi-countsem.c:83-110"
+          - "osal/src/os/shared/src/osapi-countsem.c:118-133"
+          - "cfe/modules/es/fsw/src/cfe_es_apps.c:1664-1734"
+      given:
+        meaning: the count of the semaphore is above 0, so one take returns without waiting
+        created_by: [OS_CountSemGive, OS_CountSemCreate]
+        created_by_notes: OS_CountSemCreate creates it only when the initial value argument is above 0
+        removed_by: [OS_CountSemTake, OS_CountSemTimedWait, OS_CountSemDelete]
+        evidence:
+          - "osal/src/os/posix/src/os-impl-countsem.c:119-131"
+          - "osal/src/os/posix/src/os-impl-countsem.c:74-91"
+          - "osal/src/os/posix/src/os-impl-countsem.c:139-151"
+    initial_state:
+      instances: []
+      note: >-
+        OS_API_Init clears the common object table and the table of this object type, so no object of the type
+        exists before a create call. Objects of the core services and of the PSP are made later by the same
+        create calls in those modules.
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:119-124"
+        - "osal/src/os/shared/src/osapi-countsem.c:71-75"
+        - "osal/src/os/shared/src/osapi-common.c:134"
+
+  osal_mutex:
+    key: "{name}"
+    key_notes: >-
+      Name of the mutex, given to the create call. Names are compared with strcmp and only among objects of
+      the same OSAL object type (OS_OBJECT_TYPE_OS_MUTEX), so each type has its own name space. A name that is not shorter
+      than OS_MAX_API_NAME is rejected with OS_ERR_NAME_TOO_LONG.
+    key_evidence:
+      - "osal/src/os/shared/src/osapi-idmap.c:275-278"
+      - "osal/src/os/shared/src/osapi-idmap.c:544-576"
+      - "osal/src/os/shared/src/osapi-idmap.c:173-208"
+      - "osal/src/os/shared/inc/os-shared-globaldefs.h:128-140"
+    owner_service: OSAL
+    handle:
+      type: osal_id_t
+      scope: one per object; any task that knows the ID can use it
+      from: [OS_MutSemCreate, OS_MutSemGetIdByName]
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:838-874"
+        - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+    states: [created, locked]
+    state_ops:
+      created:
+        meaning: a mutex object with this name exists
+        created_by: [OS_MutSemCreate]
+        removed_by: [OS_MutSemDelete, es_app_cleanup]
+        removed_by_notes: es_app_cleanup (es.yaml) deletes the objects that the tasks of a removed application created
+        evidence:
+          - "osal/src/os/shared/src/osapi-mutex.c:88-115"
+          - "osal/src/os/shared/src/osapi-mutex.c:123-138"
+          - "cfe/modules/es/fsw/src/cfe_es_apps.c:1664-1734"
+      locked:
+        meaning: a task holds the mutex
+        created_by: [OS_MutSemTake]
+        removed_by: [OS_MutSemGive]
+        evidence:
+          - "osal/src/os/posix/src/os-impl-mutex.c:173-190"
+          - "osal/src/os/posix/src/os-impl-mutex.c:148-165"
+    initial_state:
+      instances: []
+      note: >-
+        OS_API_Init clears the common object table and the table of this object type, so no object of the type
+        exists before a create call. Objects of the core services and of the PSP are made later by the same
+        create calls in those modules.
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:119-124"
+        - "osal/src/os/shared/src/osapi-mutex.c:76-80"
+        - "osal/src/os/shared/src/osapi-common.c:134"
+
+  osal_task:
+    key: "{name}"
+    key_notes: >-
+      Name of the task, given to the create call. Names are compared with strcmp and only among objects of
+      the same OSAL object type (OS_OBJECT_TYPE_OS_TASK), so each type has its own name space. A name that is not shorter
+      than OS_MAX_API_NAME is rejected with OS_ERR_NAME_TOO_LONG.
+    key_evidence:
+      - "osal/src/os/shared/src/osapi-idmap.c:275-278"
+      - "osal/src/os/shared/src/osapi-idmap.c:544-576"
+      - "osal/src/os/shared/src/osapi-idmap.c:173-208"
+      - "osal/src/os/shared/inc/os-shared-globaldefs.h:128-140"
+    owner_service: OSAL
+    handle:
+      type: osal_id_t
+      scope: one per object; any task that knows the ID can use it
+      from: [OS_TaskCreate, OS_TaskGetIdByName]
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:838-874"
+        - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+    states: [created]
+    state_ops:
+      created:
+        meaning: a task object with this name exists; its entry function has been started in a new thread
+        created_by: [OS_TaskCreate, CFE_ES_CreateChildTask, es_core_start, es_startup_entry, es_cmd_start_app, es_app_control]
+        created_by_notes: ES (es.yaml) creates the main task of an application under the application name and a child task under the name given to CFE_ES_CreateChildTask
+        removed_by: [OS_TaskDelete, osal_task_return, CFE_ES_DeleteChildTask, CFE_ES_ExitChildTask, es_app_cleanup]
+        removed_by_notes: es_app_cleanup (es.yaml) deletes every task of a removed application
+        evidence:
+          - "osal/src/os/shared/src/osapi-task.c:164-211"
+          - "osal/src/os/shared/src/osapi-task.c:219-250"
+          - "osal/src/os/shared/src/osapi-task.c:258-276"
+          - "cfe/modules/es/fsw/src/cfe_es_apps.c:664-670"
+          - "cfe/modules/es/fsw/src/cfe_es_apps.c:1742-1800"
+    initial_state:
+      instances: []
+      note: >-
+        OS_API_Init clears the common object table and the table of this object type, so no object of the type
+        exists before a create call. Objects of the core services and of the PSP are made later by the same
+        create calls in those modules.
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:119-124"
+        - "osal/src/os/shared/src/osapi-task.c:152-156"
+        - "osal/src/os/shared/src/osapi-common.c:134"
+    non_api_ops:
+      osal_task_return:
+        what: the task object is removed when the entry function of the task returns or the task calls OS_TaskExit
+        actor: the task itself
+        runs_in: the task that ends
+        trigger: return of the entry function, or a call of OS_TaskExit
+        key: the task that ends
+        op: remove
+        removes: [created]
+        evidence:
+          - "osal/src/os/shared/src/osapi-task.c:124-138"
+          - "osal/src/os/shared/src/osapi-task.c:258-276"
+
+  osal_timebase:
+    key: "{name}"
+    key_notes: >-
+      Name of the time base, given to the create call. Names are compared with strcmp and only among objects of
+      the same OSAL object type (OS_OBJECT_TYPE_OS_TIMEBASE), so each type has its own name space. A name that is not shorter
+      than OS_MAX_API_NAME is rejected with OS_ERR_NAME_TOO_LONG.
+    key_evidence:
+      - "osal/src/os/shared/src/osapi-idmap.c:275-278"
+      - "osal/src/os/shared/src/osapi-idmap.c:544-576"
+      - "osal/src/os/shared/src/osapi-idmap.c:173-208"
+      - "osal/src/os/shared/inc/os-shared-globaldefs.h:128-140"
+    owner_service: OSAL
+    handle:
+      type: osal_id_t
+      scope: one per object; any task that knows the ID can use it
+      from: [OS_TimeBaseCreate, OS_TimeBaseGetIdByName]
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:838-874"
+        - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+    states: [created]
+    state_ops:
+      created:
+        meaning: a time base object with this name exists and its handler thread has been started
+        created_by: [OS_TimeBaseCreate, OS_TimerCreate]
+        created_by_notes: OS_TimerCreate creates a dedicated time base under the timer name
+        removed_by: [OS_TimeBaseDelete, OS_TimerDelete]
+        evidence:
+          - "osal/src/os/shared/src/osapi-timebase.c:93-148"
+          - "osal/src/os/shared/src/osapi-timebase.c:215-241"
+          - "osal/src/os/shared/src/osapi-time.c:255-262"
+          - "osal/src/os/shared/src/osapi-time.c:461-467"
+    initial_state:
+      instances: []
+      note: >-
+        OS_API_Init clears the common object table and the table of this object type, so no object of the type
+        exists before a create call. Objects of the core services and of the PSP are made later by the same
+        create calls in those modules.
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:119-124"
+        - "osal/src/os/shared/src/osapi-timebase.c:81-85"
+        - "osal/src/os/shared/src/osapi-common.c:134"
+
+  osal_timer:
+    key: "{name}"
+    key_notes: >-
+      Name of the timer, given to the create call. Names are compared with strcmp and only among objects of
+      the same OSAL object type (OS_OBJECT_TYPE_OS_TIMECB), so each type has its own name space. A name that is not shorter
+      than OS_MAX_API_NAME is rejected with OS_ERR_NAME_TOO_LONG.
+    key_evidence:
+      - "osal/src/os/shared/src/osapi-idmap.c:275-278"
+      - "osal/src/os/shared/src/osapi-idmap.c:544-576"
+      - "osal/src/os/shared/src/osapi-idmap.c:173-208"
+      - "osal/src/os/shared/inc/os-shared-globaldefs.h:128-140"
+    owner_service: OSAL
+    handle:
+      type: osal_id_t
+      scope: one per object; any task that knows the ID can use it
+      from: [OS_TimerCreate, OS_TimerAdd, OS_TimerGetIdByName]
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:838-874"
+        - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+    states: [created, armed]
+    state_ops:
+      created:
+        meaning: a timer callback object with this name exists and is attached to a time base
+        created_by: [OS_TimerCreate, OS_TimerAdd]
+        removed_by: [OS_TimerDelete, es_app_cleanup]
+        removed_by_notes: es_app_cleanup (es.yaml) deletes the objects that the tasks of a removed application created
+        evidence:
+          - "osal/src/os/shared/src/osapi-time.c:90-196"
+          - "osal/src/os/shared/src/osapi-time.c:376-470"
+          - "cfe/modules/es/fsw/src/cfe_es_apps.c:1664-1734"
+      armed:
+        meaning: the timer has a start time or an interval, so the handler thread of its time base calls the callback when the time expires
+        created_by: [OS_TimerSet]
+        removed_by: [OS_TimerDelete]
+        evidence:
+          - "osal/src/os/shared/src/osapi-time.c:330-347"
+          - "osal/src/os/shared/src/osapi-timebase.c:461-491"
+    initial_state:
+      instances: []
+      note: >-
+        OS_API_Init clears the common object table and the table of this object type, so no object of the type
+        exists before a create call. Objects of the core services and of the PSP are made later by the same
+        create calls in those modules.
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:119-124"
+        - "osal/src/os/shared/src/osapi-time.c:73-77"
+        - "osal/src/os/shared/src/osapi-common.c:134"
+
+apis:
+  OS_QueueCreate:
+    resource: osal_queue
+    op: create
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+      - {index: 2, role: val, what: depth}
+      - {index: 3, role: val, what: data_size}
+      - {index: 4, role: val, what: flags}
+    pre: []
+    pre_absent: [created]
+    on_present:
+      created:
+        - {when: "a queue with the same name exists", returns: OS_ERR_NAME_TAKEN, out: {0: not written}}
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:1177-1206"
+    post: [created]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/shared/src/osapi-queue.c:84-120"
+      - "osal/src/os/shared/src/osapi-idmap.c:1159-1223"
+
+  OS_QueueDelete:
+    resource: osal_queue
+    op: remove
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: []
+    removes: [created, queued]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/shared/src/osapi-queue.c:128-143"
+      - "osal/src/os/shared/src/osapi-idmap.c:881-906"
+
+  OS_QueueGetIdByName:
+    resource: osal_queue
+    op: query
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+    pre: [created]
+    post: []
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_NAME_NOT_FOUND
+        out: {0: not written}
+        tolerated: false
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+          - "osal/src/os/shared/src/osapi-idmap.c:544-576"
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/shared/src/osapi-queue.c:227-238"
+      - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+
+  OS_QueuePut:
+    resource: osal_queue
+    op: send
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+      - {index: 1, role: val, what: data}
+      - {index: 2, role: val, what: size}
+      - {index: 3, role: val, what: flags}
+    pre: [created]
+    post: [queued]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: "does not wait: returns OS_QUEUE_FULL when the queue is full, and OS_QUEUE_INVALID_SIZE when the size is above the size given at creation"
+    evidence:
+      - "osal/src/os/shared/src/osapi-queue.c:190-219"
+      - "osal/src/os/posix/src/os-impl-queues.c:285-323"
+
+  OS_QueueGet:
+    resource: osal_queue
+    op: receive
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+      - {index: 1, role: out, what: data}
+      - {index: 2, role: val, what: size}
+      - {index: 3, role: out, what: size_copied}
+      - {index: 4, role: val, what: timeout}
+    pre: [created, queued]
+    post: []
+    removes: [queued]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+      queued:
+        returns: [OS_QUEUE_EMPTY, OS_QUEUE_TIMEOUT]
+        out: {3: "0"}
+        blocks: "with timeout OS_PEND (-1) the call waits until a message is put on the queue"
+        tolerated: false
+        notes: OS_QUEUE_EMPTY with timeout OS_CHECK (0), OS_QUEUE_TIMEOUT with a positive timeout in milliseconds
+        evidence:
+          - "osal/src/os/posix/src/os-impl-queues.c:188-277"
+          - "osal/src/os/inc/osapi-constants.h:34-35"
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/shared/src/osapi-queue.c:151-182"
+      - "osal/src/os/posix/src/os-impl-queues.c:188-277"
+
+  OS_BinSemCreate:
+    resource: osal_binsem
+    op: create
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+      - {index: 2, role: val, what: initial_value}
+      - {index: 3, role: val, what: options}
+    pre: []
+    pre_absent: [created]
+    on_present:
+      created:
+        - {when: "a binary semaphore with the same name exists", returns: OS_ERR_NAME_TAKEN, out: {0: not written}}
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:1177-1206"
+    post: [created]
+    post_if:
+      - state: given
+        when: "argument 2 (initial value) is not 0; a value above 1 is used as 1"
+        evidence:
+          - "osal/src/os/posix/src/os-impl-binsem.c:128-136"
+          - "osal/src/os/posix/src/os-impl-binsem.c:212"
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/shared/src/osapi-binsem.c:91-118"
+      - "osal/src/os/posix/src/os-impl-binsem.c:118-240"
+      - "osal/src/os/shared/src/osapi-idmap.c:1159-1223"
+
+  OS_BinSemDelete:
+    resource: osal_binsem
+    op: remove
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: []
+    removes: [created, given]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/shared/src/osapi-binsem.c:126-141"
+      - "osal/src/os/shared/src/osapi-idmap.c:881-906"
+
+  OS_BinSemGetIdByName:
+    resource: osal_binsem
+    op: query
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+    pre: [created]
+    post: []
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_NAME_NOT_FOUND
+        out: {0: not written}
+        tolerated: false
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+          - "osal/src/os/shared/src/osapi-idmap.c:544-576"
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/shared/src/osapi-binsem.c:233-244"
+      - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+
+  OS_BinSemGive:
+    resource: osal_binsem
+    op: send
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: [given]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+    unmet_pre_tolerated: false
+    side_effects:
+      - kind: wake_waiter
+        what: sets the value to 1 and wakes one task that waits in OS_BinSemTake or OS_BinSemTimedWait
+        evidence:
+          - "osal/src/os/posix/src/os-impl-binsem.c:311-315"
+    evidence:
+      - "osal/src/os/shared/src/osapi-binsem.c:149-162"
+      - "osal/src/os/posix/src/os-impl-binsem.c:285-320"
+
+  OS_BinSemTake:
+    resource: osal_binsem
+    op: receive
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created, given]
+    post: []
+    removes: [given]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+      given:
+        blocks: "the call waits without a time limit until OS_BinSemGive or OS_BinSemFlush is called for the semaphore"
+        tolerated: false
+        evidence:
+          - "osal/src/os/posix/src/os-impl-binsem.c:409-422"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: the value is set back to 0 when the call returns OS_SUCCESS without a flush
+    evidence:
+      - "osal/src/os/shared/src/osapi-binsem.c:191-204"
+      - "osal/src/os/posix/src/os-impl-binsem.c:362-438"
+      - "osal/src/os/posix/src/os-impl-binsem.c:446-449"
+
+  OS_BinSemTimedWait:
+    resource: osal_binsem
+    op: receive
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+      - {index: 1, role: val, what: timeout_msecs}
+    pre: [created, given]
+    post: []
+    removes: [given]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+      given:
+        returns: OS_SEM_TIMEOUT
+        blocks: "the call waits up to argument 1 milliseconds for OS_BinSemGive or OS_BinSemFlush"
+        tolerated: false
+        evidence:
+          - "osal/src/os/posix/src/os-impl-binsem.c:409-422"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: the value is set back to 0 when the call returns OS_SUCCESS without a flush
+    evidence:
+      - "osal/src/os/shared/src/osapi-binsem.c:212-225"
+      - "osal/src/os/posix/src/os-impl-binsem.c:362-438"
+      - "osal/src/os/posix/src/os-impl-binsem.c:457-467"
+
+  OS_BinSemFlush:
+    resource: osal_binsem
+    op: control
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: []
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+    unmet_pre_tolerated: false
+    side_effects:
+      - kind: wake_waiters
+        what: >-
+          every task that waits in OS_BinSemTake or OS_BinSemTimedWait for this semaphore returns OS_SUCCESS;
+          the value of the semaphore is not changed, so a later take still waits
+        evidence:
+          - "osal/src/os/posix/src/os-impl-binsem.c:340-347"
+          - "osal/src/os/posix/src/os-impl-binsem.c:397-428"
+    evidence:
+      - "osal/src/os/shared/src/osapi-binsem.c:170-183"
+      - "osal/src/os/posix/src/os-impl-binsem.c:328-352"
+
+  OS_CountSemCreate:
+    resource: osal_countsem
+    op: create
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+      - {index: 2, role: val, what: initial_value}
+      - {index: 3, role: val, what: options}
+    pre: []
+    pre_absent: [created]
+    on_present:
+      created:
+        - {when: "a counting semaphore with the same name exists", returns: OS_ERR_NAME_TAKEN, out: {0: not written}}
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:1177-1206"
+    post: [created]
+    post_if:
+      - state: given
+        when: "argument 2 (initial value) is above 0"
+        evidence:
+          - "osal/src/os/posix/src/os-impl-countsem.c:74-91"
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/shared/src/osapi-countsem.c:83-110"
+      - "osal/src/os/posix/src/os-impl-countsem.c:74-91"
+      - "osal/src/os/shared/src/osapi-idmap.c:1159-1223"
+
+  OS_CountSemDelete:
+    resource: osal_countsem
+    op: remove
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: []
+    removes: [created, given]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/shared/src/osapi-countsem.c:118-133"
+      - "osal/src/os/shared/src/osapi-idmap.c:881-906"
+
+  OS_CountSemGetIdByName:
+    resource: osal_countsem
+    op: query
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+    pre: [created]
+    post: []
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_NAME_NOT_FOUND
+        out: {0: not written}
+        tolerated: false
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+          - "osal/src/os/shared/src/osapi-idmap.c:544-576"
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/shared/src/osapi-countsem.c:204-215"
+      - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+
+  OS_CountSemGive:
+    resource: osal_countsem
+    op: send
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: [given]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: adds 1 to the count
+    evidence:
+      - "osal/src/os/shared/src/osapi-countsem.c:141-154"
+      - "osal/src/os/posix/src/os-impl-countsem.c:119-131"
+
+  OS_CountSemTake:
+    resource: osal_countsem
+    op: receive
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created, given]
+    post: []
+    removes: [given]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+      given:
+        blocks: "the call waits without a time limit until the count is above 0"
+        tolerated: false
+        evidence:
+          - "osal/src/os/posix/src/os-impl-countsem.c:139-151"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: takes 1 from the count; `given` is removed only when the count reaches 0
+    evidence:
+      - "osal/src/os/shared/src/osapi-countsem.c:162-175"
+      - "osal/src/os/posix/src/os-impl-countsem.c:139-151"
+
+  OS_CountSemTimedWait:
+    resource: osal_countsem
+    op: receive
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+      - {index: 1, role: val, what: timeout_msecs}
+    pre: [created, given]
+    post: []
+    removes: [given]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+      given:
+        returns: OS_SEM_TIMEOUT
+        blocks: "the call waits up to argument 1 milliseconds for the count to be above 0"
+        tolerated: false
+        evidence:
+          - "osal/src/os/posix/src/os-impl-countsem.c:159-187"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: takes 1 from the count; `given` is removed only when the count reaches 0
+    evidence:
+      - "osal/src/os/shared/src/osapi-countsem.c:183-196"
+      - "osal/src/os/posix/src/os-impl-countsem.c:159-187"
+
+  OS_MutSemCreate:
+    resource: osal_mutex
+    op: create
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+      - {index: 2, role: val, what: options}
+    pre: []
+    pre_absent: [created]
+    on_present:
+      created:
+        - {when: "a mutex with the same name exists", returns: OS_ERR_NAME_TAKEN, out: {0: not written}}
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:1177-1206"
+    post: [created]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: the mutex is created unlocked
+    evidence:
+      - "osal/src/os/shared/src/osapi-mutex.c:88-115"
+      - "osal/src/os/posix/src/os-impl-mutex.c:59-117"
+      - "osal/src/os/shared/src/osapi-idmap.c:1159-1223"
+
+  OS_MutSemDelete:
+    resource: osal_mutex
+    op: remove
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: []
+    removes: [created, locked]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/shared/src/osapi-mutex.c:123-138"
+      - "osal/src/os/shared/src/osapi-idmap.c:881-906"
+
+  OS_MutSemGetIdByName:
+    resource: osal_mutex
+    op: query
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+    pre: [created]
+    post: []
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_NAME_NOT_FOUND
+        out: {0: not written}
+        tolerated: false
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+          - "osal/src/os/shared/src/osapi-idmap.c:544-576"
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/shared/src/osapi-mutex.c:212-223"
+      - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+
+  OS_MutSemTake:
+    resource: osal_mutex
+    op: acquire
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    pre_absent: [locked]
+    on_present:
+      locked:
+        - {when: "another task holds the mutex", blocks: "the call waits without a time limit until that task calls OS_MutSemGive"}
+      evidence:
+        - "osal/src/os/posix/src/os-impl-mutex.c:173-190"
+        - "osal/src/os/posix/src/os-impl-mutex.c:92-94"
+    post: [locked]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: the mutex type allows the task that holds it to take it again
+    evidence:
+      - "osal/src/os/shared/src/osapi-mutex.c:183-204"
+      - "osal/src/os/posix/src/os-impl-mutex.c:173-190"
+
+  OS_MutSemGive:
+    resource: osal_mutex
+    op: control
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: []
+    removes: [locked]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: releases the mutex; only a debug warning is printed when the caller is not the task that took it
+    evidence:
+      - "osal/src/os/shared/src/osapi-mutex.c:146-175"
+      - "osal/src/os/posix/src/os-impl-mutex.c:148-165"
+
+  OS_TaskCreate:
+    resource: osal_task
+    op: create
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+      - index: 2
+        role: fn
+        what: entry_function
+        runs_in: new task
+        runs_in_detail: entry function of the created task; it is called once in the new thread through OS_TaskEntryPoint
+        evidence:
+          - "osal/src/os/shared/src/osapi-task.c:124-138"
+          - "osal/src/os/shared/src/osapi-task.c:195-204"
+          - "osal/src/os/posix/src/os-impl-tasks.c:596-625"
+      - {index: 3, role: val, what: stack_pointer}
+      - {index: 4, role: val, what: stack_size}
+      - {index: 5, role: val, what: priority}
+      - {index: 6, role: val, what: flags}
+    pre: []
+    pre_absent: [created]
+    on_present:
+      created:
+        - {when: "a task with the same name exists", returns: OS_ERR_NAME_TAKEN, out: {0: not written}}
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:1177-1206"
+    post: [created]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/shared/src/osapi-task.c:164-211"
+      - "osal/src/os/shared/src/osapi-idmap.c:1159-1223"
+
+  OS_TaskDelete:
+    resource: osal_task
+    op: remove
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: []
+    removes: [created]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+    unmet_pre_tolerated: false
+    side_effects:
+      - kind: callback
+        fn: the delete handler that the deleted task installed with OS_TaskInstallDeleteHandler
+        runs_in: caller task
+        when: the deletion succeeded and a handler is installed
+        evidence:
+          - "osal/src/os/shared/src/osapi-task.c:232-247"
+    evidence:
+      - "osal/src/os/shared/src/osapi-task.c:219-250"
+      - "osal/src/os/shared/src/osapi-idmap.c:881-906"
+
+  OS_TaskGetIdByName:
+    resource: osal_task
+    op: query
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+    pre: [created]
+    post: []
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_NAME_NOT_FOUND
+        out: {0: not written}
+        tolerated: false
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+          - "osal/src/os/shared/src/osapi-idmap.c:544-576"
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/shared/src/osapi-task.c:343-354"
+      - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+
+  OS_TimeBaseCreate:
+    resource: osal_timebase
+    op: create
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+      - index: 2
+        role: fn
+        what: external_sync
+        optional: true
+        runs_in: timer context
+        runs_in_detail: >-
+          called in a loop by the handler thread of this time base to wait for the next tick. With a null
+          pointer the time base generates its own tick.
+        evidence:
+          - "osal/src/os/shared/src/osapi-timebase.c:100-103"
+          - "osal/src/os/shared/src/osapi-timebase.c:130-138"
+          - "osal/src/os/shared/src/osapi-timebase.c:395-406"
+          - "osal/src/os/posix/src/os-impl-timebase.c:346-355"
+    pre: []
+    pre_absent: [created]
+    on_present:
+      created:
+        - {when: "a time base with the same name exists", returns: OS_ERR_NAME_TAKEN, out: {0: not written}}
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:1177-1206"
+    post: [created]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: "the time base and timer calls return OS_ERR_INCORRECT_OBJ_STATE when they are made from the handler thread of a time base, that is, from a timer callback"
+    evidence:
+      - "osal/src/os/shared/src/osapi-timebase.c:93-148"
+      - "osal/src/os/shared/src/osapi-idmap.c:1159-1223"
+
+  OS_TimeBaseDelete:
+    resource: osal_timebase
+    op: remove
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: []
+    removes: [created]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: "the time base and timer calls return OS_ERR_INCORRECT_OBJ_STATE when they are made from the handler thread of a time base, that is, from a timer callback"
+    evidence:
+      - "osal/src/os/shared/src/osapi-timebase.c:215-241"
+      - "osal/src/os/shared/src/osapi-idmap.c:881-906"
+
+  OS_TimeBaseGetIdByName:
+    resource: osal_timebase
+    op: query
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+    pre: [created]
+    post: []
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_NAME_NOT_FOUND
+        out: {0: not written}
+        tolerated: false
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+          - "osal/src/os/shared/src/osapi-idmap.c:544-576"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: "the time base and timer calls return OS_ERR_INCORRECT_OBJ_STATE when they are made from the handler thread of a time base, that is, from a timer callback"
+    evidence:
+      - "osal/src/os/shared/src/osapi-timebase.c:249-271"
+      - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+
+  OS_TimerCreate:
+    resource: osal_timer
+    op: create
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+      - {index: 2, role: out, what: clock_accuracy}
+      - index: 3
+        role: fn
+        what: callback
+        runs_in: timer context
+        runs_in_detail: >-
+          called with the timer ID by the handler thread of the dedicated time base that this call creates.
+          It is not called before OS_TimerSet has armed the timer.
+        evidence:
+          - "osal/src/os/shared/src/osapi-time.c:218-228"
+          - "osal/src/os/shared/src/osapi-time.c:274-282"
+          - "osal/src/os/shared/src/osapi-timebase.c:461-491"
+    pre: []
+    pre_absent: [created]
+    on_present:
+      created:
+        - {when: "a timer with the same name exists", returns: OS_ERR_NAME_TAKEN, out: {0: not written}}
+        - {when: "a time base with the same name exists", returns: OS_ERR_NAME_TAKEN}
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:1177-1206"
+    post: [created]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    also:
+      - resource: osal_timebase
+        op: create
+        key: {arg: 1, normalize: "{value}"}
+        pre_absent: [created]
+        post: [created]
+        notes: a dedicated time base is created under the timer name; it is deleted again when the timer cannot be created
+        evidence:
+          - "osal/src/os/shared/src/osapi-time.c:255-262"
+          - "osal/src/os/shared/src/osapi-time.c:284-291"
+    side_effects: []
+    notes: "the time base and timer calls return OS_ERR_INCORRECT_OBJ_STATE when they are made from the handler thread of a time base, that is, from a timer callback"
+    evidence:
+      - "osal/src/os/shared/src/osapi-time.c:236-298"
+      - "osal/src/os/shared/src/osapi-time.c:90-196"
+      - "osal/src/os/shared/src/osapi-idmap.c:1159-1223"
+
+  OS_TimerAdd:
+    resource: osal_timer
+    op: create
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+      - {index: 2, role: key, what: timebase_id, via: handle, resource: osal_timebase}
+      - index: 3
+        role: fn
+        what: callback
+        runs_in: timer context
+        runs_in_detail: >-
+          called with the timer ID and argument 4 by the handler thread of the time base given in argument 2.
+          It is not called before OS_TimerSet has armed the timer.
+        evidence:
+          - "osal/src/os/shared/src/osapi-time.c:154-156"
+          - "osal/src/os/shared/src/osapi-timebase.c:461-491"
+      - {index: 4, role: val, what: callback_arg}
+    pre: []
+    pre_absent: [created]
+    on_present:
+      created:
+        - {when: "a timer with the same name exists", returns: OS_ERR_NAME_TAKEN, out: {0: not written}}
+      evidence:
+        - "osal/src/os/shared/src/osapi-idmap.c:1177-1206"
+    post: [created]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    also:
+      - resource: osal_timebase
+        op: use
+        key: {arg: 2, via: handle}
+        pre: [created]
+        on_unmet_pre:
+          created:
+            returns: OS_ERR_INVALID_ID
+            tolerated: false
+            notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+            evidence:
+              - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+              - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+              - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+        notes: the timer is attached to the callback list of the time base
+        evidence:
+          - "osal/src/os/shared/src/osapi-time.c:125-135"
+          - "osal/src/os/shared/src/osapi-time.c:160-185"
+    side_effects: []
+    notes: "the time base and timer calls return OS_ERR_INCORRECT_OBJ_STATE when they are made from the handler thread of a time base, that is, from a timer callback"
+    evidence:
+      - "osal/src/os/shared/src/osapi-time.c:204-211"
+      - "osal/src/os/shared/src/osapi-time.c:90-196"
+      - "osal/src/os/shared/src/osapi-idmap.c:1159-1223"
+
+  OS_TimerSet:
+    resource: osal_timer
+    op: control
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+      - {index: 1, role: val, what: start_time_usec}
+      - {index: 2, role: val, what: interval_time_usec}
+    pre: [created]
+    post: [armed]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+    unmet_pre_tolerated: false
+    side_effects:
+      - kind: callback
+        fn: {from_api: [OS_TimerCreate, OS_TimerAdd], arg: 3}
+        runs_in: timer context
+        deferred: true
+        when: >-
+          not at the call. The handler thread of the time base calls the callback when the start time has
+          passed and then at each interval; with an interval of 0 it is called once.
+        evidence:
+          - "osal/src/os/shared/src/osapi-timebase.c:461-491"
+    notes: "both times 0 gives OS_TIMER_ERR_INVALID_ARGS. the time base and timer calls return OS_ERR_INCORRECT_OBJ_STATE when they are made from the handler thread of a time base, that is, from a timer callback"
+    evidence:
+      - "osal/src/os/shared/src/osapi-time.c:306-368"
+      - "osal/src/os/shared/src/osapi-timebase.c:461-491"
+
+  OS_TimerDelete:
+    resource: osal_timer
+    op: remove
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: []
+    removes: [created, armed]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: an ID that is not the ID of an existing object of this type, for example the ID of a deleted object
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:1013-1045"
+          - "osal/src/os/shared/src/osapi-idmap.c:1464-1500"
+          - "osal/src/os/shared/src/osapi-idmap.c:460-464"
+    unmet_pre_tolerated: false
+    also:
+      - resource: osal_timebase
+        op: remove
+        key: {arg: 0, via: handle}
+        removes: [created]
+        when: "the timer was made by OS_TimerCreate (dedicated time base)"
+        evidence:
+          - "osal/src/os/shared/src/osapi-time.c:411-417"
+          - "osal/src/os/shared/src/osapi-time.c:461-467"
+    side_effects: []
+    notes: "the time base and timer calls return OS_ERR_INCORRECT_OBJ_STATE when they are made from the handler thread of a time base, that is, from a timer callback"
+    evidence:
+      - "osal/src/os/shared/src/osapi-time.c:376-470"
+      - "osal/src/os/shared/src/osapi-idmap.c:881-906"
+
+  OS_TimerGetIdByName:
+    resource: osal_timer
+    op: query
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+    pre: [created]
+    post: []
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_NAME_NOT_FOUND
+        out: {0: not written}
+        tolerated: false
+        evidence:
+          - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+          - "osal/src/os/shared/src/osapi-idmap.c:544-576"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: "the time base and timer calls return OS_ERR_INCORRECT_OBJ_STATE when they are made from the handler thread of a time base, that is, from a timer callback"
+    evidence:
+      - "osal/src/os/shared/src/osapi-time.c:478-500"
+      - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+
+codes:
+  OS_ERR_NAME_TOO_LONG: {value: -13, evidence: ["osal/src/os/inc/osapi-error.h:109"]}
+  OS_ERR_NAME_TAKEN: {value: -15, evidence: ["osal/src/os/inc/osapi-error.h:111"]}
+  OS_SUCCESS: {value: 0, evidence: ["osal/src/os/inc/osapi-error.h:96"]}
+  OS_ERR_INVALID_ID: {value: -16, evidence: ["osal/src/os/inc/osapi-error.h:112"]}
+  OS_ERR_NAME_NOT_FOUND: {value: -17, evidence: ["osal/src/os/inc/osapi-error.h:113"]}
+  OS_QUEUE_FULL: {value: -9, evidence: ["osal/src/os/inc/osapi-error.h:105"]}
+  OS_QUEUE_INVALID_SIZE: {value: -11, evidence: ["osal/src/os/inc/osapi-error.h:107"]}
+  OS_QUEUE_EMPTY: {value: -8, evidence: ["osal/src/os/inc/osapi-error.h:104"]}
+  OS_QUEUE_TIMEOUT: {value: -10, evidence: ["osal/src/os/inc/osapi-error.h:106"]}
+  OS_SEM_TIMEOUT: {value: -7, evidence: ["osal/src/os/inc/osapi-error.h:103"]}
+  OS_ERR_INCORRECT_OBJ_STATE: {value: -35, evidence: ["osal/src/os/inc/osapi-error.h:125"]}
+  OS_TIMER_ERR_INVALID_ARGS: {value: -29, evidence: ["osal/src/os/inc/osapi-error.h:119"]}

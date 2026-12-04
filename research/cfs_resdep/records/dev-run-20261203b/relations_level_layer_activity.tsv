@@ -1,0 +1,9 @@
+level/layer	on	off	some	undecided	ungated	total
+association/app-app	158	0	0	0	233	391
+association/core-app	36	209	0	0	119	364
+association/core-core	0	0	0	0	26	26
+resource_dependency/app-app	34	0	0	0	50	84
+resource_dependency/core-app	30	62	2	4	555	653
+resource_dependency/core-core	0	0	0	0	83	83
+unknown/None	0	5	0	3	118	126
+total	258	276	2	7	1184	1727

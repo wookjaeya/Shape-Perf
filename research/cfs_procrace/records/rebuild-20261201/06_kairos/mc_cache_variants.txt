@@ -1,0 +1,18 @@
+# scripts/mc_cache_try.sh output (2026-12-01, before the LLVM build finished; each variant in a fresh /home/user/work/merge-check/kz-llvm):
+# sha256 of CMakeCache.txt (first 16) and the variant; recorded MC value bc2f43b405fb16bf (records/step2a-20261110-8b/pre_mc.txt and every later pre/post_mc)
+82b42c8374868048 bt=none clang_dir=no cc=names
+82b42c8374868048 bt=none clang_dir=no cc=paths
+aeb1261be038ccbd bt=none clang_dir=no cc=env
+d88ea588c4fcb968 bt=none clang_dir=yes cc=names
+d88ea588c4fcb968 bt=none clang_dir=yes cc=paths
+d105ac40fb6f0854 bt=none clang_dir=yes cc=env
+8c9cdb9b2bb193a1 bt=rwdi clang_dir=no cc=names
+8c9cdb9b2bb193a1 bt=rwdi clang_dir=no cc=paths
+ea6b1960b06ceb95 bt=rwdi clang_dir=no cc=env
+bc2f43b405fb16bf bt=rwdi clang_dir=yes cc=names
+bc2f43b405fb16bf bt=rwdi clang_dir=yes cc=paths
+9f5b525e0ffbabfd bt=rwdi clang_dir=yes cc=env
+# configure used (the matching variant):
+# cmake -S kairos -B /home/user/work/merge-check/kz-llvm -G "Unix Makefiles" -DKZ_BUILD_LLVM_TOOLS=ON
+#   -DLLVM_DIR=/home/user/work/llvm-project/build/lib/cmake/llvm -DClang_DIR=/home/user/work/llvm-project/build/lib/cmake/clang
+#   -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++

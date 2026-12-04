@@ -1,0 +1,474 @@
+{
+ "fixture": "k_row_guard.c",
+ "module": "k",
+ "checks": [
+  {
+   "note": "key and guard read one row: the same loop counter on both; the compared width and the extension are kept",
+   "section": "api_calls",
+   "where": {
+    "api": "CFE_TBL_Share",
+    "caller": "SameIndex"
+   },
+   "match": {
+    "args": {
+     "$contains": [
+      {
+       "index": 1,
+       "value": {
+        "k": "addr",
+        "loc": {
+         "base": {
+          "k": "load",
+          "loc": {
+           "base": "@G",
+           "path": [
+            {
+             "field": 1
+            }
+           ]
+          }
+         },
+         "path": [
+          {
+           "index": "*",
+           "var": "SameIndex:iv1:0:1"
+          }
+         ]
+        }
+       }
+      }
+     ]
+    },
+    "guards": {
+     "$contains": [
+      {
+       "lhs": {
+        "k": "load",
+        "loc": {
+         "base": {
+          "k": "load",
+          "loc": {
+           "base": "@G",
+           "path": [
+            {
+             "field": 1
+            }
+           ]
+          }
+         },
+         "path": [
+          {
+           "index": "*",
+           "var": "SameIndex:iv1:0:1"
+          },
+          {
+           "field": 1
+          }
+         ]
+        },
+        "bits": 16
+       },
+       "op": "eq",
+       "rhs": {
+        "k": "int",
+        "v": 1,
+        "bits": 32
+       },
+       "taken": true,
+       "bits": 32,
+       "lext": "z"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "note": "first byte of a name array (8-bit load), and a signed member compared after a sign extension",
+   "section": "api_calls",
+   "where": {
+    "api": "CFE_TBL_Share",
+    "caller": "FirstByte"
+   },
+   "match": {
+    "guards": {
+     "$contains": [
+      {
+       "lhs": {
+        "k": "load",
+        "loc": {
+         "base": {
+          "k": "load",
+          "loc": {
+           "base": "@G",
+           "path": [
+            {
+             "field": 1
+            }
+           ]
+          }
+         },
+         "path": [
+          {
+           "index": "*",
+           "var": "FirstByte:iv1:0:1"
+          },
+          {
+           "field": 2
+          }
+         ]
+        },
+        "bits": 8
+       },
+       "op": "ne",
+       "rhs": {
+        "k": "int",
+        "v": 0
+       },
+       "bits": 8
+      },
+      {
+       "lhs": {
+        "k": "load",
+        "loc": {
+         "base": {
+          "k": "load",
+          "loc": {
+           "base": "@G",
+           "path": [
+            {
+             "field": 1
+            }
+           ]
+          }
+         },
+         "path": [
+          {
+           "index": "*",
+           "var": "FirstByte:iv1:0:1"
+          },
+          {
+           "field": 3
+          }
+         ]
+        },
+        "bits": 16
+       },
+       "op": "lt",
+       "bits": 32,
+       "lext": "s",
+       "unsigned": {
+        "$absent": true
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "note": "i + 1 is another value than i: the guard's row is not the key's row",
+   "section": "api_calls",
+   "where": {
+    "api": "CFE_TBL_Share",
+    "caller": "OtherIndex"
+   },
+   "match": {
+    "args": {
+     "$contains": [
+      {
+       "index": 1,
+       "value": {
+        "loc": {
+         "base": {
+          "k": "load",
+          "loc": {
+           "base": "@G",
+           "path": [
+            {
+             "field": 1
+            }
+           ]
+          }
+         },
+         "path": [
+          {
+           "index": "*",
+           "var": "OtherIndex:iv1:0:1"
+          }
+         ]
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "note": "(the guard of OtherIndex does not carry the key's index variable)",
+   "section": "api_calls",
+   "absent": {
+    "api": "CFE_TBL_Share",
+    "caller": "OtherIndex",
+    "guards": {
+     "$contains": [
+      {
+       "lhs": {
+        "k": "load",
+        "loc": {
+         "path": [
+          {
+           "index": "*",
+           "var": "OtherIndex:iv1:0:1"
+          },
+          {
+           "field": 1
+          }
+         ]
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "note": "a value carried over the back edge of the loop loses its index variable",
+   "section": "api_calls",
+   "where": {
+    "api": "CFE_TBL_Share",
+    "caller": "Carried"
+   },
+   "match": {
+    "guards": {
+     "$contains": [
+      {
+       "lhs": {
+        "k": "phi",
+        "alts": {
+         "$contains": [
+          {
+           "k": "load",
+           "loc": {
+            "base": {
+             "k": "load",
+             "loc": {
+              "base": "@G",
+              "path": [
+               {
+                "field": 1
+               }
+              ]
+             }
+            },
+            "path": [
+             {
+              "index": "*",
+              "var": {
+               "$absent": true
+              }
+             },
+             {
+              "field": 1
+             }
+            ]
+           }
+          }
+         ]
+        }
+       },
+       "op": "eq"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "note": "a store row by row: the writer keeps its destination path and its function",
+   "section": "api_calls",
+   "where": {
+    "api": "CFE_TBL_Share",
+    "caller": "UseCopy"
+   },
+   "match": {
+    "guards": {
+     "$contains": [
+      {
+       "lhs": {
+        "k": "load",
+        "loc": {
+         "base": "@G",
+         "path": [
+          {
+           "field": 2
+          },
+          {
+           "index": "*",
+           "var": "UseCopy:iv1:0:1",
+           "n": 4
+          }
+         ]
+        },
+        "from": {
+         "$contains": [
+          {
+           "store": {
+            "k": "load",
+            "loc": {
+             "base": {
+              "k": "load",
+              "loc": {
+               "base": "@G",
+               "path": [
+                {
+                 "field": 1
+                }
+               ]
+              }
+             },
+             "path": [
+              {
+               "index": "*",
+               "var": "CopyRates:iv1:0:1"
+              },
+              {
+               "field": 4
+              }
+             ]
+            }
+           },
+           "dst": [
+            {
+             "field": 2
+            },
+            {
+             "index": "*",
+             "var": "CopyRates:iv1:0:1",
+             "n": 4
+            }
+           ],
+           "in": "CopyRates"
+          }
+         ]
+        }
+       },
+       "op": "ne"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "note": "a switch is marked; a cast that cuts a value that is not constant is kept",
+   "section": "api_calls",
+   "where": {
+    "api": "CFE_TBL_Share",
+    "caller": "Switch"
+   },
+   "match": {
+    "guards": {
+     "$contains": [
+      {
+       "op": "eq",
+       "switch": true,
+       "taken": true,
+       "rhs": {
+        "k": "phi",
+        "alts": [
+         {
+          "k": "int",
+          "v": 1
+         },
+         {
+          "k": "int",
+          "v": 3
+         }
+        ]
+       }
+      },
+      {
+       "lhs": {
+        "k": "load",
+        "bits": 32,
+        "trunc": 8
+       },
+       "op": "eq",
+       "rhs": {
+        "k": "int",
+        "v": 2
+       },
+       "lext": "z"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "note": "a row passed as a parameter keeps the index variable of the calling function",
+   "section": "api_calls",
+   "where": {
+    "api": "CFE_TBL_Share",
+    "caller": "ShareRow"
+   },
+   "match": {
+    "args": {
+     "$contains": [
+      {
+       "index": 1,
+       "value": {
+        "loc": {
+         "base": {
+          "k": "load",
+          "loc": {
+           "base": "@G",
+           "path": [
+            {
+             "field": 1
+            }
+           ]
+          }
+         },
+         "path": [
+          {
+           "index": "*",
+           "var": "ByParameter:iv1:0:1"
+          }
+         ]
+        }
+       }
+      }
+     ]
+    },
+    "guards": {
+     "$contains": [
+      {
+       "lhs": {
+        "loc": {
+         "base": {
+          "k": "load",
+          "loc": {
+           "base": "@G",
+           "path": [
+            {
+             "field": 1
+            }
+           ]
+          }
+         },
+         "path": [
+          {
+           "index": "*",
+           "var": "ByParameter:iv1:0:1"
+          },
+          {
+           "field": 1
+          }
+         ]
+        }
+       },
+       "op": "eq"
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

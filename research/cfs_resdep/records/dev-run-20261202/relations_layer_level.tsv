@@ -1,0 +1,6 @@
+layer	association	resource_dependency	required_candidate	unknown	total
+	0	0	0	126	126
+app-app	391	84	0	0	475
+core-app	364	653	0	0	1017
+core-core	26	83	0	0	109
+total	781	820	0	126	1727

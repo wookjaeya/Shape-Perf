@@ -1,0 +1,181 @@
+# plain re-derivation (rb1201_*) against the dated-view re-derivation (rb1201d_*, which is byte-identical to the 2026-11-19 outputs): every file that differs, with the differing lines (diff -U0 after mapping the output-root names; .kz binary containers: byte count of cmp)
+final_extract/c1_post_tx/c1_post_tx/NP/basis.kz: binary, 10392 bytes differ
+final_extract/c1_post_tx/c1_post_tx/NP/basis.txt: 6 differing lines (< plain, > dated):
+< basis a5128c35fe427122f6fc71bb23b12a205cdccff11cc2d6d6f128ce8af00cf3d6
+> basis 9171ac7510c772d755d25707e2f01ab03fd57e671906df849de7a4eda94d6823
+< binary.sha256 = fd65c47143c2ef392bdc1df2492d89dab225451091342b1db5d207f281fca448  (unset)
+< binary.build_id = 068237dfa241fbeb503851e1153577b7c7b9654a  (unset)
+> binary.sha256 = 99708382327899fd46f7887e59f8f88688d2b23bd8237f878ca04bb75a485904  (unset)
+> binary.build_id = 28c765bb753832932638949114c6a633f0f533c1  (unset)
+final_extract/c1_post_tx/c1_post_tx/NP/extract.txt: 2 differing lines (< plain, > dated):
+< facts a13c3034251f43eefd7ce787a4cbd3d5e41ae3c60a9533ba3310505bdff85230
+> facts 77532840db27038edd009421060b5cdead8ebab6fe32ab9f317637cd470bd979
+final_extract/c1_post_tx/c1_post_tx/NP/facts.kz: binary, 126 bytes differ
+final_extract/c1_post_tx/c1_post_tx/NP/relations.txt: 2 differing lines (< plain, > dated):
+< facts a13c3034251f43eefd7ce787a4cbd3d5e41ae3c60a9533ba3310505bdff85230
+> facts 77532840db27038edd009421060b5cdead8ebab6fe32ab9f317637cd470bd979
+final_extract/c1_post_tx/c1_post_tx/NP/sha256.txt: 4 differing lines (< plain, > dated):
+< a5128c35fe427122f6fc71bb23b12a205cdccff11cc2d6d6f128ce8af00cf3d6  basis.kz
+< a13c3034251f43eefd7ce787a4cbd3d5e41ae3c60a9533ba3310505bdff85230  facts.kz
+> 9171ac7510c772d755d25707e2f01ab03fd57e671906df849de7a4eda94d6823  basis.kz
+> 77532840db27038edd009421060b5cdead8ebab6fe32ab9f317637cd470bd979  facts.kz
+final_extract/c1_pre_tx/c1_pre_tx/NP/basis.kz: binary, 956 bytes differ
+final_extract/c1_pre_tx/c1_pre_tx/NP/basis.txt: 6 differing lines (< plain, > dated):
+< basis 2c3d1ec8299a01fad0cde05c4d356e4ad4d60055c716ecf15d72756b5545748b
+> basis 09606e23af3902f0643f9c9c0646a969234b9d0fdea1d78425b08addbec9ba31
+< binary.sha256 = 894c69c02955c00942928572a015b953da688e19aeff5c4550ac704116954c75  (unset)
+< binary.build_id = 5d43c259bc2f59e179d90ff3be93e4164f0c2435  (unset)
+> binary.sha256 = 0052e7ab80d583e842162a27ca7e68029e981ca41ddaebbf5ee3b51c3f3ba6e9  (unset)
+> binary.build_id = 61357215181fcb22aba7615ab173cd994b0a9dd5  (unset)
+final_extract/c1_pre_tx/c1_pre_tx/NP/extract.txt: 2 differing lines (< plain, > dated):
+< facts 597624ae079331713d779257eff5a10003504aa63e6485c0341a488f073d8c33
+> facts 7403a3775bb49f9f0e1e347236ac4b11ed655f5b8fbe69625f8743fe14c1f3f9
+final_extract/c1_pre_tx/c1_pre_tx/NP/facts.kz: binary, 126 bytes differ
+final_extract/c1_pre_tx/c1_pre_tx/NP/relations.txt: 2 differing lines (< plain, > dated):
+< facts 597624ae079331713d779257eff5a10003504aa63e6485c0341a488f073d8c33
+> facts 7403a3775bb49f9f0e1e347236ac4b11ed655f5b8fbe69625f8743fe14c1f3f9
+final_extract/c1_pre_tx/c1_pre_tx/NP/sha256.txt: 4 differing lines (< plain, > dated):
+< 2c3d1ec8299a01fad0cde05c4d356e4ad4d60055c716ecf15d72756b5545748b  basis.kz
+< 597624ae079331713d779257eff5a10003504aa63e6485c0341a488f073d8c33  facts.kz
+> 09606e23af3902f0643f9c9c0646a969234b9d0fdea1d78425b08addbec9ba31  basis.kz
+> 7403a3775bb49f9f0e1e347236ac4b11ed655f5b8fbe69625f8743fe14c1f3f9  facts.kz
+final_extract/r2_core/r2_core/NP/basis.kz: binary, 19320 bytes differ
+final_extract/r2_core/r2_core/NP/basis.txt: 6 differing lines (< plain, > dated):
+< basis 3644dd7e838e439cd4b78a8e55ba5086854f707c27c4e1d39de9f430b8adb154
+> basis e116e4f30815da889a67f5d03ce090601d3b4dbd8dc07f02368240286a8dc446
+< binary.sha256 = b5f11ec9046ab21c4137e9f7e27051b81130dd156581403b413d50cf447ebf74  (unset)
+< binary.build_id = bb150f5b9eff4d4894d651ba854b2574a717223b  (unset)
+> binary.sha256 = c10d7dd1ad0b83106d3e0ebdb90a13a617c34ab2ea073f3bd360f0358b04be44  (unset)
+> binary.build_id = 7b87b2a417ca18b8cf874ed4bb1a6972e851585e  (unset)
+final_extract/r2_core/r2_core/NP/extract.txt: 2 differing lines (< plain, > dated):
+< facts dc74d28721260803f99b2564d53de5e3f5a505a9ed209f220dee5da753ed0d91
+> facts f79a4249ab278ce85fa5370e8cd7fa58894c04ef16ab1560b18ecbeea4184364
+final_extract/r2_core/r2_core/NP/facts.kz: binary, 129 bytes differ
+final_extract/r2_core/r2_core/NP/relations.txt: 2 differing lines (< plain, > dated):
+< facts dc74d28721260803f99b2564d53de5e3f5a505a9ed209f220dee5da753ed0d91
+> facts f79a4249ab278ce85fa5370e8cd7fa58894c04ef16ab1560b18ecbeea4184364
+final_extract/r2_core/r2_core/NP/sha256.txt: 4 differing lines (< plain, > dated):
+< 3644dd7e838e439cd4b78a8e55ba5086854f707c27c4e1d39de9f430b8adb154  basis.kz
+< dc74d28721260803f99b2564d53de5e3f5a505a9ed209f220dee5da753ed0d91  facts.kz
+> e116e4f30815da889a67f5d03ce090601d3b4dbd8dc07f02368240286a8dc446  basis.kz
+> f79a4249ab278ce85fa5370e8cd7fa58894c04ef16ab1560b18ecbeea4184364  facts.kz
+final_order/c1_post_tx/cdr.txt: 2 differing lines (< plain, > dated):
+< facts a13c3034251f43eefd7ce787a4cbd3d5e41ae3c60a9533ba3310505bdff85230
+> facts 77532840db27038edd009421060b5cdead8ebab6fe32ab9f317637cd470bd979
+final_order/c1_post_tx/keys.txt: 2 differing lines (< plain, > dated):
+< facts a13c3034251f43eefd7ce787a4cbd3d5e41ae3c60a9533ba3310505bdff85230
+> facts 77532840db27038edd009421060b5cdead8ebab6fe32ab9f317637cd470bd979
+final_order/c1_post_tx/order.txt: 2 differing lines (< plain, > dated):
+< facts a13c3034251f43eefd7ce787a4cbd3d5e41ae3c60a9533ba3310505bdff85230
+> facts 77532840db27038edd009421060b5cdead8ebab6fe32ab9f317637cd470bd979
+final_order/c1_post_tx/pairs.tsv: 2 differing lines (< plain, > dated):
+< facts a13c3034251f43eefd7ce787a4cbd3d5e41ae3c60a9533ba3310505bdff85230
+> facts 77532840db27038edd009421060b5cdead8ebab6fe32ab9f317637cd470bd979
+final_order/c1_post_tx/relations.txt: 2 differing lines (< plain, > dated):
+< facts a13c3034251f43eefd7ce787a4cbd3d5e41ae3c60a9533ba3310505bdff85230
+> facts 77532840db27038edd009421060b5cdead8ebab6fe32ab9f317637cd470bd979
+final_order/c1_pre_tx/cdr.txt: 2 differing lines (< plain, > dated):
+< facts 597624ae079331713d779257eff5a10003504aa63e6485c0341a488f073d8c33
+> facts 7403a3775bb49f9f0e1e347236ac4b11ed655f5b8fbe69625f8743fe14c1f3f9
+final_order/c1_pre_tx/keys.txt: 2 differing lines (< plain, > dated):
+< facts 597624ae079331713d779257eff5a10003504aa63e6485c0341a488f073d8c33
+> facts 7403a3775bb49f9f0e1e347236ac4b11ed655f5b8fbe69625f8743fe14c1f3f9
+final_order/c1_pre_tx/order.txt: 2 differing lines (< plain, > dated):
+< facts 597624ae079331713d779257eff5a10003504aa63e6485c0341a488f073d8c33
+> facts 7403a3775bb49f9f0e1e347236ac4b11ed655f5b8fbe69625f8743fe14c1f3f9
+final_order/c1_pre_tx/pairs.tsv: 2 differing lines (< plain, > dated):
+< facts 597624ae079331713d779257eff5a10003504aa63e6485c0341a488f073d8c33
+> facts 7403a3775bb49f9f0e1e347236ac4b11ed655f5b8fbe69625f8743fe14c1f3f9
+final_order/c1_pre_tx/relations.txt: 2 differing lines (< plain, > dated):
+< facts 597624ae079331713d779257eff5a10003504aa63e6485c0341a488f073d8c33
+> facts 7403a3775bb49f9f0e1e347236ac4b11ed655f5b8fbe69625f8743fe14c1f3f9
+final_order/r2_core/cdr.txt: 2 differing lines (< plain, > dated):
+< facts dc74d28721260803f99b2564d53de5e3f5a505a9ed209f220dee5da753ed0d91
+> facts f79a4249ab278ce85fa5370e8cd7fa58894c04ef16ab1560b18ecbeea4184364
+final_order/r2_core/keys.txt: 2 differing lines (< plain, > dated):
+< facts dc74d28721260803f99b2564d53de5e3f5a505a9ed209f220dee5da753ed0d91
+> facts f79a4249ab278ce85fa5370e8cd7fa58894c04ef16ab1560b18ecbeea4184364
+final_order/r2_core/order.txt: 2 differing lines (< plain, > dated):
+< facts dc74d28721260803f99b2564d53de5e3f5a505a9ed209f220dee5da753ed0d91
+> facts f79a4249ab278ce85fa5370e8cd7fa58894c04ef16ab1560b18ecbeea4184364
+final_order/r2_core/pairs.tsv: 2 differing lines (< plain, > dated):
+< facts dc74d28721260803f99b2564d53de5e3f5a505a9ed209f220dee5da753ed0d91
+> facts f79a4249ab278ce85fa5370e8cd7fa58894c04ef16ab1560b18ecbeea4184364
+final_order/r2_core/relations.txt: 2 differing lines (< plain, > dated):
+< facts dc74d28721260803f99b2564d53de5e3f5a505a9ed209f220dee5da753ed0d91
+> facts f79a4249ab278ce85fa5370e8cd7fa58894c04ef16ab1560b18ecbeea4184364
+plans_v4_ns2/c1_post_tx/plan.exe: 2 differing lines (< plain, > dated):
+< # kz executables to check; plan sidecar R/plans_v4_ns2/c1_post_tx/plan.side sha256=87fe27b7cbbd30d986edfea52061e8b3ef644b3b3ded96bea3fcda529f81aa81
+> # kz executables to check; plan sidecar R/plans_v4_ns2/c1_post_tx/plan.side sha256=1f13ffbb4b5448f77107970764db74858b27f31852dafadf7b5028e2293d30e9
+plans_v4_ns2/c1_post_tx/plan.kzs: 6 differing lines (< plain, > dated):
+< # sidecar sha256=87fe27b7cbbd30d986edfea52061e8b3ef644b3b3ded96bea3fcda529f81aa81
+> # sidecar sha256=1f13ffbb4b5448f77107970764db74858b27f31852dafadf7b5028e2293d30e9
+< plan 7b8638c51a6b0ac3 facts=a13c3034251f43eefd7ce787a4cbd3d5e41ae3c60a9533ba3310505bdff85230 relrules="relations rules revision 12 (2026-11-18)" obsrules="plan rules re
+< source build rev=basis-a5128c35fe427122f6fc71bb23b12a205cdccff11cc2d6d6f128ce8af00cf3d6 ref="the analysis basis: every source file read is hashed in its FILE_HASHES; no
+> plan b99c203f12de1e24 facts=77532840db27038edd009421060b5cdead8ebab6fe32ab9f317637cd470bd979 relrules="relations rules revision 12 (2026-11-18)" obsrules="plan rules re
+> source build rev=basis-9171ac7510c772d755d25707e2f01ab03fd57e671906df849de7a4eda94d6823 ref="the analysis basis: every source file read is hashed in its FILE_HASHES; no
+plans_v4_ns2/c1_post_tx/plan.mod: 2 differing lines (< plain, > dated):
+< # kz module table; plan sidecar R/plans_v4_ns2/c1_post_tx/plan.side sha256=87fe27b7cbbd30d986edfea52061e8b3ef644b3b3ded96bea3fcda529f81aa81
+> # kz module table; plan sidecar R/plans_v4_ns2/c1_post_tx/plan.side sha256=1f13ffbb4b5448f77107970764db74858b27f31852dafadf7b5028e2293d30e9
+plans_v4_ns2/c1_post_tx/plan.req: 2 differing lines (< plain, > dated):
+< facts-artifact a13c3034251f43eefd7ce787a4cbd3d5e41ae3c60a9533ba3310505bdff85230
+> facts-artifact 77532840db27038edd009421060b5cdead8ebab6fe32ab9f317637cd470bd979
+plans_v4_ns2/c1_post_tx/plan.side: 12 differing lines (< plain, > dated):
+< input facts sha256=a13c3034251f43eefd7ce787a4cbd3d5e41ae3c60a9533ba3310505bdff85230 path=R/final_extract/c1_post_tx/c1_post_tx/NP/facts.kz
+< input basis sha256=a5128c35fe427122f6fc71bb23b12a205cdccff11cc2d6d6f128ce8af00cf3d6 path=R/final_extract/c1_post_tx/c1_post_tx/NP/basis.kz
+> input facts sha256=77532840db27038edd009421060b5cdead8ebab6fe32ab9f317637cd470bd979 path=R/final_extract/c1_post_tx/c1_post_tx/NP/facts.kz
+> input basis sha256=9171ac7510c772d755d25707e2f01ab03fd57e671906df849de7a4eda94d6823 path=R/final_extract/c1_post_tx/c1_post_tx/NP/basis.kz
+< facts-artifact a13c3034251f43eefd7ce787a4cbd3d5e41ae3c60a9533ba3310505bdff85230
+< basis-artifact a5128c35fe427122f6fc71bb23b12a205cdccff11cc2d6d6f128ce8af00cf3d6
+> facts-artifact 77532840db27038edd009421060b5cdead8ebab6fe32ab9f317637cd470bd979
+> basis-artifact 9171ac7510c772d755d25707e2f01ab03fd57e671906df849de7a4eda94d6823
+plans_v4_ns2/c1_pre_tx/plan.exe: 2 differing lines (< plain, > dated):
+< # kz executables to check; plan sidecar R/plans_v4_ns2/c1_pre_tx/plan.side sha256=9c9184b91763ac29f331c836859cd041e6d7bf5fda35ed5283f19a8cbd79040a
+> # kz executables to check; plan sidecar R/plans_v4_ns2/c1_pre_tx/plan.side sha256=0bd9a5a401253569637c9a268adac81dc239858fb2fa70a44f2c2668487cd9c6
+plans_v4_ns2/c1_pre_tx/plan.kzs: 6 differing lines (< plain, > dated):
+< # sidecar sha256=9c9184b91763ac29f331c836859cd041e6d7bf5fda35ed5283f19a8cbd79040a
+> # sidecar sha256=0bd9a5a401253569637c9a268adac81dc239858fb2fa70a44f2c2668487cd9c6
+< plan 49b8650933fdbcbf facts=597624ae079331713d779257eff5a10003504aa63e6485c0341a488f073d8c33 relrules="relations rules revision 12 (2026-11-18)" obsrules="plan rules re
+< source build rev=basis-2c3d1ec8299a01fad0cde05c4d356e4ad4d60055c716ecf15d72756b5545748b ref="the analysis basis: every source file read is hashed in its FILE_HASHES; no
+> plan 943b8cc0d0e200e4 facts=7403a3775bb49f9f0e1e347236ac4b11ed655f5b8fbe69625f8743fe14c1f3f9 relrules="relations rules revision 12 (2026-11-18)" obsrules="plan rules re
+> source build rev=basis-09606e23af3902f0643f9c9c0646a969234b9d0fdea1d78425b08addbec9ba31 ref="the analysis basis: every source file read is hashed in its FILE_HASHES; no
+plans_v4_ns2/c1_pre_tx/plan.mod: 2 differing lines (< plain, > dated):
+< # kz module table; plan sidecar R/plans_v4_ns2/c1_pre_tx/plan.side sha256=9c9184b91763ac29f331c836859cd041e6d7bf5fda35ed5283f19a8cbd79040a
+> # kz module table; plan sidecar R/plans_v4_ns2/c1_pre_tx/plan.side sha256=0bd9a5a401253569637c9a268adac81dc239858fb2fa70a44f2c2668487cd9c6
+plans_v4_ns2/c1_pre_tx/plan.req: 2 differing lines (< plain, > dated):
+< facts-artifact 597624ae079331713d779257eff5a10003504aa63e6485c0341a488f073d8c33
+> facts-artifact 7403a3775bb49f9f0e1e347236ac4b11ed655f5b8fbe69625f8743fe14c1f3f9
+plans_v4_ns2/c1_pre_tx/plan.side: 12 differing lines (< plain, > dated):
+< input facts sha256=597624ae079331713d779257eff5a10003504aa63e6485c0341a488f073d8c33 path=R/final_extract/c1_pre_tx/c1_pre_tx/NP/facts.kz
+< input basis sha256=2c3d1ec8299a01fad0cde05c4d356e4ad4d60055c716ecf15d72756b5545748b path=R/final_extract/c1_pre_tx/c1_pre_tx/NP/basis.kz
+> input facts sha256=7403a3775bb49f9f0e1e347236ac4b11ed655f5b8fbe69625f8743fe14c1f3f9 path=R/final_extract/c1_pre_tx/c1_pre_tx/NP/facts.kz
+> input basis sha256=09606e23af3902f0643f9c9c0646a969234b9d0fdea1d78425b08addbec9ba31 path=R/final_extract/c1_pre_tx/c1_pre_tx/NP/basis.kz
+< facts-artifact 597624ae079331713d779257eff5a10003504aa63e6485c0341a488f073d8c33
+< basis-artifact 2c3d1ec8299a01fad0cde05c4d356e4ad4d60055c716ecf15d72756b5545748b
+> facts-artifact 7403a3775bb49f9f0e1e347236ac4b11ed655f5b8fbe69625f8743fe14c1f3f9
+> basis-artifact 09606e23af3902f0643f9c9c0646a969234b9d0fdea1d78425b08addbec9ba31
+plans_v4_ns2/r2_core/plan.exe: 2 differing lines (< plain, > dated):
+< # kz executables to check; plan sidecar R/plans_v4_ns2/r2_core/plan.side sha256=e8117ba7209c6203fcbed9592f7f29d2249e44cba582af2a2272c2c0aea832e9
+> # kz executables to check; plan sidecar R/plans_v4_ns2/r2_core/plan.side sha256=d7150b319b92029a24adad5418c736fb85b8479e1f889a7850cce85d3d826b40
+plans_v4_ns2/r2_core/plan.kzs: 6 differing lines (< plain, > dated):
+< # sidecar sha256=e8117ba7209c6203fcbed9592f7f29d2249e44cba582af2a2272c2c0aea832e9
+> # sidecar sha256=d7150b319b92029a24adad5418c736fb85b8479e1f889a7850cce85d3d826b40
+< plan 02fe402656f03094 facts=dc74d28721260803f99b2564d53de5e3f5a505a9ed209f220dee5da753ed0d91 relrules="relations rules revision 12 (2026-11-18)" obsrules="plan rules re
+< source build rev=basis-3644dd7e838e439cd4b78a8e55ba5086854f707c27c4e1d39de9f430b8adb154 ref="the analysis basis: every source file read is hashed in its FILE_HASHES; no
+> plan 930deb92a73b09a2 facts=f79a4249ab278ce85fa5370e8cd7fa58894c04ef16ab1560b18ecbeea4184364 relrules="relations rules revision 12 (2026-11-18)" obsrules="plan rules re
+> source build rev=basis-e116e4f30815da889a67f5d03ce090601d3b4dbd8dc07f02368240286a8dc446 ref="the analysis basis: every source file read is hashed in its FILE_HASHES; no
+plans_v4_ns2/r2_core/plan.mod: 2 differing lines (< plain, > dated):
+< # kz module table; plan sidecar R/plans_v4_ns2/r2_core/plan.side sha256=e8117ba7209c6203fcbed9592f7f29d2249e44cba582af2a2272c2c0aea832e9
+> # kz module table; plan sidecar R/plans_v4_ns2/r2_core/plan.side sha256=d7150b319b92029a24adad5418c736fb85b8479e1f889a7850cce85d3d826b40
+plans_v4_ns2/r2_core/plan.req: 2 differing lines (< plain, > dated):
+< facts-artifact dc74d28721260803f99b2564d53de5e3f5a505a9ed209f220dee5da753ed0d91
+> facts-artifact f79a4249ab278ce85fa5370e8cd7fa58894c04ef16ab1560b18ecbeea4184364
+plans_v4_ns2/r2_core/plan.side: 12 differing lines (< plain, > dated):
+< input facts sha256=dc74d28721260803f99b2564d53de5e3f5a505a9ed209f220dee5da753ed0d91 path=R/final_extract/r2_core/r2_core/NP/facts.kz
+< input basis sha256=3644dd7e838e439cd4b78a8e55ba5086854f707c27c4e1d39de9f430b8adb154 path=R/final_extract/r2_core/r2_core/NP/basis.kz
+> input facts sha256=f79a4249ab278ce85fa5370e8cd7fa58894c04ef16ab1560b18ecbeea4184364 path=R/final_extract/r2_core/r2_core/NP/facts.kz
+> input basis sha256=e116e4f30815da889a67f5d03ce090601d3b4dbd8dc07f02368240286a8dc446 path=R/final_extract/r2_core/r2_core/NP/basis.kz
+< facts-artifact dc74d28721260803f99b2564d53de5e3f5a505a9ed209f220dee5da753ed0d91
+< basis-artifact 3644dd7e838e439cd4b78a8e55ba5086854f707c27c4e1d39de9f430b8adb154
+> facts-artifact f79a4249ab278ce85fa5370e8cd7fa58894c04ef16ab1560b18ecbeea4184364
+> basis-artifact e116e4f30815da889a67f5d03ce090601d3b4dbd8dc07f02368240286a8dc446

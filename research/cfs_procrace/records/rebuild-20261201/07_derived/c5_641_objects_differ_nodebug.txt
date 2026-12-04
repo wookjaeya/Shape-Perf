@@ -1,0 +1,10 @@
+./cfe/es/cfe_es_api.o
+./cfe/es/cfe_es_apps.o
+./cfe/es/es.o
+./cfe/evs/cfe_evs_utils.o
+./cfe/evs/evs.o
+./cfe/osal/osal.o
+./cfe/osal/osapi.o
+./cfe/sb/cfe_sb_api.o
+./cfe/sb/sb.o
+./sample_app/sample_app.o

@@ -1,0 +1,129 @@
+#!/bin/sh
+# Reproduces the development run from the per-module bitcode: tests, model check, apis.json,
+# extractor over every module, format check of the facts it wrote, passes 4-5, report, baselines,
+# comparison, one variant run, sha256 of the outputs, the step times and what the test suites ran
+# (tests.tsv: executed, skipped).
+#
+#   tool/scripts/run_dev.sh [--no-tests] [--records DIR] [--indirect-target-rule exact|module]
+#
+#   --records DIR   also write the small summary files (counts, sha256, times) into DIR
+#   --indirect-target-rule R   the extractor's rule for resolving the targets of indirect calls
+#                   (default exact; design.md 3.3); the facts record it in params
+#
+# Environment:
+#   RESDEP_WORK    work directory outside the repository (default <repo>/../work/resdep)
+#   RESDEP_TARGET  bitcode directory with modules.json (default $RESDEP_WORK/targets/cfs-v7.0.1-native_std-cpu1)
+#   RESDEP_OUT     output directory (default $RESDEP_WORK/run/dev)
+set -eu
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+SPACE=$(cd "$HERE/../.." && pwd)
+REPO=$(cd "$SPACE/../.." && pwd)
+W=${RESDEP_WORK:-$(cd "$REPO/.." && pwd)/work/resdep}
+TARGET=${RESDEP_TARGET:-$W/targets/cfs-v7.0.1-native_std-cpu1}
+OUT=${RESDEP_OUT:-$W/run/dev}
+MODEL=$SPACE/model/cfs-v7.0.1
+STARTUP=$SPACE/targets/cfs-v7.0.1-native_std-cpu1/cfe_es_startup.scr
+BUILD=$W/build/extract
+TESTS=1
+RECORDS=
+INDIRECT_RULE=exact
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --no-tests) TESTS=0 ;;
+        --records) RECORDS=$2; shift ;;
+        --indirect-target-rule) INDIRECT_RULE=$2; shift ;;
+        *) echo "unknown argument: $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+mkdir -p "$OUT"
+export PYTHONDONTWRITEBYTECODE=1 RESDEP_WORK="$W"
+TIMES=$OUT/times.tsv
+printf 'step\tseconds\n' >"$TIMES"
+now() { python3 -c 'import time; print(f"{time.time():.3f}")'; }
+step() {  # step <name> <command...>: runs the command and records its wall time
+    name=$1; shift
+    echo "== $name"
+    t0=$(now)
+    "$@"
+    t1=$(now)
+    python3 -c "import sys; print(f'{sys.argv[1]}\t{float(sys.argv[3]) - float(sys.argv[2]):.2f}')" "$name" "$t0" "$t1" >>"$TIMES"
+}
+resdep() { (cd "$SPACE/tool" && python3 -m resdep "$@"); }
+CFS_DIR=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["cfs_dir"])' "$TARGET/modules.json")
+
+build() {
+    cmake -S "$SPACE/tool/extract" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release >"$OUT/build.log"
+    cmake --build "$BUILD" >>"$OUT/build.log"
+}
+step build build
+
+# tests.tsv: what each test suite ran. A skipped test is counted as skipped, not as run.
+TESTS_TSV=$OUT/tests.tsv
+printf 'suite\texecuted\tskipped\tresult\tdetail\n' >"$TESTS_TSV"
+suite() {  # suite <name> <unittest command...>: shows the output and records executed/skipped/result
+    suite_name=$1; shift   # not "name": step keeps its own in that variable
+    suite_rc=0
+    "$@" >"$OUT/test_$suite_name.log" 2>&1 || suite_rc=$?
+    cat "$OUT/test_$suite_name.log"
+    python3 - "$suite_name" "$OUT/test_$suite_name.log" "$suite_rc" >>"$TESTS_TSV" <<'PY'
+import re, sys
+name, log, rc = sys.argv[1], open(sys.argv[2]).read(), int(sys.argv[3])
+ran = re.search(r"^Ran (\d+) tests?", log, re.M)
+skipped = re.search(r"skipped=(\d+)", log)
+detail = re.search(r"^facts files checked: \d+", log, re.M)
+ran, skipped = int(ran.group(1)) if ran else 0, int(skipped.group(1)) if skipped else 0
+print(f"{name}\t{ran - skipped}\t{skipped}\t{'ok' if rc == 0 else 'failed'}\t{detail.group(0) if detail else ''}")
+PY
+    return $suite_rc
+}
+if [ "$TESTS" = 1 ]; then
+    step test_extract suite extract sh "$SPACE/tool/tests/extract/run_tests.sh"
+    step test_resdep suite resdep sh -c "cd '$SPACE/tool/tests/resdep' && python3 -m unittest discover -s . -p 'test_*.py'"
+    step test_baselines suite baselines python3 -m unittest discover -s "$SPACE/tool/tests/baselines"
+fi
+
+step model_check resdep model check "$MODEL"
+step model_check_source python3 "$MODEL/check_model.py" "$MODEL" "$CFS_DIR"
+step apis resdep model apis "$MODEL" -o "$OUT/apis.json"
+
+rm -rf "$OUT/facts"
+step extract python3 "$SPACE/tool/tests/extract/run_target.py" --extract "$BUILD/resdep-extract" \
+    --target "$TARGET" --apis "$OUT/apis.json" --out "$OUT/facts" -- --indirect-target-rule "$INDIRECT_RULE" \
+    >"$OUT/extract.txt"
+if [ "$TESTS" = 1 ]; then
+    # the format check of the extractor tests, on the facts that were just written (design.md 3.3-3.5, 3.10)
+    step test_facts_format suite facts_format env RESDEP_FACTS_DIR="$OUT/facts" \
+        sh "$SPACE/tool/tests/extract/run_tests.sh" FactsDirTests
+fi
+
+P=$OUT/pipeline
+mkdir -p "$P"
+step resolve resdep resolve --model "$MODEL" --facts "$OUT/facts" --modules "$TARGET/modules.json" \
+    --startup "$STARTUP" -o "$P" >"$P/resolve.txt"
+step infer resdep infer --model "$MODEL" --events "$P/events.jsonl" -o "$P" >"$P/infer.txt"
+step report resdep report "$P"
+
+# Variant: follow the indirect calls whose targets the extractor resolved (design.md 4 does not).
+V=$OUT/variant_indirect
+mkdir -p "$V"
+step variant_resolve resdep resolve --model "$MODEL" --facts "$OUT/facts" --modules "$TARGET/modules.json" \
+    --startup "$STARTUP" -o "$V" --param follow_resolved_indirect_calls=true >"$V/resolve.txt"
+step variant_infer resdep infer --model "$MODEL" --events "$V/events.jsonl" -o "$V" >"$V/infer.txt"
+resdep report "$V" >/dev/null
+
+step baselines python3 "$SPACE/tool/baselines/run_baselines.py" --target-dir "$TARGET" --startup "$STARTUP" \
+    --out "$OUT/baselines" >"$OUT/baselines.txt"
+step compare python3 "$SPACE/tool/baselines/compare.py" --relations "$P/relations.jsonl" \
+    --events "$P/events.jsonl" --baselines "$OUT/baselines" --json "$OUT/compare.json" >"$OUT/compare.txt"
+
+(cd "$OUT" && find apis.json facts pipeline variant_indirect baselines compare.json -type f | LC_ALL=C sort \
+    | xargs sha256sum) >"$OUT/sha256.txt"
+
+if [ -n "$RECORDS" ]; then
+    python3 "$HERE/dev_summary.py" --out "$OUT" --records "$RECORDS"
+fi
+echo "outputs in $OUT"

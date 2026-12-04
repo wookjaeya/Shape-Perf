@@ -1,0 +1,15 @@
+{
+ "buffer_transforms": {"CFE_SB_MessageStringGet": {"dst": 0, "src": 1, "default": 2, "dst_size": 3, "src_size": 4}},
+ "CFE_TBL_Register": {"args": [{"index": 0, "role": "out"}, {"index": 1, "role": "key"}, {"index": 2, "role": "val"}, {"index": 3, "role": "val"}, {"index": 4, "role": "fn"}]},
+ "CFE_TBL_Share": {"args": [{"index": 0, "role": "out"}, {"index": 1, "role": "key"}]},
+ "CFE_TBL_GetAddress": {"args": [{"index": 0, "role": "out"}, {"index": 1, "role": "key"}]},
+ "CFE_SB_CreatePipe": {"args": [{"index": 0, "role": "out"}, {"index": 1, "role": "val"}, {"index": 2, "role": "key"}]},
+ "CFE_SB_Subscribe": {"args": [{"index": 0, "role": "key"}, {"index": 1, "role": "key"}]},
+ "CFE_MSG_Init": {"args": [{"index": 0, "role": "key", "via": "location"}, {"index": 1, "role": "key"}, {"index": 2, "role": "val"}]},
+ "CFE_SB_TransmitMsg": {"args": [{"index": 0, "role": "key", "via": "location"}, {"index": 1, "role": "val"}]},
+ "OS_QueueCreate": {"args": [{"index": 0, "role": "out"}, {"index": 1, "role": "key"}, {"index": 2, "role": "val"}, {"index": 3, "role": "val"}, {"index": 4, "role": "val"}]},
+ "OS_QueueGetIdByName": {"args": [{"index": 0, "role": "out"}, {"index": 1, "role": "key"}]},
+ "GetResourceID": {"args": [{"index": 0, "role": "out"}, {"index": 1, "role": "key"}]},
+ "ProcessResource": {"args": [{"index": 0, "role": "key"}]},
+ "ProcessTable": {"args": [{"index": 0, "role": "key"}]}
+}

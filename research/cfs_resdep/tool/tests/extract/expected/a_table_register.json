@@ -1,0 +1,24 @@
+{
+ "fixture": "a_table_register.c",
+ "module": "app_a",
+ "checks": [
+  {"note": "Register: handle out, name from the macro, validation function",
+   "section": "api_calls", "where": {"api": "CFE_TBL_Register"},
+   "match": {"id": "app_a#1", "caller": "APP_A_Init",
+             "site": {"file": "fixtures/a_table_register.c", "line": 21},
+             "args": [{"index": 0, "role": "out", "value": {"k": "addr", "loc": {"base": "@APP_A_ConfigHandle", "path": []}}},
+                      {"index": 1, "role": "key", "value": {"k": "str", "v": "Config"}},
+                      {"index": 2, "role": "val", "value": {"k": "int", "v": 20}},
+                      {"index": 3, "role": "val", "value": {"k": "int", "v": 0}},
+                      {"index": 4, "role": "fn", "value": {"k": "fn", "v": "APP_A_Validate"}}],
+             "result": {"used": true, "returned": true, "tests": []},
+             "guards": [], "in_loop": false}},
+  {"note": "function pointer passed as an argument",
+   "section": "calls", "contains": [{"caller": "APP_A_Init", "callee": "CFE_TBL_Register", "indirect": false,
+                                     "fn_args": [{"index": 4, "fn": "APP_A_Validate"}]}]},
+  {"section": "functions", "contains": [{"name": "APP_A_Init", "file": "fixtures/a_table_register.c", "linkage": "external"},
+                                        {"name": "APP_A_Validate", "line": 14}]},
+  {"note": "a global named by a value is listed",
+   "section": "globals", "contains": [{"name": "APP_A_ConfigHandle", "constant": false}]}
+ ]
+}

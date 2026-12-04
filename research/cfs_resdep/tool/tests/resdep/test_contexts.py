@@ -1,6 +1,6 @@
 import unittest
 
-from fixture import ADDR, FN, PHI, S, Case, Mod, by_call, core_module
+from fixture import ADDR, ARRAY, F, FN, I, LOAD, PHI, S, STRUCT, X, ZEROS, Case, Mod, by_call, core_module
 
 
 def build():
@@ -116,6 +116,49 @@ class ContextTest(unittest.TestCase):
         out = build().run(infer=False, params={"follow_resolved_indirect_calls": True})
         e = by_call(out["events"], "alpha#cmd")[0]
         self.assertEqual(e["tasks"], ["ALPHA:main"])
+
+
+class PspStartupTest(unittest.TestCase):
+    def build(self, init_field):
+        case = build()
+        table = "CFE_PSP_BASE_MODULE_LIST"
+        psp = case.add(Mod("psp"), kind="psp")
+        psp.fn("OS_Application_Startup").fn("CFE_PSP_ModuleInit").fn("CFE_PSP_ModuleInitList")
+        psp.call("OS_Application_Startup", "CFE_PSP_ModuleInit")
+        psp.call("CFE_PSP_ModuleInit", "CFE_PSP_ModuleInitList")
+        psp.call("CFE_PSP_ModuleInitList", None, indirect=True,
+                 target=LOAD(LOAD("@" + table, X("*"), F(1)), F(init_field)))
+        psp.glob(table, ARRAY(4, STRUCT(S("driver"), ADDR("@DriverApi")),
+                             STRUCT(S("invalid"), ADDR("@InvalidApi")), ZEROS(1, 16),
+                             STRUCT(S("after_sentinel"), ADDR("@UnusedApi"))), constant=True)
+        driver = case.add(Mod("driver"), kind="psp")
+        driver.fn("DriverInit").fn("InvalidInit").fn("UnusedInit")
+        for k, fn, tag in (("DriverApi", "DriverInit", 1), ("InvalidApi", "InvalidInit", 0),
+                           ("UnusedApi", "UnusedInit", 1)):
+            driver.glob(k, STRUCT(I(tag), I(0), FN(fn), I(0)), constant=True)
+            driver.api(fn, "OS_QueueCreate", {0: ADDR("@Queue"), 1: S("DriverQueue")}, id=f"driver#{fn}")
+        alpha = case.mods[0]
+        alpha.api("ALPHA_Main", "OS_QueueGetIdByName", {0: ADDR("@AQ"), 1: S("DriverQueue")}, id="alpha#driver")
+        return case
+
+    def test_only_registered_initializers_get_platform_context(self):
+        out = self.build(2).run()
+        config = out["contexts"]["configuration"]
+        entry, = config["platform_entries"]
+        self.assertEqual((entry["module"], entry["entry"], entry["origin"]["row"]), ("driver", "DriverInit", 0))
+        driver_events = {e["function"]: e for e in out["events"] if e["module"] == "driver"}
+        expected = driver_events["DriverInit"]
+        self.assertEqual((expected["actor"], expected["actor_kind"], expected["layer"]),
+                         ("platform", "platform", "platform"))
+        self.assertTrue(all(driver_events[fn]["actor"] is None for fn in ("InvalidInit", "UnusedInit")))
+        relation, = [r for r in out["relations"] if r.get("provider") == expected["id"]
+                     and r.get("consumer") == "alpha#driver"]
+        self.assertEqual((relation["state"], relation["match"]), ("created", "must"))
+
+    def test_requires_dispatch_through_the_initializer_slot(self):
+        out = self.build(3).run(infer=False)
+        self.assertEqual(out["contexts"]["configuration"]["platform_entries"], [])
+        self.assertIsNone(by_call(out["events"], "driver#DriverInit")[0]["actor"])
 
 
 if __name__ == "__main__":

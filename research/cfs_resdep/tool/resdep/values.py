@@ -343,7 +343,7 @@ def combine_paths(p1, p2):
 PATH_NOTES = ("var", "n")
 # Notes that the extractor adds to a writer: where it wrote ("dst"), in which function ("in") and the number
 # of its record in the section "stores" ("sid"). None of them is part of the identity of a value.
-WRITER_KEYS = ("store", "copy_from", "passed_to", "fmt")
+WRITER_KEYS = ("store", "copy_from", "passed_to", "fmt", "bounded_string")
 WRITER_NOTES = ("dst", "in", "sid")
 
 
@@ -624,13 +624,70 @@ class Evaluator:
             v.why(CAT_UNSUPPORTED, f"value kind {k!r}")
         return self._cap(v)
 
-    def _src_value(self, s, env, v):
+    def _bounded_string(self, s, env, v):
+        """NUL-terminated buffer helper. Read whole ASCII names at the start of the destination.
+        Only constant bounds are supported. The default (if passed) replaces an empty source."""
+        fn = s.get("fn")
+        if fn not in self.model.buffer_transforms or s.get("scope"):
+            v.why(CAT_UNSUPPORTED, f"unmodelled or overlapping buffer write by {fn}")
+            return
+        def constant_size(av):
+            if isinstance(av, dict) and av.get("k") == "int" and not av.get("cut"):
+                n = av.get("v")
+                if type(n) is int and n >= 0:
+                    return n
+        dest_size = constant_size(s.get("dest_size"))
+        source_size = constant_size(s.get("source_size"))
+        if not dest_size or source_size is None:
+            v.why(CAT_UNSUPPORTED, f"unknown bounds or no destination space for {fn}")
+            return
+
+        data = self.value(s.get("bounded_string"), env.deeper()) if source_size else Vals()
+        if source_size == 0:
+            data.add(Alt(""))
+        for cat, reason in data.reasons:
+            v.why(cat, reason)
+        for name, count in data.counts.items():
+            v.count(name, count)
+
+        fallback = s.get("default") or {}
+        if data.counts.get("zero_rows_skipped") and fallback.get("k") != "int":
+            v.why(CAT_UNSUPPORTED, f"default may be selected by skipped zero rows for {fn}")
+        for alt in data.list():
+            text, limit = alt.value, source_size
+            if isinstance(text, str):
+                text = text.split("\0", 1)[0]
+            if text == "":
+                if fallback.get("cut") or fallback.get("trunc"):
+                    v.why(CAT_UNSUPPORTED, f"incomplete default string for {fn}")
+                    continue
+                if fallback.get("k") == "str":
+                    text, limit = fallback.get("v"), dest_size
+                elif fallback.get("k") != "int" or fallback.get("v") != 0:
+                    v.why(CAT_UNSUPPORTED, f"unknown default string for {fn}")
+                    continue
+            if not isinstance(text, str) or not text.isascii():
+                v.why(CAT_UNSUPPORTED, f"non-ASCII or unknown string bytes for {fn}")
+                continue
+            name = text.split("\0", 1)[0][:min(limit, dest_size - 1)]
+            v.add(Alt(name, alt.may, f"{fn} from {alt.source}"))
+            for origin, row in data.rows.get((type(alt.value).__name__, alt.value), {}):
+                v.note_rows(name, origin, [row])
+                if not name:
+                    v.empty_rows[(origin, row)] = True
+
+    def _src_value(self, s, env, v, bits=None):
         if not isinstance(s, dict):
             v.why(CAT_UNSUPPORTED, "source entry is not an object")
         elif "init" in s:
             v.merge(self.value(s["init"], env))
         elif "store" in s:
             v.merge(self.value(s["store"], env))
+        elif "bounded_string" in s:
+            if bits:
+                v.why(CAT_UNSUPPORTED, "integer load from a copied string")
+            else:
+                self._bounded_string(s, env, v)
         elif "copy_from" in s:
             v.merge(self.value(s["copy_from"], env))
         elif "fmt" in s:
@@ -695,7 +752,7 @@ class Evaluator:
         for s in srcs:
             senv = self._src_env(s, loc, env)
             if senv is not None:
-                self._src_value(s, senv, v)
+                self._src_value(s, senv, v, bits)
         if not srcs and not isinstance(base, dict):
             if isinstance(base, str) and base.startswith("@"):
                 self._global_init(base[1:], path, env, v, bits)

@@ -810,13 +810,24 @@ static bool holdsPointer(const Constant *C, int depth = 0) {
 
 void Engine::emitGlobals(std::string &o) {
   std::map<const GlobalVariable *, std::string> done;
-  // Named by an emitted value, or a non-private global whose initializer is
+  const GlobalVariable *image = nullptr;
+  // The table object is named by a string, so the initializer does not contain
+  // an LLVM reference that would otherwise keep a zero-filled image.
+  const GlobalVariable *fileDef = M.getNamedGlobal("CFE_TBL_FileDef");
+  if (fileDef && fileDef->hasInitializer()) {
+    if (const Constant *name = fileDef->getInitializer()->getAggregateElement(0u)) {
+      AVp objectName = renderConst(name);
+      if (objectName->k == AV::Str)
+        image = M.getNamedGlobal(objectName->s);
+    }
+  }
+  // Named by an emitted value or the file definition, or a non-private global whose initializer is
   // not all zero and is an aggregate (table images, object tables, strings)
   // or holds a function pointer or the address of a string or object.
   auto wanted = [&](const GlobalVariable &GV) {
     if (GV.getName().starts_with("llvm."))
       return false;
-    if (globalsSeen.count(&GV))
+    if (globalsSeen.count(&GV) || (&GV == image && GV.hasInitializer()))
       return true;
     if (!GV.hasInitializer() || GV.hasPrivateLinkage())
       return false;
@@ -840,7 +851,7 @@ void Engine::emitGlobals(std::string &o) {
         s += ",\"size\":" + std::to_string(DL.getTypeAllocSize(GV.getValueType()));
       s += ",\"init\":";
       if (GV.hasInitializer())
-        putAV(s, *renderGlobalInit(&GV));
+        putAV(s, *(&GV == image ? renderTableImage(&GV) : renderGlobalInit(&GV)));
       else
         s += "null";
       s += "}";

@@ -162,6 +162,27 @@ void Engine::collectWrites(const Function &F) {
       continue;
     const Function *G = calleeOf(CB);
     std::string name = G ? G->getName().str() : "";
+    auto transform = bufferTransforms.find(name);
+    if (transform != bufferTransforms.end()) {
+      const BufferTransform &t = transform->second;
+      if (std::max({t.dst, t.src, t.fallback, t.dstSize, t.srcSize}) < CB->arg_size()) {
+        auto arg = [&](unsigned i) { return CB->getArgOperand(i); };
+        if (arg(t.dst)->getType()->isPointerTy() && arg(t.src)->getType()->isPointerTy() &&
+            arg(t.fallback)->getType()->isPointerTy() && arg(t.dstSize)->getType()->isIntegerTy() &&
+            arg(t.srcSize)->getType()->isIntegerTy()) {
+          WEvent E;
+          E.kind = WEvent::BoundedString;
+          E.inst = CB;
+          E.fn = name;
+          E.size = constArg(CB, t.dstSize);
+          if (E.size != 0) {
+            E.args = {arg(t.src), arg(t.fallback), arg(t.srcSize), arg(t.dstSize)};
+            addWrite(E, arg(t.dst));
+          }
+          continue;
+        }
+      }
+    }
     auto api = G ? apis.find(name) : apis.end();
     if (api != apis.end()) {
       std::set<unsigned> listed;
@@ -319,7 +340,7 @@ Rel Engine::relation(const WEvent &E, const Addr &R, int64_t rsize) const {
       // Only a write of known size is compared with the read: the size of a
       // string producer is an upper bound, and an API out argument or an
       // escaped address writes at the address it was given.
-      if (E.kind == WEvent::Fmt || E.size < 0 || rsize < 0 || E.size == rsize)
+      if (E.kind == WEvent::Fmt || E.kind == WEvent::BoundedString || E.size < 0 || rsize < 0 || E.size == rsize)
         return Rel::Exact;
       return E.size > rsize ? Rel::Enclosing : Rel::Part;
     }

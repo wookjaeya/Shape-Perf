@@ -172,6 +172,17 @@ void Engine::putSrc(std::string &o, const Src &s) {
     }
     o.push_back(']');
     break;
+  case Src::BoundedString: {
+    constexpr const char *fields[] = {"bounded_string", "default", "source_size", "dest_size"};
+    for (unsigned i = 0; i < 4; ++i) {
+      if (i)
+        o.push_back(',');
+      jsonStr(o, fields[i]);
+      o.push_back(':');
+      putAV(o, *s.args[i]);
+    }
+    break;
+  }
   case Src::CopyFrom:
     o += "\"copy_from\":";
     putAV(o, *s.value);

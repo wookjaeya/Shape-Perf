@@ -6,7 +6,7 @@ import re
 import time
 
 from . import VERSION
-from .config import APP, CORE, IDENT, build_config
+from .config import APP, CORE, PLATFORM, IDENT, build_config
 from .contexts import Contexts
 from .facts import FactsSet, clean_file
 from .guards import NO_GUARDS, STATUSES, GuardEvaluator, chain_vars
@@ -237,13 +237,14 @@ class Pass4:
                     else:
                         app = None
                     cid = call["id"] + (f"@{actor}" if actor and role in follow else "")
+                    actor_kind = self.actor_kind(actor)
+                    layer = PLATFORM if actor_kind == PLATFORM else LAYER_OF_ROLE.get(role, "library")
                     for effect in self.model.effects(call["api"]):
                         vals = self.ev.effect_keys(m, call, effect, actor)
                         base = {
                             "id": cid + (f"+also{effect.index - 1}" if effect.index else ""),
                             "call": call["id"], "app": app, "actor": actor,
-                            "actor_kind": self.actor_kind(actor),
-                            "layer": LAYER_OF_ROLE.get(role, "library"), "module": mname,
+                            "actor_kind": actor_kind, "layer": layer, "module": mname,
                             "function": call["caller"], "tasks": tasks, "context_reason": reason,
                         }
                         extra = {

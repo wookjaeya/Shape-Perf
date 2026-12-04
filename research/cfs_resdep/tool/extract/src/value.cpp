@@ -464,18 +464,6 @@ void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, 
       s.kind = Src::Store;
       s.value = eval(E.val, fr, rem - 1);
       s.inst = E.inst;
-      if (r == Rel::Exact && !addrVarKey(E.dst).empty() && plainBase(E.dst)) {
-        // which row the store wrote: the destination path with its index variables
-        std::vector<Step> dp = canonPath(E.dst.path);
-        bool any = false;
-        for (const Step &st : dp)
-          any |= !st.vid.empty();
-        if (any) {
-          s.dst = dp;
-          s.dstVars = addrVarKey(E.dst);
-          s.inFn = E.inst->getFunction()->getName().str();
-        }
-      }
       break;
     case WEvent::Memset: {
       s.kind = Src::Store;
@@ -486,6 +474,22 @@ void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, 
       s.value = byte;
       break;
     }
+    case WEvent::BoundedString:
+      s.fn = E.fn;
+      if (readTy) {
+        // The written bytes form a string, not a scalar of the read type.
+        s.kind = Src::Store;
+        s.value = unknownAV("scalar read from a string buffer");
+        break;
+      }
+      s.kind = Src::BoundedString;
+      for (const Value *a : E.args) {
+        AVp v = eval(a, fr, rem - 1);
+        if (a->getType()->isPointerTy())
+          v = withPointee(v, fr, rem - 1);
+        s.args.push_back(v);
+      }
+      break;
     case WEvent::Fmt: {
       s.kind = Src::Fmt;
       s.fn = E.fn;
@@ -550,6 +554,15 @@ void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, 
     default:
       listed.erase(lk);
       continue;
+    }
+    if ((E.kind == WEvent::Store || s.kind == Src::BoundedString) &&
+        r == Rel::Exact && plainBase(E.dst)) {
+      std::vector<Step> path = canonPath(E.dst.path);
+      if (std::any_of(path.begin(), path.end(), [](const Step &step) { return !step.vid.empty(); })) {
+        s.dst = std::move(path);
+        s.dstVars = addrVarKey(E.dst);
+        s.inFn = E.inst->getFunction()->getName().str();
+      }
     }
     out.push_back(std::move(s));
   }

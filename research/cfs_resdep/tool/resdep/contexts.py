@@ -4,7 +4,7 @@ followed with the caller's contexts."""
 
 from collections import deque
 
-from .config import APP, CORE, TABLE
+from .config import APP, CORE, PLATFORM, TABLE
 from .facts import fn_names_in
 
 R_INDIRECT = "reached only through indirect calls"
@@ -81,6 +81,10 @@ class Contexts:
         for a in c.cores.values():
             self.add_root(Root(a.name, f"{a.name}:main", self.define_module(a.entry, a.module), a.entry, "main",
                                "new task", a.origin))
+        for entry in c.platform_entries:
+            fn = entry["entry"]
+            self.add_root(Root(PLATFORM, f"{PLATFORM}:startup:{entry['module']}:{fn}", entry["module"], fn,
+                               "startup", None, entry["origin"]))
         if c.startup_actor:
             for lib in c.libs:
                 if not lib["entry"]:

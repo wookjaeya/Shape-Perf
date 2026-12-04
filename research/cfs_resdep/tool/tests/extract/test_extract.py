@@ -93,7 +93,7 @@ AV_KEYS = {
     "phi": {"alts"}, "unknown": {"why"}, "struct": {"fields"}, "array": {"len", "elems"},
     "zeros": {"n", "bytes"},
 }
-SRC_KINDS = ("init", "store", "api_out", "fmt", "copy_from", "passed_to")
+SRC_KINDS = ("init", "store", "api_out", "fmt", "bounded_string", "copy_from", "passed_to")
 OPS = ("eq", "ne", "lt", "le", "gt", "ge")
 SCOPES = ("enclosing", "maybe_enclosing", "part")
 BOUNDS = ("max_depth", "guard_depth", "max_alts", "max_nodes")
@@ -139,6 +139,9 @@ def check_src(s, where, sids=None):
     k = kinds[0]
     if k in ("init", "store", "copy_from"):
         check_av(s[k], where + "." + k, sids)
+    elif k == "bounded_string":
+        for key in ("bounded_string", "default", "source_size", "dest_size"):
+            check_av(s[key], where + "." + key, sids)
     elif k == "api_out":
         assert isinstance(s[k], str) and "#" in s[k] and isinstance(s["arg"], int), f"{where}: {s}"
     elif k == "fmt":
@@ -155,7 +158,7 @@ def check_src(s, where, sids=None):
     # with index variables. "sid": a write inside a guard operand, its number in the section "stores". Either
     # comes with "in", the function of the write; a write may carry both, or "sid" without "dst".
     if "dst" in s:
-        assert k == "store" and "scope" not in s, f"{where}: dst on {sorted(s)}"
+        assert k in ("store", "bounded_string") and "scope" not in s, f"{where}: dst on {sorted(s)}"
         check_path(s["dst"], where + ".dst")
         assert any("var" in st for st in s["dst"]), f"{where}: dst without an index variable"
     if "sid" in s:
@@ -527,6 +530,58 @@ class CountdownTests(unittest.TestCase):
         # the location that is only copied is decided by the table value
         a = got["A.Kept"]
         self.assertEqual((a["status"], a["guards"][0]["verdict"], a["guards"][0]["lhs_values"]), ("on", "holds", [5]))
+
+
+class BoundedStringTests(unittest.TestCase):
+    def test_copied_keys_and_zero_table(self):
+        sys.path.insert(0, os.path.join(HERE, "..", "resdep"))
+        import fixture as fx
+
+        facts = build_facts("o_bounded_string.c", "copy")
+        check_facts(facts)
+        globals_by_name = {g["name"]: g for g in facts["globals"]}
+        self.assertEqual(globals_by_name["ZeroTable"]["init"]["len"], 2)
+        copies = [s for call in facts["api_calls"] if call["api"] == "CFE_TBL_Share"
+                  for arg in call["args"] if arg["index"] == 1
+                  for s in arg["value"].get("from", []) if "bounded_string" in s]
+        self.assertTrue(any(copy.get("in") == "Fill" and "dst" in copy for copy in copies))
+        self.assertTrue(all(call["api"] != "CFE_SB_MessageStringGet" for call in facts["api_calls"]))
+
+        class Raw(fx.Mod):
+            def to_json(self):
+                return facts
+
+        model = fx.MODEL_YAML + """
+buffer_transforms:
+  CFE_SB_MessageStringGet:
+    dst: 0
+    src: 1
+    default: 2
+    dst_size: 3
+    src_size: 4
+    evidence: ["string.c:1"]
+"""
+        case = fx.Case(model)
+        case.add(Raw("copy"))
+        case.app("copy", "Consumer", "COPY")
+        owner = case.add(fx.Mod("owner"))
+        owner.fn("Owner")
+        for name in ("One", "Two", "Alpha", "Fallback"):
+            owner.api("Owner", "CFE_TBL_Register", {
+                0: fx.ADDR("@Handle_" + name), 1: fx.S(name),
+            }, id="owner#" + name)
+        case.app("owner", "Owner", "OWNER")
+        out = case.run()
+        by_line = {}
+        for event in out["events"]:
+            if event.get("api") == "CFE_TBL_Share" and event["effect"] == "api":
+                by_line.setdefault(event["loc"]["line"], set()).add(event["resource"]["key"])
+        self.assertEqual(list(by_line.values()),
+                         [{"OWNER.One", "OWNER.Two"}, {"OWNER.Alp"}, {"OWNER.Fallback"}, {None}])
+        links = {r["resource"]["key"] for r in out["relations"]
+                 if r.get("provider_actor") == "OWNER" and r.get("consumer_actor") == "COPY"
+                 and r["level"] in ("resource_dependency", "required_candidate")}
+        self.assertEqual(links, {"OWNER.One", "OWNER.Two", "OWNER.Fallback"})
 
 
 class FactsDirTests(unittest.TestCase):

@@ -59,3 +59,23 @@
 1. 정답을 만들 판독자(PI 가 정한다).
 2. 독립 평가에 쓸 구성과, 그것을 고를 사람.
 3. 실용성 평가(초기화, 변경 영향, 통합 시나리오)의 구체적인 과제.
+
+## 지점과 자원 키 단위의 구조적 의존성 채점
+
+한 빌드·구성마다 API 범위와 조사할 소스 지점을 먼저 기록한다. 판독자는 도구 출력에 접근하기 전에 후보 지점들을 열거하고 같은 자원에 대해 제공 동작의 결과가 사용 동작의 전제를 충족하는지 판정한다. 같은 자원을 읽기만 하는 쌍과, 잘못된 키나 제공자를 연결한 쌍도 조사 범위에 있으면 음성으로 적는다. 예측된 쌍만 검토하면 도구가 통째로 놓친 관계를 셀 수 없다. 독립 평가에 쓸 대상·판독자는 위 절차로 정한다.
+
+판정 한 건을 JSONL 한 줄에 쓴다. 아래는 형식을 보여 주는 가상 사례다.
+
+```json
+{"provider":{"actor":"A","file":"apps/a/a.c","line":4},"resource":{"type":"osal_countsem","key":"EXAMPLE"},"consumer":{"actor":"B","file":"apps/b/b.c","line":8},"verdict":"dependency","layer":"app-app","evidence":"A가 이 이름으로 세마포어를 생성하고 B가 같은 이름으로 조회한다."}
+```
+
+- `verdict` 는 `dependency`, `no_dependency`, `undecided` 중 하나다. `evidence` 에는 양쪽 소스 및 설정 근거, 상태 또는 판독을 보류한 이유를 기록한다. 층은 `app-app`, `core-app`, `core-core`, `other` 다.
+- 파일은 빌드의 소스 루트 기준 경로, 키는 자원 유형별 문자열 또는 정수를 사용한다. 지점·키가 같은 task·상태·반복 출력은 한 방향의 관계 하나로 센다. 역방향은 따로 판정한다. 기본 이미지의 `off`도 구조적 관계로 출력될 수 있다. 활성 조건과 순서 등급의 정확도는 별도 지표다.
+- `eval/score_relations.py`는 `events.jsonl`과 `relations.jsonl`에서 `resource_dependency`, `required_candidate`를 양성 예측으로 읽는다. `association`, `unknown`만 나온 정답 양성은 미검출이다. 총계·층·자원 유형별 정밀도와 재현율은 **명시적으로 판독 목록에 포함된 쌍**에 대한 값이다. 도구 출력에만 있는 쌍(`unannotated_predictions`)과 지점이 없는 출력 행(`dependency_rows_without_site`)을 별도로 보고한다. 이들이 평가 범위인지 확인하기 전에는 전체 빌드의 정확도로 보고할 수 없다.
+- `*_adjudicated`는 결정된 판정끼리의 분자·분모·비율, `*_lower`와 `*_upper`는 판정 보류 쌍에 각각 가장 불리하거나 유리한 정답을 부여한 결과다. 분모가 0이면 비율은 `null`이다. 미채점 쌍은 이 범위 계산에도 들어가지 않는다.
+
+```sh
+python3 eval/score_relations.py reviewer.jsonl /path/to/run/pipeline > relation_scores.json
+python3 -m unittest discover -s eval -p 'test_*.py'
+```

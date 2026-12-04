@@ -8,6 +8,7 @@ import yaml
 
 from .util import ResdepError
 
+BUFFER_ARGS = ("dst", "src", "default", "dst_size", "src_size")
 KNOWN_ROLES = ("key", "out", "fn", "val")
 KNOWN_VIA = ("handle", "location")
 # Operation vocabulary of the model files (model/README.md, design.md 3.6).
@@ -133,6 +134,7 @@ class Model:
         self.resource_types = {}
         self.apis = {}
         self.value_wrappers = {}
+        self.buffer_transforms = {}
         self.messages = {}
         self.non_api_ops = {}
         self.codes = {}
@@ -173,7 +175,8 @@ class Model:
         self.files.append(base)
         self.meta[base] = data.get("meta")
         for section, store in (("resource_types", self.resource_types), ("apis", self.apis),
-                               ("value_wrappers", self.value_wrappers), ("messages", self.messages)):
+                               ("value_wrappers", self.value_wrappers), ("buffer_transforms", self.buffer_transforms),
+                               ("messages", self.messages)):
             block = data.get(section) or {}
             if not isinstance(block, dict):
                 self.errors.append(f"{base}: '{section}' must be a mapping")
@@ -310,6 +313,10 @@ class Model:
                     item["via"] = a["via"]
                 args.append(item)
             out[name] = {"args": args}
+        if self.buffer_transforms:
+            out["buffer_transforms"] = {
+                name: {k: spec[k] for k in BUFFER_ARGS} for name, spec in self.buffer_transforms.items()
+            }
         return out
 
     # ------------------------------------------------------------------ validation
@@ -477,6 +484,16 @@ class Model:
                     E.append(f"{actx}: key refers to argument {kf['index']} which is not in args")
                 if kf["kind"] in ("text", "none"):
                     W.append(f"{actx}: key is not machine-readable: {al.get('key')!r}")
+
+        for name, spec in self.buffer_transforms.items():
+            ctx = where("buffer_transforms", name)
+            fields = [spec.get(k) for k in BUFFER_ARGS] if isinstance(spec, dict) else []
+            if (len(fields) != len(BUFFER_ARGS) or not all(type(i) is int and i >= 0 for i in fields)
+                    or len(set(fields)) != len(fields)):
+                E.append(f"{ctx}: needs distinct nonnegative argument indexes for {', '.join(BUFFER_ARGS)}")
+            if name in self.apis or "buffer_transforms" in self.apis:
+                E.append(f"{ctx}: buffer helper or section name conflicts with a resource API")
+            evidence_ok(spec, ctx)
 
         for name, spec in self.value_wrappers.items():
             ctx = where("value_wrappers", name)

@@ -51,13 +51,19 @@ struct ApiArg {
   std::string role;
   std::string via; // optional, from the model: "location" means the pointer itself is the key
 };
+// Arguments of a NUL-terminated bounded string copy with an optional fallback.
+struct BufferTransform {
+  unsigned dst, src, fallback, dstSize, srcSize;
+};
+using BufferTransforms = std::map<std::string, BufferTransform>;
+
 struct ApiSpec {
   std::vector<ApiArg> args;
 };
 
 // A write to memory found in the module.
 struct WEvent {
-  enum Kind : uint8_t { Store, ApiOut, Fmt, Copy, Memset, Escape } kind = Store;
+  enum Kind : uint8_t { Store, ApiOut, Fmt, BoundedString, Copy, Memset, Escape } kind = Store;
   Addr dst;
   int64_t size = -1; // bytes written when known
   const llvm::Instruction *inst = nullptr;
@@ -158,6 +164,7 @@ public:
 
   // --- initializers (globals.cpp)
   AVp renderGlobalInit(const llvm::GlobalVariable *GV);
+  AVp renderTableImage(const llvm::GlobalVariable *GV);
   AVp renderConst(const llvm::Constant *C);
 
   // --- call sites (sites.cpp)
@@ -180,6 +187,7 @@ public:
   std::string modName;
   std::map<std::string, ApiSpec> apis;
   Bounds B;
+  BufferTransforms bufferTransforms;
 
   // call graph facts
   std::map<const llvm::Function *, std::vector<const llvm::CallBase *>> callSites;

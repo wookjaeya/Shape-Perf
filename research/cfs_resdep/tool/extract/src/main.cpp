@@ -35,7 +35,8 @@ static int usage(const char *argv0) {
   return 2;
 }
 
-static bool loadApis(const std::string &path, std::map<std::string, ApiSpec> &apis) {
+static bool loadApis(const std::string &path, std::map<std::string, ApiSpec> &apis,
+                     BufferTransforms &transforms) {
   auto buf = MemoryBuffer::getFile(path);
   if (!buf) {
     errs() << "cannot read " << path << "\n";
@@ -55,6 +56,27 @@ static bool loadApis(const std::string &path, std::map<std::string, ApiSpec> &ap
     const json::Object *spec = kv.second.getAsObject();
     if (!spec)
       continue; // entries that are not API objects (comments) are ignored
+    if (kv.first == "buffer_transforms") {
+      for (const auto &entry : *spec) {
+        const auto *t = entry.second.getAsObject();
+        BufferTransform indices{};
+        auto read = [&](StringRef key, unsigned &dst) {
+          auto n = t ? t->getInteger(key) : std::nullopt;
+          if (!n || *n < 0 || static_cast<uint64_t>(*n) > UINT32_MAX)
+            return false;
+          dst = static_cast<unsigned>(*n);
+          return true;
+        };
+        if (!read("dst", indices.dst) || !read("src", indices.src) ||
+            !read("default", indices.fallback) || !read("dst_size", indices.dstSize) ||
+            !read("src_size", indices.srcSize)) {
+          errs() << path << ": invalid bounded string transform for " << entry.first << "\n";
+          return false;
+        }
+        transforms.emplace(entry.first.str(), indices);
+      }
+      continue;
+    }
     ApiSpec s;
     if (const json::Array *args = spec->getArray("args")) {
       for (const json::Value &v : *args) {
@@ -118,7 +140,8 @@ int main(int argc, char **argv) {
   }
 
   std::map<std::string, ApiSpec> apis;
-  if (!loadApis(apisPath, apis))
+  BufferTransforms transforms;
+  if (!loadApis(apisPath, apis, transforms))
     return 1;
 
   auto inBuf = MemoryBuffer::getFile(inPath);
@@ -165,6 +188,7 @@ int main(int argc, char **argv) {
   }
 
   Engine E(*M, modName, std::move(apis), B);
+  E.bufferTransforms = std::move(transforms);
   E.prepare();
 
   std::string functions, calls, apiCalls, flows, globals, params;

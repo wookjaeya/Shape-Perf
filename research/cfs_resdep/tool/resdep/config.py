@@ -10,6 +10,7 @@ IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 # Module roles.
 APP, LIB, CORE, CORE_LIB, SUPPORT, TABLE = "app", "lib", "core", "core-lib", "support", "table"
+PLATFORM = "platform"
 
 
 class Actor:
@@ -39,6 +40,7 @@ class Config:
         self.entries = []
         self.apps = {}
         self.cores = {}
+        self.platform_entries = []
         self.libs = []
         self.module_role = {}
         self.module_owner = {}
@@ -53,7 +55,11 @@ class Config:
 
     def actor_kind(self, name):
         a = self.actor(name)
-        return a.kind if a else None
+        if a:
+            return a.kind
+        if name == PLATFORM and self.platform_entries:
+            return PLATFORM
+        return None
 
     def to_json(self):
         return {
@@ -61,6 +67,7 @@ class Config:
             "apps": [a.to_json() for a in self.apps.values()],
             "core_services": [a.to_json() for a in self.cores.values()],
             "libraries": self.libs,
+            "platform_entries": self.platform_entries,
             "startup_actor": self.startup_actor,
             "module_roles": self.module_role,
             "not_analysed": self.not_analysed,
@@ -172,6 +179,90 @@ def core_services_from_object_table(c, facts, params):
                                                    if (a.origin or {}).get("global") == tab["global"])}
 
 
+def psp_base_entries(facts, modules_json):
+    """Recover platform startup functions from the built PSP's base module list.
+
+    The dispatch contract is CFE_PSP_ModuleInitList in cfe_psp_module.c.
+    It reads each row's API pointer and calls its Init slot, stopping at
+    the first null name and skipping invalid modules.
+    """
+    table_name = "CFE_PSP_BASE_MODULE_LIST"
+    startup = "OS_Application_Startup"
+    init_name = "CFE_PSP_ModuleInit"
+    dispatch = "CFE_PSP_ModuleInitList"
+
+    def definition(name):
+        modules = facts.defined_in.get(name, [])
+        return facts.modules[modules[0]] if len(modules) == 1 else None
+
+    def direct(module, caller, callee):
+        return module and any(not c.get("indirect") and c.get("callee") == callee
+                              for c in module.calls_by_caller.get(caller, []))
+
+    # The OSAL BSP can also define a weak default startup function. The
+    # platform implementation and its dispatcher must both be in the PSP.
+    startup_modules = [m for m in facts.defined_in.get(startup, [])
+                       if modules_json.get(m, {}).get("kind") == "psp"]
+    init_module = definition(init_name)
+    dispatcher = definition(dispatch)
+    if (len(startup_modules) != 1 or not init_module or not dispatcher
+            or any(modules_json.get(m.name, {}).get("kind") != "psp" for m in (init_module, dispatcher))
+            or not direct(facts.modules[startup_modules[0]], startup, init_name)
+            or not direct(init_module, init_name, dispatch)):
+        return
+
+    def uses_init_slot(target):
+        if target.get("cut"):
+            return False
+        if target.get("k") == "phi":
+            return any(uses_init_slot(a) for a in target.get("alts", []))
+        loc = target.get("loc", {})
+        base = loc.get("base")
+        if target.get("k") != "load" or loc.get("path") != [{"field": 2}]:
+            return False
+        if not isinstance(base, dict) or base.get("k") != "load" or base.get("cut"):
+            return False
+        ref = base.get("loc", {})
+        path = ref.get("path", [])
+        return (ref.get("base") == "@" + table_name and len(path) == 2
+                and path[0].get("index") == "*" and path[1] == {"field": 1})
+
+    sites = [c.get("site") for c in dispatcher.calls_by_caller.get(dispatch, [])
+             if c.get("indirect") and uses_init_slot(c.get("target") or {})]
+    if len(sites) != 1:
+        return
+
+    def constant_global(name):
+        globals_ = [(m, m.globals[name]) for m in facts.modules.values()
+                    if name in m.globals and m.globals[name].get("init")]
+        if len(globals_) == 1 and globals_[0][1].get("constant"):
+            return globals_[0]
+        return None, {}
+
+    table_module, table = constant_global(table_name)
+    for row, entry, _ in object_table_rows(table.get("init")):
+        name = struct_field(entry, 0) or {}
+        if name.get("k") != "str" or not name.get("v"):
+            break  # the list is terminated by a null name
+        api_ptr = struct_field(entry, 1) or {}
+        loc = api_ptr.get("loc", {})
+        symbol = loc.get("base")
+        if (api_ptr.get("k") != "addr" or api_ptr.get("cut") or loc.get("path")
+                or not isinstance(symbol, str) or not symbol.startswith("@")):
+            continue
+        api_module, api = constant_global(symbol[1:])
+        module_type = struct_field(api.get("init"), 0) or {}
+        init = struct_field(api.get("init"), 2) or {}
+        if module_type.get("k") != "int" or not module_type.get("v") or init.get("k") != "fn" or init.get("cut"):
+            continue
+        fn = init.get("v")
+        owner = api_module if fn in api_module.functions else definition(fn)
+        if owner:
+            yield {"module": owner.name, "entry": fn, "origin": {
+                "global": table_name, "module": table_module.name, "row": row, "name": name["v"],
+                "api_global": symbol[1:], "api_module": api_module.name, "dispatch_site": sites[0]}}
+
+
 def build_config(entries, modules_json, facts, model, params, not_analysed=None):
     c = Config()
     not_analysed = not_analysed or {}
@@ -274,4 +365,10 @@ def build_config(entries, modules_json, facts, model, params, not_analysed=None)
     else:
         c.problems.append({"what": "start-up actor not determined from the model",
                            "detail": f"actors of startup-script operations: {sorted(actors)}"})
+    platform_entries = list(psp_base_entries(facts, modules_json))
+    if platform_entries:
+        if c.actor(PLATFORM):
+            c.problems.append({"what": "platform actor name collides with a configured application", "actor": PLATFORM})
+        else:
+            c.platform_entries = platform_entries
     return c

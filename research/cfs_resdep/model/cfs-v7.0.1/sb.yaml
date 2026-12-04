@@ -1056,6 +1056,16 @@ apis:
     evidence:
       - "cfe/modules/msg/fsw/src/cfe_msg_msgid_v1.c:34-47"
 
+# These helpers write buffers but do not create resource-access events.
+buffer_transforms:
+  CFE_SB_MessageStringGet:
+    dst: 0
+    src: 1
+    default: 2
+    dst_size: 3
+    src_size: 4
+    evidence: ["cfe/modules/sb/fsw/src/cfe_sb_util.c:131-178"]
+
 codes:
   CFE_EVS_APP_ILLEGAL_APP_ID: {value: -1040187389, hex: "0xc2000003", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:267"]}
   CFE_EVS_APP_NOT_REGISTERED: {value: -1040187390, hex: "0xc2000002", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:258"]}

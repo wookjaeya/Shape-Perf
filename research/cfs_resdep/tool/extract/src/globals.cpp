@@ -1,7 +1,9 @@
 // Rendering of global initializers as nested value trees.
 #include "engine.h"
 
+#include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/IR/Constants.h"
+#include "llvm/IR/DebugInfoMetadata.h"
 
 using namespace llvm;
 
@@ -211,6 +213,62 @@ AVp Engine::renderConst(const Constant *C) {
 
 AVp Engine::renderGlobalInit(const GlobalVariable *GV) {
   return renderConst(GV->getInitializer());
+}
+
+AVp Engine::renderTableImage(const GlobalVariable *GV) {
+  const Constant *init = GV->getInitializer();
+  auto *layoutType = dyn_cast<StructType>(init->getType());
+  if (!layoutType || !layoutType->isLiteral() || init->isNullValue())
+    return renderConst(init);
+
+  SmallVector<DIGlobalVariableExpression *, 1> debug;
+  GV->getDebugInfo(debug);
+  const DIType *decl = debug.size() == 1 ? debug.front()->getVariable()->getType() : nullptr;
+  while (const auto *derived = dyn_cast_or_null<DIDerivedType>(decl)) {
+    if (derived->getTag() != dwarf::DW_TAG_typedef && derived->getTag() != dwarf::DW_TAG_const_type)
+      break;
+    decl = derived->getBaseType();
+  }
+  const auto *record = dyn_cast_or_null<DICompositeType>(decl);
+  if (!record || record->getTag() != dwarf::DW_TAG_structure_type ||
+      record->getSizeInBits() != DL.getTypeAllocSizeInBits(layoutType))
+    return renderConst(init);
+
+  // Clang can materialize padding in an anonymous IR structure when a
+  // partially initialized array changes the enclosing initializer's type.
+  // Keep a source field only when both offset and stored width agree.
+  const auto *layout = DL.getStructLayout(layoutType);
+  std::vector<const Constant *> fields;
+  unsigned element = 0;
+  for (const DINode *node : record->getElements()) {
+    const auto *member = dyn_cast<DIDerivedType>(node);
+    if (!member || member->getTag() != dwarf::DW_TAG_member || member->isBitField())
+      return renderConst(init);
+    while (element < layoutType->getNumElements() &&
+           layout->getElementOffsetInBits(element) < member->getOffsetInBits()) {
+      if (!isa_and_nonnull<UndefValue>(init->getAggregateElement(element++)))
+        return renderConst(init);
+    }
+    if (element == layoutType->getNumElements() ||
+        layout->getElementOffsetInBits(element) != member->getOffsetInBits() ||
+        DL.getTypeStoreSizeInBits(layoutType->getElementType(element)) != member->getSizeInBits())
+      return renderConst(init);
+    const Constant *field = init->getAggregateElement(element++);
+    if (!field)
+      return renderConst(init);
+    fields.push_back(field);
+  }
+  if (fields.empty() || fields.size() == layoutType->getNumElements())
+    return renderConst(init);
+  for (; element < layoutType->getNumElements(); ++element)
+    if (!isa_and_nonnull<UndefValue>(init->getAggregateElement(element)))
+      return renderConst(init);
+
+  auto result = std::make_shared<AV>();
+  result->k = AV::Struct;
+  for (const Constant *field : fields)
+    result->kids.push_back(renderConst(field));
+  return result;
 }
 
 } // namespace resdep

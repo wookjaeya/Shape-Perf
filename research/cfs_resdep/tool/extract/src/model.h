@@ -70,7 +70,7 @@ using AVp = std::shared_ptr<const AV>;
 
 // One writer of a location.
 struct Src {
-  enum Kind : uint8_t { Init, Store, ApiOut, Fmt, CopyFrom, PassedTo } kind = Store;
+  enum Kind : uint8_t { Init, Store, ApiOut, Fmt, BoundedString, CopyFrom, PassedTo } kind = Store;
   AVp value;              // Init, Store, CopyFrom
   std::string text;       // ApiOut: call id, Fmt: format string, PassedTo: callee
   bool hasFmt = false;    // Fmt: the format string is a known constant

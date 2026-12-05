@@ -31,12 +31,16 @@ static int usage(const char *argv0) {
   errs() << "usage: " << argv0
          << " --module <name> --apis <apis.json> --in <module.bc> --out <facts.json>\n"
             "       [--max-depth N] [--guard-depth N] [--max-alts N] [--max-nodes N]"
-            " [--zero-run N] [--indirect-target-rule exact|module]\n";
+            " [--zero-run N] [--indirect-target-rule exact|module] [--build-symbols <file>]\n"
+            "       [--member-extent-unsummarised not_applied|handoff_applied|applied]\n"
+            "       " << argv0
+         << " --list-symbols --module <name> --in <module.bc> --out <symbols.json> [--apis <apis.json>]\n";
   return 2;
 }
 
 static bool loadApis(const std::string &path, std::map<std::string, ApiSpec> &apis,
-                     BufferTransforms &transforms) {
+                     BufferTransforms &transforms, PrintModel &pm, MessageSizeModel *msgSize = nullptr) {
+  std::map<std::string, unsigned> &printers = pm.printers;
   auto buf = MemoryBuffer::getFile(path);
   if (!buf) {
     errs() << "cannot read " << path << "\n";
@@ -56,6 +60,75 @@ static bool loadApis(const std::string &path, std::map<std::string, ApiSpec> &ap
     const json::Object *spec = kv.second.getAsObject();
     if (!spec)
       continue; // entries that are not API objects (comments) are ignored
+    if (kv.first == "format_functions" || kv.first == "read_only_functions") {
+      // functions that format into a buffer, and functions that only read strings (design.md 5, G3)
+      for (const auto &entry : *spec) {
+        const auto *t = entry.second.getAsObject();
+        if (!t) {
+          errs() << path << ": invalid " << kv.first << " entry " << entry.first << "\n";
+          return false;
+        }
+        if (kv.first == "format_functions") {
+          auto d = t->getInteger("destination"), f = t->getInteger("format");
+          if (!d || !f || *d < 0 || *f < 0) {
+            errs() << path << ": invalid format function " << entry.first << "\n";
+            return false;
+          }
+          pm.formatters[entry.first.str()] = {(unsigned)*d, (unsigned)*f};
+        } else if (const json::Array *a = t->getArray("args")) {
+          for (const json::Value &x : *a)
+            if (auto n = x.getAsInteger(); n && *n >= 0)
+              pm.readOnly[entry.first.str()].insert((unsigned)*n);
+        }
+      }
+      continue;
+    }
+    if (kv.first == "message_size") {
+      // the size field of a message header (design.md 5): used by the member-extent judgment
+      if (msgSize) {
+        msgSize->known = true;
+        msgSize->fieldOffset = spec->getInteger("field_offset").value_or(-1);
+        msgSize->fieldBytes = spec->getInteger("field_bytes").value_or(0);
+        msgSize->sizeOffset = spec->getInteger("size_offset").value_or(0);
+        msgSize->fieldMax = spec->getInteger("field_max").value_or(0);
+        if (msgSize->fieldOffset < 0 || (msgSize->fieldBytes != 1 && msgSize->fieldBytes != 2 && msgSize->fieldBytes != 4)) {
+          errs() << path << ": invalid message_size\n";
+          return false;
+        }
+        if (const json::Object *sb = spec->getObject("set_by"))
+          for (const auto &e : *sb)
+            if (const json::Object *o = e.second.getAsObject())
+              msgSize->setBy[e.first.str()] = {(unsigned)o->getInteger("message_arg").value_or(0),
+                                                (unsigned)o->getInteger("size_arg").value_or(0)};
+        if (const json::Object *cb = spec->getObject("copies_by_size"))
+          for (const auto &e : *cb)
+            if (const json::Object *o = e.second.getAsObject()) {
+              MessageSizeModel::Copier c;
+              c.messageArg = (unsigned)o->getInteger("message_arg").value_or(0);
+              c.readsOnly = o->getBoolean("reads_only").value_or(false);
+              if (const json::Array *a = o->getArray("sites"))
+                for (const json::Value &x : *a)
+                  if (auto s = x.getAsString())
+                    c.sites.insert(s->str());
+              msgSize->copiesBySize[e.first.str()] = std::move(c);
+            }
+      }
+      continue;
+    }
+    if (kv.first == "print_functions") {
+      // message and log printing functions: the index of the format argument; the
+      // arguments after it are only formatted (design.md 5, the reach summaries)
+      for (const auto &entry : *spec) {
+        const auto *t = entry.second.getAsObject();
+        auto n = t ? t->getInteger("format") : std::nullopt;
+        if (!n || *n < 0 || static_cast<uint64_t>(*n) > UINT32_MAX) {
+          errs() << path << ": invalid print function " << entry.first << "\n";
+          return false;
+        }
+        printers[entry.first.str()] = static_cast<unsigned>(*n);
+      }
+      continue;
+    }
     if (kv.first == "buffer_transforms") {
       for (const auto &entry : *spec) {
         const auto *t = entry.second.getAsObject();
@@ -94,6 +167,8 @@ static bool loadApis(const std::string &path, std::map<std::string, ApiSpec> &ap
         arg.role = role->str();
         if (auto via = a->getString("via"))
           arg.via = via->str();
+        if (auto ext = a->getInteger("extent_arg"); ext && *ext >= 0 && *ext < 64)
+          arg.extentArg = static_cast<int>(*ext);
         s.args.push_back(arg);
       }
     }
@@ -104,9 +179,30 @@ static bool loadApis(const std::string &path, std::map<std::string, ApiSpec> &ap
   return true;
 }
 
+static int writeOut(const std::string &outPath, const std::string &out) {
+  std::error_code EC;
+  // Module names may contain '/' (tables/<name>): create the directory.
+  StringRef outDir = sys::path::parent_path(outPath);
+  if (!outDir.empty())
+    if ((EC = sys::fs::create_directories(outDir))) {
+      errs() << "cannot create " << outDir << ": " << EC.message() << "\n";
+      return 1;
+    }
+  raw_fd_ostream os(outPath, EC);
+  if (EC) {
+    errs() << "cannot write " << outPath << ": " << EC.message() << "\n";
+    return 1;
+  }
+  os << out;
+  return 0;
+}
+
 int main(int argc, char **argv) {
   std::string modName, apisPath, inPath, outPath;
   std::string indirectRule = "exact";
+  std::string buildSymbols;
+  std::string memberUnsummarised = "not_applied";
+  bool listSymbols = false;
   Bounds B;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
@@ -132,10 +228,16 @@ int main(int argc, char **argv) {
       B.zeroRun = std::atoi(v);
     else if (a == "--indirect-target-rule" && (v = next()))
       indirectRule = v;
+    else if (a == "--member-extent-unsummarised" && (v = next()))
+      memberUnsummarised = v;
+    else if (a == "--build-symbols" && (v = next()))
+      buildSymbols = v;
+    else if (a == "--list-symbols")
+      listSymbols = true;
     else
       return usage(argv[0]);
   }
-  if (modName.empty() || apisPath.empty() || inPath.empty() || outPath.empty())
+  if (modName.empty() || inPath.empty() || outPath.empty() || (apisPath.empty() && !listSymbols))
     return usage(argv[0]);
   if (B.maxDepth < 1 || B.guardDepth < 0 || B.maxAlts < 1 || B.maxNodes < 1 || B.zeroRun < 1) {
     errs() << "bounds must be positive\n";
@@ -145,10 +247,17 @@ int main(int argc, char **argv) {
     errs() << "--indirect-target-rule must be exact or module\n";
     return 2;
   }
+  if (memberUnsummarised != "not_applied" && memberUnsummarised != "handoff_applied" &&
+      memberUnsummarised != "applied") {
+    errs() << "--member-extent-unsummarised must be not_applied, handoff_applied or applied\n";
+    return 2;
+  }
 
   std::map<std::string, ApiSpec> apis;
   BufferTransforms transforms;
-  if (!loadApis(apisPath, apis, transforms))
+  PrintModel printModel;
+  MessageSizeModel msgSize;
+  if (!apisPath.empty() && !loadApis(apisPath, apis, transforms, printModel, &msgSize))
     return 1;
 
   auto inBuf = MemoryBuffer::getFile(inPath);
@@ -194,9 +303,26 @@ int main(int argc, char **argv) {
     return 1;
   }
 
+  if (listSymbols) {
+    std::string out;
+    writeModuleSymbols(*M, modName, printModel, out);
+    return writeOut(outPath, out);
+  }
+
   Engine E(*M, modName, std::move(apis), B);
   E.bufferTransforms = std::move(transforms);
+  E.msgSize = std::move(msgSize);
   E.indirectRule = indirectRule;
+  E.memberUnsummarised = memberUnsummarised;
+  if (!buildSymbols.empty()) {
+    std::string err;
+    if (!E.loadBuildSymbols(buildSymbols, err)) {
+      errs() << err << "\n";
+      return 1;
+    }
+  } else {
+    E.closedWorld.why = "no build symbol list given";
+  }
   E.prepare();
 
   std::string functions, calls, apiCalls, flows, globals, params;
@@ -227,19 +353,5 @@ int main(int argc, char **argv) {
   out += "},\n" + params + ",\n" + functions + ",\n" + calls + ",\n" + apiCalls + ",\n" + globals +
          ",\n" + flows + ",\n" + stores + "\n}\n";
 
-  std::error_code EC;
-  // Module names may contain '/' (tables/<name>): create the directory.
-  StringRef outDir = sys::path::parent_path(outPath);
-  if (!outDir.empty())
-    if ((EC = sys::fs::create_directories(outDir))) {
-      errs() << "cannot create " << outDir << ": " << EC.message() << "\n";
-      return 1;
-    }
-  raw_fd_ostream os(outPath, EC);
-  if (EC) {
-    errs() << "cannot write " << outPath << ": " << EC.message() << "\n";
-    return 1;
-  }
-  os << out;
-  return 0;
+  return writeOut(outPath, out);
 }

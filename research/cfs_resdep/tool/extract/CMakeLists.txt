@@ -23,6 +23,8 @@ add_executable(resdep-extract
   src/index.cpp
   src/sites.cpp
   src/globals.cpp
+  src/symbols.cpp
+  src/member.cpp
 )
 
 target_include_directories(resdep-extract SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})

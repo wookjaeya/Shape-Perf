@@ -25,6 +25,7 @@ cFE 와 OSAL 의 공개 API 가 자원에 무엇을 하는지 적은 자료다. 
 | `sb.yaml` | Software Bus, 메시지 ID 를 다루는 CFE_MSG 함수 | `sb_pipe`, `sb_route`, `sb_service` | 14 |
 | `osal.yaml` | 이름으로 찾는 OSAL 객체 | `osal_queue`, `osal_binsem`, `osal_countsem`, `osal_mutex`, `osal_task`, `osal_timebase`, `osal_timer` | 34 |
 | `es.yaml` | Executive Services | `es_app`, `es_lib`, `es_system_state`, `cds` | 20 |
+| `evs.yaml` | Event Services 의 메시지 찍기 함수만(`print_functions`) | | 0 |
 | `check_model.py` | 모델을 대상 소스와 대조하는 검사 | | |
 
 ## 읽는 법
@@ -37,6 +38,7 @@ cFE 와 OSAL 의 공개 API 가 자원에 무엇을 하는지 적은 자료다. 
 - `also`: 한 호출이 다른 자원에도 미치는 효과다(파이프를 만들면 같은 이름의 OSAL 큐가 생긴다 등).
 - `side_effects`: 호출이 일으키는 송신, 콜백, 이벤트다. 콜백과 함수 인자는 어느 문맥에서 도는지(`runs_in`)를 적는다.
 - `non_api_ops`: 앱의 API 호출이 아닌 동작이다. 코어 기동, 시작 스크립트의 항목, 지상 명령, 앱을 지울 때의 정리가 여기에 든다. 앱 기록(`es_app`)을 만드는 것은 시작 스크립트의 항목이다.
+- `print_functions`: 메시지와 기록을 찍는 함수다(`evs.yaml` 의 셋, `es.yaml` 의 `CFE_ES_WriteToSysLog`, `osal.yaml` 의 `OS_printf`). `format` 은 서식 인자의 번호(원형의 `OS_PRINTF` 속성)이고, 그 뒤의 가변 인자는 메시지 글로 서식화된다(`vsnprintf` 로 지역 버퍼나 메시지의 글 칸에 쓴다). `vsnprintf` 가 인자를 포인터로 따라가는 것은 `%s`(읽음)와 `%n`(씀)뿐이고, 정수 변환으로 찍는 인자는 서식화될 뿐이다. 근거는 원형과 구현이다. 추출기의 요약은 주소를 정수로 바꾸어 이 함수로 찍기만 하고 상수 서식이 그 인자를 정수 변환으로 찍는 것을 메모리에 닿지 않는 것으로 본다(`docs/design.md` 5 절). 인자와 변환의 짝은 순서로 정하므로, 서식의 변환이 모두 C 의 변환이고 인자마다 그 변환이 받는 종류일 때만이다(3.12 절). `check_model.py` 는 인용한 헤더 범위에서 그 함수 이름의 원형(이름이 한 낱말로 맞고 `;` 까지)에 `OS_PRINTF(format + 1, format + 2)` 가 붙었는지 본다.
 - `codes`: 파일에 나온 상태 코드의 값이다. 헤더에서 기계적으로 뽑는다.
 
 ## 검사
@@ -50,6 +52,7 @@ python3 model/cfs-v7.0.1/check_model.py model/cfs-v7.0.1 <번들 뿌리>
 - `evidence` 의 파일과 줄이 대상 소스에 있는지, API 항목이 그 함수의 정의가 든 범위를 인용했는지 본다.
 - 항목에 적은 상태 코드, 이벤트 ID, 매크로, 카운터가 그 항목이나 그것을 품은 항목이 인용한 줄에 나오는지 본다.
 - 상태 코드의 값이 헤더와 같은지 본다. `--fix-codes` 를 주면 `codes` 를 헤더에서 다시 만든다.
+- 찍기 함수마다 `format` 이 0 이상의 정수이고, 인용한 헤더 줄에 그 원형과 `OS_PRINTF(format + 1, format + 2)` 가 있고, 인용한 `.c` 범위에 그 함수의 정의가 있는지 본다.
 
 ## v0 에 없는 것
 

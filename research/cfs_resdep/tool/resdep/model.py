@@ -135,6 +135,10 @@ class Model:
         self.apis = {}
         self.value_wrappers = {}
         self.buffer_transforms = {}
+        self.print_functions = {}
+        self.format_functions = {}     # functions that format into a buffer (design.md 5, G3)
+        self.read_only_functions = {}  # functions that only read the strings they get (design.md 5, G3)
+        self.message_size = None  # (file, spec): the size field of a message header (design.md 5)
         self.messages = {}
         self.non_api_ops = {}
         self.codes = {}
@@ -176,7 +180,9 @@ class Model:
         self.meta[base] = data.get("meta")
         for section, store in (("resource_types", self.resource_types), ("apis", self.apis),
                                ("value_wrappers", self.value_wrappers), ("buffer_transforms", self.buffer_transforms),
-                               ("messages", self.messages)):
+                               ("print_functions", self.print_functions), ("messages", self.messages),
+                               ("format_functions", self.format_functions),
+                               ("read_only_functions", self.read_only_functions)):
             block = data.get(section) or {}
             if not isinstance(block, dict):
                 self.errors.append(f"{base}: '{section}' must be a mapping")
@@ -187,6 +193,11 @@ class Model:
                     continue
                 store[name] = spec
                 self.where[(section, name)] = base
+        if data.get("message_size") is not None:
+            if self.message_size is not None:
+                self.errors.append(f"{base}: message_size is also defined in {self.message_size[0]}")
+            else:
+                self.message_size = (base, data["message_size"])
         for t, rt in (data.get("resource_types") or {}).items():
             if isinstance(rt, dict):
                 for n, op in (rt.get("non_api_ops") or {}).items():
@@ -311,12 +322,38 @@ class Model:
                 item = {"index": a.get("index"), "role": a.get("role")}
                 if a.get("via"):
                     item["via"] = a["via"]
+                if a.get("extent_arg") is not None:
+                    item["extent_arg"] = a["extent_arg"]
                 args.append(item)
             out[name] = {"args": args}
         if self.buffer_transforms:
             out["buffer_transforms"] = {
                 name: {k: spec[k] for k in BUFFER_ARGS} for name, spec in self.buffer_transforms.items()
             }
+        # message and log printing functions: the extractor's reach summaries take an address converted to an
+        # integer that is only formatted by one of them as touching no memory (design.md 5)
+        if self.print_functions:
+            out["print_functions"] = {name: {"format": spec["format"]}
+                                      for name, spec in sorted(self.print_functions.items())}
+        # functions that format into a buffer and functions that only read strings (design.md 5)
+        if self.format_functions:
+            out["format_functions"] = {n: {k: s[k] for k in ("destination", "size", "format")}
+                                       for n, s in sorted(self.format_functions.items())}
+        if self.read_only_functions:
+            out["read_only_functions"] = {n: {"args": list(s["args"])}
+                                          for n, s in sorted(self.read_only_functions.items())}
+        # the size field of a message header, its setters and the functions that copy as many bytes of a message
+        # as it gives: the extractor uses them at a call where the size is shown (design.md 5)
+        if self.message_size is not None:
+            ms = self.message_size[1]
+            out["message_size"] = {
+                "field_offset": ms["field"]["offset"], "field_bytes": ms["field"]["bytes"],
+                "size_offset": ms["size_offset"], "field_max": ms["field_max"],
+                "set_by": {n: {"message_arg": s["message_arg"], "size_arg": s["size_arg"]}
+                           for n, s in sorted((ms.get("set_by") or {}).items())},
+                "copies_by_size": {n: {"message_arg": s["message_arg"], "reads_only": bool(s.get("reads_only")),
+                                       "sites": list(s.get("sites") or [])}
+                                   for n, s in sorted((ms.get("copies_by_size") or {}).items())}}
         return out
 
     # ------------------------------------------------------------------ validation
@@ -459,6 +496,18 @@ class Model:
                 if a.get("role") == "fn":
                     if a.get("runs_in") not in KNOWN_RUNS_IN:
                         E.append(f"{actx}: role fn needs runs_in in {KNOWN_RUNS_IN}, found {a.get('runs_in')!r}")
+            # extent_arg: the bytes the function touches through a pointer argument are [0, value of the argument
+            # extent_arg) (design.md 5, member extent: a call to a function with no code in the build whose size is
+            # larger than the member is not under the assumption)
+            by_index = {a.get("index"): a for a in args or [] if isinstance(a, dict)}
+            for a in args or []:
+                if not isinstance(a, dict) or "extent_arg" not in a:
+                    continue
+                actx = f"{ctx}.args[{a.get('index')}]"
+                k = a["extent_arg"]
+                if type(k) is not int or k == a.get("index") or k not in by_index or \
+                        "size" not in str(by_index[k].get("what") or ""):
+                    E.append(f"{actx}: extent_arg must be the index of another argument whose 'what' is a size")
             if self.primary_key(name)["kind"] == "none":
                 E.append(f"{ctx}: no key (a key argument, key_from: caller or key_const)")
             b = spec.get("binds")
@@ -494,6 +543,58 @@ class Model:
             if name in self.apis or "buffer_transforms" in self.apis:
                 E.append(f"{ctx}: buffer helper or section name conflicts with a resource API")
             evidence_ok(spec, ctx)
+
+        for name, spec in self.print_functions.items():
+            ctx = where("print_functions", name)
+            if not isinstance(spec, dict) or type(spec.get("format")) is not int or spec["format"] < 0:
+                E.append(f"{ctx}: needs a nonnegative integer 'format'")
+            if name in self.apis or name in ("buffer_transforms", "print_functions"):
+                E.append(f"{ctx}: printing function name conflicts with a resource API or a section name")
+            evidence_ok(spec, ctx)
+
+        def standard_ok(spec, ctx):
+            st = spec.get("standard") if isinstance(spec, dict) else None
+            if not isinstance(st, list) or not st or not all(isinstance(x, str) and re.match(r"^C11 [\d.]+$", x)
+                                                             for x in st):
+                E.append(f"{ctx}: needs 'standard', a list of sections such as 'C11 7.21.6.5'")
+        for name, spec in self.format_functions.items():
+            ctx = where("format_functions", name)
+            idx = [spec.get(k) for k in ("destination", "size", "format")] if isinstance(spec, dict) else []
+            if len(idx) != 3 or not all(type(i) is int and i >= 0 for i in idx) or len(set(idx)) != 3:
+                E.append(f"{ctx}: needs distinct nonnegative destination, size and format")
+            if name in self.apis or name in self.print_functions:
+                E.append(f"{ctx}: also a resource API or a printing function")
+            standard_ok(spec, ctx)
+        for name, spec in self.read_only_functions.items():
+            ctx = where("read_only_functions", name)
+            if not isinstance(spec, dict) or not isinstance(spec.get("args"), list) or not spec["args"] or \
+                    not all(type(i) is int and i >= 0 for i in spec["args"]):
+                E.append(f"{ctx}: needs 'args', a list of nonnegative argument indexes")
+            standard_ok(spec, ctx)
+        if self.message_size is not None:
+            base, ms = self.message_size
+            ctx = f"{base}: message_size"
+            ok = isinstance(ms, dict) and isinstance(ms.get("field"), dict)
+            nonneg = lambda v: type(v) is int and v >= 0
+            if not ok or not all(nonneg(ms["field"].get(k)) for k in ("offset", "bytes")) or \
+                    ms["field"]["bytes"] not in (1, 2, 4) or not nonneg(ms.get("size_offset")) or \
+                    not nonneg(ms.get("field_max")):
+                E.append(f"{ctx}: needs field {{offset, bytes (1, 2 or 4)}}, size_offset and field_max")
+            else:
+                evidence_ok(ms, ctx)
+                for n, s in (ms.get("set_by") or {}).items():
+                    if not isinstance(s, dict) or not nonneg(s.get("message_arg")) or not nonneg(s.get("size_arg")):
+                        E.append(f"{ctx}.set_by.{n}: needs message_arg and size_arg")
+                    else:
+                        evidence_ok(s, f"{ctx}.set_by.{n}")
+                for n, s in (ms.get("copies_by_size") or {}).items():
+                    if not isinstance(s, dict) or not nonneg(s.get("message_arg")) or not s.get("sites") or \
+                            not all(isinstance(x, str) and re.match(r"^[\w./+-]+:\d+$", x) for x in s["sites"]):
+                        E.append(f"{ctx}.copies_by_size.{n}: needs message_arg and sites (path:line)")
+                    else:
+                        evidence_ok(s, f"{ctx}.copies_by_size.{n}")
+                if not ms.get("set_by") or not ms.get("copies_by_size"):
+                    E.append(f"{ctx}: needs set_by and copies_by_size")
 
         for name, spec in self.value_wrappers.items():
             ctx = where("value_wrappers", name)

@@ -775,6 +775,8 @@ PVs Engine::paramPtr(const Argument *A, Frame *fr, int rem) {
     auto it = fr->pv.find(idx);
     if (it != fr->pv.end())
       return it->second;
+    if (!fr->call)
+      return paramPtr(A, nullptr, rem); // a frame that binds some parameters only (keyAt)
     PVs r;
     if (idx < fr->call->arg_size())
       r = evalPtr(fr->call->getArgOperand(idx), fr->parent, fr->rem);
@@ -795,6 +797,11 @@ PVs Engine::paramPtr(const Argument *A, Frame *fr, int rem) {
     for (const CallBase *CB : cs->second) {
       if (idx >= CB->arg_size())
         continue;
+      if (const Pin *pin = pinOf(CB, F, idx)) {
+        // a receiver-selected callback: the receiver is one of the rows that hold F
+        out.insert(out.end(), pin->rows.begin(), pin->rows.end());
+        continue;
+      }
       PVs r = evalPtr(CB->getArgOperand(idx), nullptr, rem - 1);
       stripPVs(r, keepOfCaller(CB, F));
       out.insert(out.end(), r.begin(), r.end());

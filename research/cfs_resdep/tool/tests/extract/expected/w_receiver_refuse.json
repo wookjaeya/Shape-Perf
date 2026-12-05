@@ -1,0 +1,29 @@
+{
+ "fixture": "w_receiver_refuse.c",
+ "module": "w",
+ "checks": [
+  {"note": "pointer and counter start at different rows: bound, not pinned",
+   "section": "calls", "where": {"caller": "Dispatch1", "indirect": true},
+   "match": {"bound": ["ShiftA", "ShiftB"], "pinned": {"$absent": true},
+             "not_pinned": [{"fn": "ShiftA", "why": "a copy whose source row is not shown to be the destination row"},
+                            {"fn": "ShiftB", "why": "a copy whose source row is not shown to be the destination row"}]}},
+  {"note": "the unpinned handler reads the name of every copied row",
+   "section": "api_calls", "where": {"caller": "ShiftA"},
+   "match": {"args": {"$contains": [{"index": 1, "value": {"k": "load", "from": {"$contains": [
+       {"copy_from": {"k": "phi", "alts": [{"k": "str", "v": "OWNER.SA"}, {"k": "str", "v": "OWNER.SB"}]}, "fn": "memcpy"}]}}}]}}},
+  {"note": "rows chosen by two run-time values: bound, not pinned",
+   "section": "calls", "where": {"caller": "Dispatch2", "indirect": true},
+   "match": {"bound": ["TimeA", "TimeB"], "pinned": {"$absent": true},
+             "not_pinned": [{"fn": "TimeA", "why": "a copy whose source row is not shown to be the destination row"},
+                            {"fn": "TimeB", "why": "a copy whose source row is not shown to be the destination row"}]}},
+  {"note": "the handler stored into a row that is not known: bound, not pinned",
+   "section": "calls", "where": {"caller": "Dispatch3", "indirect": true},
+   "match": {"bound": ["StoreA"], "pinned": {"$absent": true},
+             "not_pinned": [{"fn": "StoreA", "why": "a store of the function at a row that is not known"}]}},
+  {"top": {"params": {"indirect_calls": {"sites": 3, "indirect_sites_bound": 3, "receiver_selected": 3,
+                                         "receiver_pinned": 0, "receiver_not_pinned": 5,
+                                         "receiver_not_pinned_by_reason": {
+                                           "a copy whose source row is not shown to be the destination row": 4,
+                                           "a store of the function at a row that is not known": 1}}}}}
+ ]
+}

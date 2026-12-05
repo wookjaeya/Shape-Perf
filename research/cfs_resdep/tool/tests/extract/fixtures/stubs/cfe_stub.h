@@ -44,6 +44,7 @@ void  ProcessResource(uint32 id);
 void  ProcessTable(CFE_TBL_Handle_t handle);
 
 int   snprintf(char *str, unsigned long size, const char *format, ...);
+CFE_Status_t CFE_EVS_SendEvent(uint16 EventID, uint16 EventType, const char *Spec, ...);
 char *strncpy(char *dest, const char *src, unsigned long n);
 
 static inline CFE_SB_MsgId_t CFE_SB_ValueToMsgId(uint32 MsgIdValue)

@@ -11,10 +11,10 @@
    "section": "api_calls", "where": {"api": "CFE_TBL_Register", "caller": "InitIndexed"},
    "match": {"args": {"$contains": [{"index": 1, "value": {"k": "load", "from": {"$contains": [
        {"copy_from": {"k": "phi", "alts": [{"k": "str", "v": "ResA"}, {"k": "str", "v": "ResB"}, {"k": "str", "v": "ResC"}]}}]}}}]}}},
-  {"note": "a copy into some row covers a read of the constant row 1 (no row is pinned: every source row)",
+  {"note": "a copy into some row covers a read of the constant row 1; the copy's two variable rows are one counter, so row 1 is a copy of source row 1 only",
    "section": "api_calls", "where": {"api": "CFE_TBL_Share", "caller": "InitIndexed"},
    "match": {"args": {"$contains": [{"index": 1, "value": {"k": "load", "loc": {"base": "@G", "path": [{"field": 2}, {"index": 1}, {"field": 1}]},
-       "from": {"$contains": [{"copy_from": {"k": "phi", "alts": [{"k": "str", "v": "ResA"}, {"k": "str", "v": "ResB"}, {"k": "str", "v": "ResC"}]}}]}}}]}}},
+       "from": [{"init": {"$any": true}}, {"copy_from": {"k": "str", "v": "ResB"}, "fn": "memcpy"}]}}]}}},
   {"note": "rows of another type: the read inside the copied row does not know its distance into the source; the value is unknown",
    "section": "api_calls", "where": {"api": "CFE_TBL_Register", "caller": "InitOne"},
    "match": {"args": {"$contains": [{"index": 1, "value": {"k": "load", "from": {"$contains": [
@@ -31,6 +31,6 @@
    "section": "api_calls", "where": {"caller": "ReadUntyped"},
    "match": {"args": {"$contains": [{"index": 1, "value": {"k": "load", "from": [{"init": {"$any": true}},
        {"copy_from": {"k": "unknown", "why": "copy of a whole object read inside it at a distance not known"}, "fn": "memcpy", "scope": "enclosing"}]}}]}}},
-  {"top": {"params": {"copy_offset_lost": 4}}}
+  {"top": {"params": {"copy_offset_lost": 4, "copy_rows_pinned": 1}}}
  ]
 }

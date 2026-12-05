@@ -12,6 +12,17 @@ Checks (standard library + PyYAML only):
   - every status code, event ID, macro or counter named in a mapping with evidence appears in the lines cited by
     that mapping or by an enclosing one
   - every status code named in the file has an entry in `codes` whose value equals the header value
+  - every printing function (`print_functions`) has a nonnegative `format`, a cited header range whose prototype
+    carries OS_PRINTF(format + 1, format + 2), and a cited .c range that contains its definition
+  - every argument with `extent_arg` (the bytes the function touches through it are [0, that argument)) names
+    another argument whose `what` is a size, and the API cites a .c range with a memset, memcpy, memmove or
+    message-queue send or receive call
+  - `format_functions` and `read_only_functions` (C library functions, libc.yaml) cite sections of the C standard
+    (`standard`), not lines of the bundle: only their form is checked here
+  - `message_size`: every function of set_by and copies_by_size has a cited .c range that contains its
+    definition; every site of copies_by_size is a line with a memcpy or memmove inside a cited range of that
+    function; a function marked reads_only has a cited header line whose prototype passes the message argument
+    as a pointer to const
 With --fix-codes the `codes:` block (the last top-level section of each file) is rewritten from the headers.
 """
 import os
@@ -355,6 +366,88 @@ def main():
                         found = True
             if not found:
                 errors.append("%s: no cited .c range contains the definition of %s" % (where, name))
+            by_index = {a.get("index"): a for a in api.get("args") or [] if isinstance(a, dict)}
+            for a in api.get("args") or []:
+                if not isinstance(a, dict) or "extent_arg" not in a:
+                    continue
+                k = a["extent_arg"]
+                if type(k) is not int or k == a.get("index") or k not in by_index or \
+                        "size" not in str(by_index[k].get("what") or ""):
+                    errors.append("%s: args[%s].extent_arg must name another argument whose what is a size" % (where, a.get("index")))
+                copy_call = re.compile(r"\b(memset|memcpy|memmove|mq_(?:timed)?(?:send|receive))\s*\(")
+                cited = False
+                for ev in api.get("evidence") or []:
+                    m = EVID.match(ev) if isinstance(ev, str) else None
+                    lines = tree.lines(m.group(1)) if m and m.group(1).endswith(".c") else None
+                    if lines is not None:
+                        a0, b0 = int(m.group(2)), int(m.group(3) or m.group(2))
+                        cited |= any(copy_call.search(l) for l in lines[a0 - 1:b0])
+                if not cited:
+                    errors.append("%s: args[%s].extent_arg: no cited .c range has a memset, memcpy, memmove or message-queue call" % (where, a.get("index")))
+        for name, pf in (doc.get("print_functions") or {}).items():
+            where = "%s/print_functions/%s" % (f, name)
+            fmt = pf.get("format") if isinstance(pf, dict) else None
+            if type(fmt) is not int or fmt < 0:
+                errors.append("%s: format must be a nonnegative integer" % where)
+                continue
+            attr = re.compile(r"OS_PRINTF\(\s*%d\s*,\s*%d\s*\)" % (fmt + 1, fmt + 2))
+            proto = defined = False
+            for ev in pf.get("evidence") or []:
+                m = EVID.match(ev) if isinstance(ev, str) else None
+                lines = tree.lines(m.group(1)) if m else None
+                if lines is None:
+                    continue
+                a, b = int(m.group(2)), int(m.group(3) or m.group(2))
+                if b > len(lines):
+                    continue
+                if m.group(1).endswith(".h"):
+                    # the prototype of this function (its name as a whole word, up to the ';') carries the attribute
+                    text_h = "\n".join(lines[a - 1:b])
+                    for pm in re.finditer(r"\b%s\s*\(" % re.escape(name), text_h):
+                        end = text_h.find(";", pm.end())
+                        proto |= end >= 0 and attr.search(text_h[pm.end():end]) is not None
+                elif m.group(1).endswith(".c"):
+                    defined |= defines_function(tree, m.group(1), a, b, name)
+            if not proto:
+                errors.append("%s: no cited header range has the prototype with OS_PRINTF(%d, %d)" % (where, fmt + 1, fmt + 2))
+            if not defined:
+                errors.append("%s: no cited .c range contains the definition of %s" % (where, name))
+        ms = doc.get("message_size")
+        if isinstance(ms, dict):
+            def cited(spec):
+                for ev in spec.get("evidence") or []:
+                    m = EVID.match(ev) if isinstance(ev, str) else None
+                    lines = tree.lines(m.group(1)) if m else None
+                    if lines is not None:
+                        a, b = int(m.group(2)), int(m.group(3) or m.group(2))
+                        if b <= len(lines):
+                            yield m.group(1), a, b, lines
+            for section in ("set_by", "copies_by_size"):
+                for name, spec in (ms.get(section) or {}).items():
+                    where = "%s/message_size/%s/%s" % (f, section, name)
+                    ranges = list(cited(spec)) if isinstance(spec, dict) else []
+                    if not any(p.endswith(".c") and defines_function(tree, p, a, b, name) for p, a, b, _ in ranges):
+                        errors.append("%s: no cited .c range contains the definition of %s" % (where, name))
+                    if section != "copies_by_size":
+                        continue
+                    for site in spec.get("sites") or []:
+                        sp, _, sl = site.rpartition(":")
+                        lines = tree.lines(sp)
+                        if not lines or not sl.isdigit() or int(sl) > len(lines) or \
+                                not re.search(r"\bmem(cpy|move)\s*\(", lines[int(sl) - 1]) or \
+                                not any(p == sp and a <= int(sl) <= b for p, a, b, _ in ranges):
+                            errors.append("%s: site %s is not a memcpy or memmove line inside a cited range" % (where, site))
+                    if spec.get("reads_only"):
+                        k = spec.get("message_arg")
+                        const = False
+                        for p, a, b, lines in ranges:
+                            if p.endswith(".h"):
+                                text_h = "\n".join(lines[a - 1:b])
+                                for pm in re.finditer(r"\b%s\s*\(([^;]*)\)\s*;" % re.escape(name), text_h):
+                                    params = [x.strip() for x in pm.group(1).split(",")]
+                                    const |= type(k) is int and k < len(params) and params[k].startswith("const ") and "*" in params[k]
+                        if not const:
+                            errors.append("%s: reads_only needs a cited prototype whose argument %s is a pointer to const" % (where, k))
         text = open(os.path.join(model_dir, f), encoding="utf-8").read()
         codes = doc.get("codes") or {}
         for tok in used_codes(text, table):

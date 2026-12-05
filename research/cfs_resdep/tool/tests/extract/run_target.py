@@ -2,18 +2,31 @@
 """Run resdep-extract over every module of a target and summarise the facts.
 
 usage: run_target.py --extract <resdep-extract> --target <dir with modules.json>
-                     --apis <apis.json> --out <facts dir> [--jobs N] [-- extra extractor args]
+                     --apis <apis.json> --out <facts dir> [--jobs N] [--no-closed-world]
+                     [-- extra extractor args]
+
+First lists the external definitions and references of every module of modules.json
+(resdep-extract --list-symbols) into <facts dir>/../build_symbols.json: the build's own
+symbol information, from which each module's extraction knows the external symbols that
+no other module defines or references (the closed world, design.md 3.12). The list
+step also gets --apis: its print_functions (the model's printing functions) let the
+reach summaries take an address converted to an integer that is only printed as
+touching no memory (design.md 5). With --no-closed-world the list is not made and
+not given.
 
 Writes <facts dir>/<module>.json for every module of modules.json and
 <facts dir>/../extract_run.json with the run time of every module, the
 parameters and a summary (API call sites per family, top-level kind of key
-arguments, bound hits). Exits non-zero when a module fails.
+arguments, bound hits, the closed world, the print-only conversions the summaries
+accepted, the reads that relied on C's type rule, the writes the analysis does not
+place). Exits non-zero when a module fails.
 """
 from __future__ import annotations
 
 import argparse
 import collections
 import concurrent.futures
+import hashlib
 import json
 import os
 import re
@@ -99,6 +112,92 @@ def has_api_out(v: dict, depth: int = 0) -> bool:
     return False
 
 
+def list_one(extract: str, mod: dict, target: str, sym_dir: str, apis: str | None = None):
+    out = os.path.join(sym_dir, mod["name"] + ".json")
+    cmd = [extract, "--list-symbols", "--module", mod["name"], "--in", os.path.join(target, mod["bitcode"]),
+           "--out", out]
+    if apis:
+        cmd += ["--apis", apis]  # the model's printing functions, for the reach summaries (design.md 5)
+    t0 = time.monotonic()
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    return mod["name"], r.returncode, time.monotonic() - t0, r.stderr[-2000:]
+
+
+def startup_names(path: str) -> list[str]:
+    """The entry symbols a cFE start-up script names (third field of each entry line): ES looks them up by
+    name at run time, so the build's closed world must not take them as unreferenced (design.md 3.12)."""
+    names = set()
+    with open(path) as f:
+        for line in f:
+            line = line.split("!", 1)[0].strip()
+            fields = [x.strip() for x in line.rstrip(";").split(",")]
+            if len(fields) >= 3 and fields[2] and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", fields[2]):
+                names.add(fields[2])
+    return sorted(names)
+
+
+def print_only_conversions(merged: dict) -> dict:
+    """The conversions of an address to an integer that the reach summaries of the build accepted because the
+    integer is only formatted by a printing function of the model (design.md 5): their count and sites. Also
+    the conversions a printing function gets that were not accepted because of the format (a conversion that
+    is not an integer one, a format that is not read, a buffer that is not only printed): `refused`, sites with
+    the reason. Conversions formatted into a buffer that is only printed (a format function of the model, G3)
+    are counted apart: `formatted`."""
+    sites, refused, formatted = set(), set(), set()
+    for mod, d in merged.items():
+        for fn, params in (d.get("reach") or {}).items():
+            for j, r in params.items():
+                sites.update(r.get("printed") or [])
+                refused.update(r.get("print_refused") or [])
+                formatted.update(r.get("formatted") or [])
+    return {"count": len(sites), "sites": sorted(sites),
+            "formatted": {"count": len(formatted), "sites": sorted(formatted)},
+            "refused": {"count": len(refused), "sites": sorted(refused)}}
+
+
+def reach_limits(merged: dict) -> dict:
+    """The limits of the reach summaries (design.md 8): their values and, summed over the modules, how often
+    a type was cut at the type depth; and how many summaries met a limit ("summary limit reached")."""
+    values, hits = {}, collections.Counter()
+    met = 0
+    for mod, d in merged.items():
+        lim = d.get("limits") or {}
+        values.update(lim.get("values") or {})
+        hits.update(lim.get("hits") or {})
+        for fn, params in (d.get("reach") or {}).items():
+            met += sum(1 for r in params.values() if r.get("why") == "summary limit reached")
+    return {"values": dict(sorted(values.items())), "hits": dict(sorted(hits.items())),
+            "summaries_at_a_limit": met}
+
+
+def build_symbols(extract: str, mods: list, target: str, work: str, jobs: int, startup: str | None = None,
+                  apis: str | None = None):
+    """The external definitions and references of every module, merged into one file
+    {"modules": {name: {"defines", "references", "params", "reach", "varargs", "strings", "limits"}},
+     "names_outside_bitcode": [...]} (design.md 3.12, 5). Returns (path, per-module results)."""
+    sym_dir = os.path.join(work, "symbols")
+    os.makedirs(sym_dir, exist_ok=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
+        results = list(ex.map(lambda m: list_one(extract, m, target, sym_dir, apis), mods))
+    merged = {}
+    for m in mods:
+        p = os.path.join(sym_dir, m["name"] + ".json")
+        if os.path.exists(p):
+            with open(p) as f:
+                d = json.load(f)
+            merged[m["name"]] = {k: d[k] for k in ("defines", "references", "params", "reach", "varargs", "strings",
+                                                   "limits")
+                                 if k in d}
+    out = {"modules": merged}
+    if startup:
+        out["names_outside_bitcode"] = startup_names(startup)
+    path = os.path.join(work, "build_symbols.json")
+    with open(path, "w") as f:
+        json.dump(out, f, indent=0, sort_keys=True)
+        f.write("\n")
+    return path, results
+
+
 def run_one(extract: str, apis: str, mod: dict, target: str, out_dir: str, extra: list[str]):
     out = os.path.join(out_dir, mod["name"] + ".json")
     cmd = [extract, "--module", mod["name"], "--apis", apis, "--in", os.path.join(target, mod["bitcode"]),
@@ -115,20 +214,30 @@ def main() -> int:
     ap.add_argument("--apis", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    ap.add_argument("--no-closed-world", action="store_true",
+                    help="do not list the build's symbols (each module keeps every external symbol open)")
+    ap.add_argument("--startup", help="cFE start-up script whose entry symbols are looked up by name at run time")
     ap.add_argument("extra", nargs="*")
     a = ap.parse_args()
 
     with open(os.path.join(a.target, "modules.json")) as f:
         mods = json.load(f)["modules"]
     os.makedirs(a.out, exist_ok=True)
+    work = os.path.dirname(os.path.abspath(a.out))
     t0 = time.monotonic()
+    extra = list(a.extra)
+    sym_results, sym_path = [], None
+    if not a.no_closed_world:
+        sym_path, sym_results = build_symbols(a.extract, mods, a.target, work, a.jobs, a.startup, a.apis)
+        extra += ["--build-symbols", sym_path]
+    sym_wall = time.monotonic() - t0
     results = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as ex:
-        futs = [ex.submit(run_one, a.extract, a.apis, m, a.target, a.out, a.extra) for m in mods]
+        futs = [ex.submit(run_one, a.extract, a.apis, m, a.target, a.out, extra) for m in mods]
         for fu in futs:
             results.append(fu.result())
     wall = time.monotonic() - t0
-    failed = [r for r in results if r[1] != 0]
+    failed = [r for r in results + sym_results if r[1] != 0]
     for name, rc, _, err in failed:
         print(f"FAILED {name} rc={rc}\n{err}", file=sys.stderr)
 
@@ -139,8 +248,12 @@ def main() -> int:
     hits = collections.Counter()
     args_cut = collections.Counter()
     rules = collections.Counter()
+    type_rule = {"reads": 0, "sites": [], "discarded_pass_reads": 0, "discarded_pass_sites": []}
+    unplaced = {"writes": 0, "objects": [], "through_pointers_not_known": 0}
     n_args = 0
     params = None
+    closed = {"modules_known": 0, "external_definitions": 0, "treated_as_internal": 0, "decided_by_it": [],
+              "named_by_strings": []}
     for m in mods:
         p = os.path.join(a.out, m["name"] + ".json")
         if not os.path.exists(p):
@@ -150,16 +263,37 @@ def main() -> int:
         params = {k: v for k, v in d["params"].items()
                   if k in ("max_depth", "guard_depth", "max_alts", "max_nodes", "zero_run", "passes",
                            "indirect_target_rule")}
+        params["member_extent_unsummarised"] = (d["params"].get("member_extent") or {}).get("unsummarised_rule")
         # counts of the copy and indirect-call rules (design.md 3.3), summed over the modules
-        for k in ("copy_offset_lost", "deref_cells_generalised"):
+        for k in ("copy_offset_lost", "deref_cells_generalised", "copy_rows_pinned", "api_out_key_at"):
             if k in d["params"]:
                 rules[k] += d["params"][k]
         for k, v in d["params"].get("indirect_calls", {}).items():
-            if isinstance(v, dict):
+            if k == "unplaced_writes":
+                # writes the analysis does not place (design.md 3.12): summed apart, with the objects they hit
+                unplaced["writes"] += v.get("writes", 0)
+                unplaced["through_pointers_not_known"] += v.get("through_pointers_not_known", 0)
+                unplaced["objects"] += [f"{m['name']}:{o}" for o in sorted(v.get("objects") or {})]
+                continue
+            if isinstance(v, dict) and all(isinstance(v2, int) for v2 in v.values()):
                 for k2, v2 in v.items():
                     rules[f"indirect_calls.{k}.{k2}"] += v2
+            elif isinstance(v, (dict, list)):
+                rules[f"indirect_calls.{k}"] += len(v)  # names (with their reasons): how many
             elif k != "index_passes":
                 rules[f"indirect_calls.{k}"] += v
+        tr = d["params"].get("type_rule") or {}
+        type_rule["reads"] += tr.get("reads", 0)
+        type_rule["sites"] += [f"{m['name']}:{s}" for s in tr.get("sites") or []]
+        type_rule["discarded_pass_reads"] += tr.get("discarded_pass_reads", 0)
+        type_rule["discarded_pass_sites"] += [f"{m['name']}:{s}" for s in tr.get("discarded_pass_sites") or []]
+        cw = d["params"].get("closed_world") or {}
+        if cw.get("known"):
+            closed["modules_known"] += 1
+            closed["external_definitions"] += cw["external_definitions"]
+            closed["treated_as_internal"] += cw["treated_as_internal"]
+            closed["decided_by_it"] += [f"{m['name']}:{n}" for n in cw["decided_by_it"]]
+            closed["named_by_strings"] += [f"{m['name']}:{n}" for n in cw.get("named_by_strings", [])]
         for k, v in d["params"]["bound_hits"].items():
             hits[k] += v
         for k, v in d["params"]["api_args_cut"].items():
@@ -190,6 +324,20 @@ def main() -> int:
         "api_args": n_args,
         "api_args_cut": dict(args_cut),
         "rule_counts": dict(sorted(rules.items())),
+        # reads at addresses not placed taken, by C's type rule, not to read an address held as a pointer
+        # (design.md 5): in the decisions on the indexes used, and on the indexes set aside
+        "type_rule": type_rule,
+        # writes the analysis does not place (design.md 3.12)
+        "unplaced_writes": unplaced,
+        # the build's own symbol information (design.md 3.12): where it came from and what it decided
+        "closed_world": None if sym_path is None else dict(
+            closed, build_modules=len(mods), list_seconds=round(sym_wall, 2),
+            build_symbols_sha256=hashlib.sha256(open(sym_path, "rb").read()).hexdigest()),
+        # conversions of an address to an integer that is only printed, accepted by the summaries (design.md 5)
+        "print_only_conversions": None if sym_path is None else print_only_conversions(
+            json.load(open(sym_path))["modules"]),
+        # the limits of the reach summaries and how often they were met (design.md 8)
+        "reach_limits": None if sym_path is None else reach_limits(json.load(open(sym_path))["modules"]),
     }
     with open(os.path.join(os.path.dirname(os.path.abspath(a.out)), "extract_run.json"), "w") as f:
         json.dump(summary, f, indent=1)

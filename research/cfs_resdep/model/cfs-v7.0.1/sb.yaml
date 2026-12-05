@@ -995,7 +995,7 @@ apis:
     resource: sb_route
     op: bind
     args:
-      - {index: 0, role: out, what: message}
+      - {index: 0, role: out, what: message, extent_arg: 2}
       - {index: 1, role: key, what: msgid, normalize: "{value}"}
       - {index: 2, role: val, what: size}
     binds: {location_arg: 0, key_arg: 1}
@@ -1007,7 +1007,8 @@ apis:
     unmet_pre_tolerated: false
     side_effects: []
     notes: >-
-      Clears `size` bytes at the location, writes the default header, stores the message ID in the header and
+      Clears `size` bytes at the location (memset at cfe_msg_init.c:45; extent_arg: the bytes it touches through
+      argument 0 are [0, argument 2)), writes the default header, stores the message ID in the header and
       sets the size. A message ID of 0 (CFE_SB_INVALID_MSG_ID) is accepted and then no message ID is stored; the
       comment in the code says that the real one is filled in later. Any other invalid message ID gives
       CFE_MSG_BAD_ARGUMENT. No Software Bus state changes.
@@ -1055,6 +1056,49 @@ apis:
       A null pointer gives CFE_MSG_BAD_ARGUMENT. No Software Bus state changes.
     evidence:
       - "cfe/modules/msg/fsw/src/cfe_msg_msgid_v1.c:34-47"
+
+# Message sizes (docs/design.md section 5, member extent). The bytes of a message header that hold the size of the
+# message, the functions that set them, and the functions that copy as many bytes of a message as its header gives.
+# The extractor uses an entry of copies_by_size at a call only when the size field of the message passed is shown
+# to be set by set_by calls of the module with a constant size and written by nothing else.
+message_size:
+  field: {offset: 4, bytes: 2}
+  size_offset: 7
+  field_max: 65535
+  notes: >-
+    The size of a message is the big-endian value of Length[2] in the CCSDS primary header (bytes 4-5 after
+    StreamId[2] and Sequence[2]) plus 7. CFE_MSG_SetSize stores size - 7 there and refuses a size below 7 or above
+    65535 + 7 (CFE_MSG_BAD_ARGUMENT, nothing stored).
+  evidence:
+    - "cfe/modules/msg/fsw/inc/ccsds_hdr.h:51-67"
+    - "cfe/modules/msg/fsw/src/cfe_msg_ccsdspri.c:30"
+    - "cfe/modules/msg/fsw/src/cfe_msg_ccsdspri.c:372-404"
+  set_by:
+    CFE_MSG_Init:
+      message_arg: 0
+      size_arg: 2
+      notes: >-
+        Clears `size` bytes of the message, writes the default header and, when the message ID is valid, sets the
+        size field from argument 2 with CFE_MSG_SetSize.
+      evidence:
+        - "cfe/modules/msg/fsw/src/cfe_msg_init.c:35-66"
+        - "cfe/modules/msg/fsw/src/cfe_msg_ccsdspri.c:390-404"
+  copies_by_size:
+    CFE_SB_TransmitMsg:
+      message_arg: 0
+      reads_only: true
+      sites: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:1628"]
+      notes: >-
+        Copies [0, content size) of the message into the buffer it allocates (cfe_sb_api.c:1628). The content size
+        is set only from the message header: CFE_SB_TransmitTxn_SetupFromMsg reads it with CFE_MSG_GetSize and
+        stores it with CFE_SB_MessageTxn_SetContentSize, which refuses a size above CFE_MISSION_SB_MAX_SB_MSG_SIZE;
+        when either fails the transaction is not OK and nothing is copied. The message is a pointer to const
+        (the prototype): the function does not write it.
+      evidence:
+        - "cfe/modules/core_api/fsw/inc/cfe_sb.h:438"
+        - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1587-1646"
+        - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:905-955"
+        - "cfe/modules/sb/fsw/src/cfe_sb_priv.h:801-804"
 
 # These helpers write buffers but do not create resource-access events.
 buffer_transforms:

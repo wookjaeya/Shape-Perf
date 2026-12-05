@@ -485,6 +485,8 @@ void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, 
       s.kind = Src::ApiOut;
       s.text = apiId[cast<CallBase>(E.inst)];
       s.arg = E.arg;
+      if (r == Rel::Exact && !generalised && rem > 0)
+        keyAt(cast<CallBase>(E.inst), E.arg, A, rem - 1, s.keyAt);
       out.push_back(std::move(s));
       continue;
     }
@@ -586,11 +588,36 @@ void Engine::collectFrom(const Addr &A, Type *readTy, int64_t rsize, Frame *fr, 
                                      E.size == (int64_t)DL.getTypeAllocSize(E.dst.curTy) &&
                                      Engine::staysInElements(E.dst, E.size));
         if (oneObject && stepsBelow(E.dst, A, rest, varDst)) {
+          // A variable row of the destination read at a constant row, whose
+          // index variable also selects a row of the source: that source row.
+          std::map<std::string, int64_t> rowOf;
+          for (size_t i = 0; i < E.dst.path.size(); ++i)
+            if (E.dst.path[i].kind == Step::Any && !E.dst.path[i].vid.empty() &&
+                A.path[i].kind == Step::Index)
+              rowOf[E.dst.path[i].vid] = A.path[i].n;
           std::vector<AVp> alts;
           for (PV &p : evalPtr(E.val, fr, rem - 1)) {
             if (!p.isAddr || (p.a.curTy && p.a.curTy != E.dst.curTy) || (varDst && !p.a.curTy))
               continue;
             Addr S = p.a;
+            bool outside = false;
+            for (Step &st : S.path) {
+              auto ro = st.kind == Step::Any ? rowOf.find(st.vid) : rowOf.end();
+              if (ro == rowOf.end())
+                continue;
+              if (st.count && (uint64_t)ro->second >= st.count) {
+                outside = true; // the source has no such row: the copy does not write it
+                break;
+              }
+              st.kind = Step::Index;
+              st.n = ro->second;
+              st.delta = ro->second * st.stride;
+              st.var = nullptr;
+              st.vid.clear();
+              s.rowsPinned = true;
+            }
+            if (outside)
+              continue;
             S.path.insert(S.path.end(), rest.begin(), rest.end());
             S.curTy = A.curTy;
             alts.push_back(loadAV(S, readTy, fr, rem - 1));
@@ -755,6 +782,67 @@ static bool descendToChars(const DataLayout &DL, Addr &A) {
 
 // For a pointer that is read as a string or buffer: add the writers of the
 // bytes it points at.
+// The call that wrote the read location A through an out argument that is a
+// parameter p of the call's function plus a constant offset had p equal to A
+// minus that offset. Its key arguments evaluated with p bound so, when they
+// differ from the call's own (the call is in a function that serves several
+// objects, e.g. the rows of a table, and A is in one of them).
+void Engine::keyAt(const CallBase *CB, unsigned outArg, const Addr &A, int rem,
+                   std::vector<std::pair<unsigned, AVp>> &out) {
+  const PBase &b = *A.base;
+  if (!constPath(A) || (b.kind != PBase::Global && b.kind != PBase::Local))
+    return;
+  const Function *G = dyn_cast<Function>(CB->getCalledOperand()->stripPointerCasts());
+  auto api = G ? apis.find(G->getName().str()) : apis.end();
+  if (api == apis.end() || outArg >= CB->arg_size())
+    return;
+  const Value *O = CB->getArgOperand(outArg);
+  APInt off(DL.getIndexTypeSizeInBits(O->getType()), 0);
+  const auto *P = dyn_cast<Argument>(O->stripAndAccumulateConstantOffsets(DL, off, /*AllowNonInbounds=*/true));
+  if (!P || P->getParent() != CB->getFunction())
+    return;
+  // the address p held: A without the trailing member steps that make up the offset
+  Addr Pp = A;
+  int64_t d = off.getSExtValue();
+  while (d > 0 && !Pp.path.empty() && Pp.path.back().kind == Step::Field) {
+    d -= Pp.path.back().delta;
+    Pp.path.pop_back();
+  }
+  if (d != 0)
+    return;
+  Type *t = b.kind == PBase::Global ? b.gv->getValueType() : b.ai->getAllocatedType();
+  for (const Step &st : Pp.path) {
+    if (st.kind == Step::Field && isa<StructType>(t) && (unsigned)st.n < cast<StructType>(t)->getNumElements())
+      t = cast<StructType>(t)->getElementType(st.n);
+    else if ((st.kind == Step::Index || st.kind == Step::Any) && isa<ArrayType>(t))
+      t = cast<ArrayType>(t)->getElementType();
+    else
+      return;
+  }
+  Pp.curTy = t;
+  Frame fr;
+  fr.F = CB->getFunction();
+  fr.rem = rem;
+  PV pv;
+  pv.isAddr = true;
+  pv.a = Pp;
+  fr.pv[P->getArgNo()] = {pv};
+  fr.av[P->getArgNo()] = addrAV(Pp, nullptr, rem);
+  for (const ApiArg &a : api->second.args) {
+    if (a.role != "key" || a.index >= CB->arg_size())
+      continue;
+    const Value *arg = CB->getArgOperand(a.index);
+    AVp own = eval(arg, nullptr, rem);
+    AVp v = eval(arg, &fr, rem);
+    if (a.via != "location" && arg->getType()->isPointerTy()) {
+      own = withPointee(own, nullptr, rem - 1);
+      v = withPointee(v, &fr, rem - 1);
+    }
+    if (avKey(v) != avKey(own))
+      out.push_back({a.index, v});
+  }
+}
+
 AVp Engine::withPointee(const AVp &a, Frame *fr, int rem) {
   if (a->k == AV::AddrK && !a->hasFrom) {
     Addr A = *a->addr;
@@ -825,6 +913,8 @@ AVp Engine::paramVal(const Argument *A, Frame *fr, int rem) {
     auto it = fr->av.find(idx);
     if (it != fr->av.end())
       return it->second;
+    if (!fr->call)
+      return paramVal(A, nullptr, rem); // a frame that binds some parameters only (keyAt)
     AVp r = idx < fr->call->arg_size() ? eval(fr->call->getArgOperand(idx), fr->parent, fr->rem)
                                        : unknownAV("missing argument");
     fr->av[idx] = r;
@@ -841,9 +931,17 @@ AVp Engine::paramVal(const Argument *A, Frame *fr, int rem) {
       ++cycleCuts_;
       return unknownAV("recursive parameter");
     }
-    for (const CallBase *CB : cs->second)
-      if (idx < CB->arg_size())
-        alts.push_back(stripAV(eval(CB->getArgOperand(idx), nullptr, rem - 1), keepOfCaller(CB, F)));
+    for (const CallBase *CB : cs->second) {
+      if (idx >= CB->arg_size())
+        continue;
+      if (const Pin *pin = pinOf(CB, F, idx)) {
+        // a receiver-selected callback: the receiver is one of the rows that hold F
+        for (const PV &p : pin->rows)
+          alts.push_back(addrAV(p.a, nullptr, rem - 1));
+        continue;
+      }
+      alts.push_back(stripAV(eval(CB->getArgOperand(idx), nullptr, rem - 1), keepOfCaller(CB, F)));
+    }
     inProgParam_.erase(key);
   }
   if (!hasSites || open.count(F))

@@ -3,9 +3,12 @@
 
 A variant is an EXPERIMENTAL CONTROL: the pinned build with one described change. It is not a
 configuration that anybody flew or shipped. The changes are data (targets/<target>/variants.yaml);
-no changed copy of a third-party source is kept in the repository. This script reads the pinned
-sources from the work directory, checks them against the sha256 the description records, applies
-the change in the work directory and writes one complete target directory per variant:
+no changed copy of a third-party source is kept in the repository. The base bitcode must be of the
+target: its manifest names the target, or, when build_bitcode.py ran without --target-yaml and the
+manifest names none, its module list equals modules.sha256 next to the target description. This
+script reads the pinned sources from the work directory, checks them against the sha256 the
+description records, applies the change in the work directory and writes one complete target
+directory per variant:
 
   <out>/<variant>/modules.json        the base manifest with the changed, rebuilt or removed modules; a rebuilt
                                       module also lists `sources_in_bitcode` (variant/<variant>/NAME/path)
@@ -157,11 +160,22 @@ def remove_startup_entry(text: str, etype: str, name: str):
 class Base:
     """The base target directory and the pinned trees it was built from."""
 
-    def __init__(self, base_dir: str, desc: dict, cfs: str | None, build: str | None, roots: dict):
+    def __init__(self, base_dir: str, desc: dict, cfs: str | None, build: str | None, roots: dict,
+                 record: str | None = None):
         self.dir = os.path.realpath(base_dir)
         with open(os.path.join(self.dir, "modules.json")) as f:
             self.manifest = json.load(f)
-        if desc["name"] and self.manifest.get("target") != desc["name"]:
+        if self.manifest.get("target") is None and desc["name"]:
+            # build_bitcode.py without --target-yaml names no target: the module list identifies the base
+            if not (record and os.path.isfile(record)):
+                raise VariantError(f"base manifest names no target and there is no module list {record} to compare")
+            with open(record) as f:
+                want = f.read()
+            got = "".join(f"{m['sha256']}  {m['kind']}  {m['name']}  {len(m['sources'])}\n"
+                          for m in self.manifest["modules"])
+            if got != want:
+                raise VariantError(f"base manifest names no target and its module list differs from {record}")
+        elif desc["name"] and self.manifest.get("target") != desc["name"]:
             raise VariantError(f"base manifest is of target {self.manifest.get('target')!r}, the target "
                                f"description is {desc['name']!r}")
         self.desc = desc
@@ -536,7 +550,8 @@ def main() -> int:
             if not sep or not d:
                 raise VariantError(f"--root needs NAME=DIR, got {item!r}")
             roots[name] = d
-        base = Base(a.base, desc, a.cfs_dir, a.build_dir, roots)
+        base = Base(a.base, desc, a.cfs_dir, a.build_dir, roots,
+                    os.path.join(os.path.dirname(os.path.abspath(a.target_yaml)), "modules.sha256"))
         out = os.path.realpath(a.out)
         os.makedirs(out, exist_ok=True)
         controls = doc.get("controls") or {}

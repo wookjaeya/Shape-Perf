@@ -149,6 +149,41 @@ void Engine::emitCalls(std::string &o) {
             jsonStr(o, bt->second[i]->getName());
           }
           o += "]";
+          // receiver-selected callbacks: the rows the receiver argument is pinned to (design.md 3.12)
+          bool firstPin = true;
+          for (const Function *T : bt->second) {
+            const auto pi = pins.find({CB, T});
+            if (pi == pins.end())
+              continue;
+            o += firstPin ? ",\"pinned\":[" : ",";
+            firstPin = false;
+            o += "{\"fn\":";
+            jsonStr(o, T->getName());
+            o += ",\"arg\":" + std::to_string(pi->second.arg) + ",\"at\":[";
+            for (size_t i = 0; i < pi->second.rows.size(); ++i) {
+              if (i)
+                o += ",";
+              putAV(o, *addrAV(pi->second.rows[i].a, nullptr, B.maxDepth));
+            }
+            o += "]}";
+          }
+          if (!firstPin)
+            o += "]";
+          bool firstRef = true;
+          for (const Function *T : bt->second) {
+            const auto pr = pinRefusals.find({CB, T});
+            if (pr == pinRefusals.end())
+              continue;
+            o += firstRef ? ",\"not_pinned\":[" : ",";
+            firstRef = false;
+            o += "{\"fn\":";
+            jsonStr(o, T->getName());
+            o += ",\"why\":";
+            jsonStr(o, pr->second);
+            o += "}";
+          }
+          if (!firstRef)
+            o += "]";
         }
       }
       if (G && !G->isDeclaration() && !apis.count(G->getName().str())) {
@@ -915,6 +950,8 @@ void Engine::emitParams(std::string &o, const std::vector<std::string> &passes) 
   counts("api_args_cut", argsWithCut);
   o += ",\"copy_offset_lost\":" + std::to_string(copyOffsetLost);
   o += ",\"deref_cells_generalised\":" + std::to_string(derefCellsGeneralised);
+  o += ",\"copy_rows_pinned\":" + std::to_string(copyRowsPinned);
+  o += ",\"api_out_key_at\":" + std::to_string(apiOutKeyAt);
   o += ",\"indirect_target_rule\":";
   jsonStr(o, indirectRule);
   o += ",\"indirect_calls\":{\"sites\":" + std::to_string(ind.sites);
@@ -924,14 +961,330 @@ void Engine::emitParams(std::string &o, const std::vector<std::string> &passes) 
   o += ",\"callers_in_other_modules\":" + std::to_string(ind.outsideCallers);
   o += ",\"writers_of_unknown_extent\":" + std::to_string(ind.unknownExtent);
   o += ",\"own_argument_written_and_not_every_target_bound\":" + std::to_string(ind.selfNotBound);
-  o += ",\"no_target_can_be_bound\":" + std::to_string(ind.noTargetBound) + "}";
+  o += ",\"no_target_can_be_bound\":" + std::to_string(ind.noTargetBound);
+  o += ",\"writes_not_placed\":" + std::to_string(ind.writesNotPlaced) + "}";
+  // writes the analysis does not place (design.md 3.12): their number, the objects they are derived from
+  // (with the sites) and the sites of those through pointers whose object is not known
+  o += ",\"unplaced_writes\":{\"writes\":" + std::to_string(unplaced.writes) + ",\"objects\":{";
+  {
+    bool f = true;
+    for (const auto &kv : unplaced.objects) {
+      if (!f)
+        o += ",";
+      f = false;
+      std::string name = kv.first->hasName() ? kv.first->getName().str() : std::string("?");
+      if (const auto *AI = dyn_cast<AllocaInst>(kv.first))
+        if (auto it = locals.find(AI); it != locals.end())
+          name = it->second.text;
+      jsonStr(o, name);
+      o += ":" + std::to_string(kv.second.size());
+    }
+    o += "},\"through_pointers_not_known\":" + std::to_string(unplaced.anywhere.size()) + "}";
+  }
   o += ",\"alternatives_set_aside\":" + std::to_string(ind.setAside);
   o += ",\"arity_mismatch\":" + std::to_string(ind.arity);
   o += ",\"address_escapes\":" + std::to_string(ind.escapes);
+  // the functions whose address escapes on the index that is used, with the first reason
+  // met (address_escapes counts only (call, target) pairs of calls whose targets are resolved)
+  o += ",\"functions_whose_address_escapes\":{";
+  {
+    bool f = true;
+    for (const auto &kv : lastEscaped_) {
+      if (!f)
+        o += ",";
+      f = false;
+      jsonStr(o, kv.first);
+      o += ":";
+      jsonStr(o, kv.second);
+    }
+  }
+  o += "}";
+  // functions whose address escapes through a distance from a pointer outside the holding objects
+  o += ",\"escapes_by_pointer_distance\":" + std::to_string(distanceEscapes.size());
+  // 1 when the index was built again without taking parameters of functions not bound as
+  // pointers into the holding object (distanceSideInside)
+  o += ",\"pointer_distance_decided_again\":" + std::to_string(distanceRerun);
   o += ",\"reached_by_a_call_not_bound\":" + std::to_string(ind.unboundReach);
   o += ",\"targets_not_defined\":" + std::to_string(ind.declared);
+  o += ",\"closed_world_alternatives\":" + std::to_string(ind.closedAlts);
+  o += ",\"receiver_selected\":" + std::to_string(ind.receiverSites);
+  o += ",\"receiver_pinned\":" + std::to_string(ind.pinned);
+  o += ",\"receiver_without_variable_row\":" + std::to_string(ind.pinNotNeeded);
+  o += ",\"receiver_not_pinned\":" + std::to_string(ind.pinRefused);
+  o += ",\"receiver_not_pinned_by_reason\":{";
+  bool firstWhy = true;
+  for (const auto &kv : ind.pinRefusedBy) {
+    if (!firstWhy)
+      o += ",";
+    firstWhy = false;
+    jsonStr(o, kv.first);
+    o += ":" + std::to_string(kv.second);
+  }
+  o += "}";
   o += ",\"index_passes\":" + std::to_string(ind.passes);
   o += ",\"not_settled\":" + std::to_string(ind.notStable) + "}";
+  // the member-extent assumption (design.md 5): calls to functions of other modules
+  // that receive the address of a member, for write extents and for the escape judgment
+  {
+    std::map<std::string, uint64_t> whyNot;
+    uint64_t applied = 0, visible = 0, violated = 0, handoffs = 0, printOnly = 0, sizeNotKnown = 0, msgSized = 0,
+             formatOnly = 0;
+    std::string list, vlist, nlist;
+    auto entry = [&](std::string &l, const MemberUse &u) {
+      if (!l.empty())
+        l += ",";
+      l += "{\"site\":";
+      putSite(l, siteOf(u.call));
+      l += ",\"callee\":";
+      const Function *G = calleeOf(u.call);
+      jsonStr(l, G ? G->getName() : "");
+      l += ",\"arg\":" + std::to_string(u.arg) + ",\"use\":";
+      jsonStr(l, u.use);
+      l += ",\"address\":";
+      putAV(l, *addrAV(u.address, nullptr, B.maxDepth));
+      if (u.applied) {
+        l += ",\"member\":";
+        putAV(l, *addrAV(u.member, nullptr, B.maxDepth));
+        // the member's own steps (a first member at offset 0 prints as its variable above)
+        l += ",\"member_fields\":[";
+        bool f1 = true;
+        for (const Step &st : u.member.path) {
+          if (!f1)
+            l += ",";
+          f1 = false;
+          if (st.kind == Step::Field)
+            l += std::to_string(st.n);
+          else if (st.kind == Step::Index)
+            l += "\"[" + std::to_string(st.n) + "]\"";
+          else
+            l += "\"[*]\"";
+        }
+        l += "]";
+        if (constPath(u.member))
+          l += ",\"member_offset\":" + std::to_string(pathOff(u.member));
+        l += ",\"member_bytes\":" + std::to_string(u.bytes);
+        l += std::string(",\"callee_in_build\":") + (u.visible ? "true" : "false");
+        if (u.sizeNotKnown)
+          l += ",\"extent_size_not_known\":true";
+        if (u.messageSize >= 0) {
+          // the callee copies as many bytes of the message as its header gives; the size shown (G2)
+          l += ",\"message_size\":" + std::to_string(u.messageSize) + ",\"message_size_set_by\":";
+          jsonStr(l, u.messageSizeBy);
+        }
+      }
+      if (!u.keptMembers.empty()) {
+        // members whose addresses are kept in memory: they keep the writer of unknown extent
+        l += ",\"kept_members\":[";
+        bool f2 = true;
+        for (unsigned f : u.keptMembers) {
+          l += std::string(f2 ? "" : ",") + std::to_string(f);
+          f2 = false;
+        }
+        l += "]";
+      }
+      if (!u.detail.empty()) {
+        l += ",\"detail\":";
+        jsonStr(l, u.detail);
+      }
+      if (!u.unsummarised.empty()) {
+        l += ",\"applied_over\":";
+        jsonStr(l, u.unsummarised);
+      }
+      if (u.applied && !u.formatted.empty()) {
+        // the callee formats the address as an integer into a buffer it only prints (G3, design.md 5)
+        l += ",\"format_only\":[";
+        for (size_t k = 0; k < u.formatted.size(); ++k) {
+          if (k)
+            l += ",";
+          jsonStr(l, u.formatted[k]);
+        }
+        l += "]";
+      }
+      if (u.applied && !u.printed.empty()) {
+        // the callee converts the address to an integer that it only prints (design.md 5)
+        l += ",\"print_only\":[";
+        for (size_t k = 0; k < u.printed.size(); ++k) {
+          if (k)
+            l += ",";
+          jsonStr(l, u.printed[k]);
+        }
+        l += "]";
+      }
+      l += "}";
+    };
+    // in the order of the calls in the module (the map is keyed by addresses)
+    std::vector<const MemberUse *> uses;
+    for (const auto &kv : memberUses)
+      uses.push_back(&kv.second);
+    std::sort(uses.begin(), uses.end(), [this](const MemberUse *a, const MemberUse *b) {
+      unsigned oa = instOrd.count(a->call) ? instOrd.at(a->call) : 0, ob = instOrd.count(b->call) ? instOrd.at(b->call) : 0;
+      return std::tie(oa, a->arg, a->use, a->akey) < std::tie(ob, b->arg, b->use, b->akey);
+    });
+    for (const MemberUse *up : uses) {
+      const MemberUse &u = *up;
+      if (u.applied) {
+        ++applied;
+        visible += u.visible;
+        handoffs += !u.unsummarised.empty();
+        printOnly += !u.printed.empty();
+        sizeNotKnown += u.sizeNotKnown;
+        msgSized += u.messageSize >= 0;
+        formatOnly += !u.formatted.empty();
+        entry(list, u);
+      } else {
+        ++whyNot[u.why];
+        if (u.why == "the callee reaches outside the member") {
+          ++violated;
+          entry(vlist, u);
+        } else if (!u.detail.empty()) {
+          entry(nlist, u); // not summarised, or handed on
+        }
+      }
+    }
+    o += ",\"member_extent\":{\"unsummarised_rule\":";
+    jsonStr(o, memberUnsummarised);
+    o += ",\"applied\":" + std::to_string(applied);
+    o += ",\"applied_over_unsummarised\":" + std::to_string(handoffs);
+    o += ",\"applied_callee_in_build\":" + std::to_string(visible);
+    o += ",\"violated\":" + std::to_string(violated);
+    // applied with a callee that converts the address to an integer it only prints
+    o += ",\"applied_with_print_only_conversions\":" + std::to_string(printOnly);
+    // applied to a callee with no code in the build whose extent the model gives by a size argument that is
+    // not a constant at the call (design.md 5)
+    o += ",\"applied_with_extent_size_not_known\":" + std::to_string(sizeNotKnown);
+    // applied with the copies of copies_by_size taken as [0, the message size shown at the call) (G2)
+    o += ",\"applied_with_message_size\":" + std::to_string(msgSized);
+    // applied with a callee that formats the address as an integer into a buffer it only prints (G3)
+    o += ",\"applied_with_formatted_conversions\":" + std::to_string(formatOnly);
+    // variables whose kept addresses are not placed: a distance from a pointer outside the variable is taken
+    uint64_t keptByDistance = 0;
+    for (const auto &kv : keptMemo_)
+      keptByDistance += kv.second.distance;
+    o += ",\"kept_unplaced_by_pointer_distance\":" + std::to_string(keptByDistance);
+    o += ",\"not_applied\":{";
+    bool first = true;
+    for (const auto &kv : whyNot) {
+      if (!first)
+        o += ",";
+      first = false;
+      jsonStr(o, kv.first);
+      o += ":" + std::to_string(kv.second);
+    }
+    o += "},\"calls\":[" + list + "],\"violations\":[" + vlist + "],\"not_summarised\":[" + nlist + "]";
+    if (distanceRerun) {
+      // the index set aside when the bindings were decided again (design.md 3.12): the
+      // functions whose address escaped on it and the refusals made on it
+      std::vector<const MemberUse *> d;
+      for (const MemberUse &u : discardedUses)
+        d.push_back(&u);
+      std::sort(d.begin(), d.end(), [this](const MemberUse *a, const MemberUse *b) {
+        unsigned oa = instOrd.count(a->call) ? instOrd.at(a->call) : 0, ob = instOrd.count(b->call) ? instOrd.at(b->call) : 0;
+        return std::tie(oa, a->arg, a->use, a->akey) < std::tie(ob, b->arg, b->use, b->akey);
+      });
+      std::map<std::string, uint64_t> dWhy;
+      std::string dv, dn;
+      for (const MemberUse *u : d) {
+        ++dWhy[u->why];
+        if (u->why == "the callee reaches outside the member")
+          entry(dv, *u);
+        else if (!u->detail.empty())
+          entry(dn, *u);
+      }
+      o += ",\"discarded_pass\":{\"address_escapes\":{";
+      bool f = true;
+      for (const auto &kv : discardedEscaped) {
+        if (!f)
+          o += ",";
+        f = false;
+        jsonStr(o, kv.first);
+        o += ":";
+        jsonStr(o, kv.second);
+      }
+      o += "},\"not_applied\":{";
+      f = true;
+      for (const auto &kv : dWhy) {
+        if (!f)
+          o += ",";
+        f = false;
+        jsonStr(o, kv.first);
+        o += ":" + std::to_string(kv.second);
+      }
+      o += "},\"violations\":[" + dv + "],\"not_summarised\":[" + dn + "]}";
+    }
+    o += "}";
+  }
+  // limits that cut a judgment toward "not shown" (design.md 8) and how often they did
+  o += ",\"limits\":{\"values\":{";
+  o += "\"callee_value_depth\":" + std::to_string(kTargetDepth);
+  o += ",\"constant_depth_for_function_address\":" + std::to_string(kFnOffsetsDepth);
+  o += ",\"function_address_places_per_constant\":" + std::to_string(kFnOffsetsCount);
+  o += ",\"escape_pointer_values\":" + std::to_string(kDeferredValues);
+  o += ",\"receiver_rows\":" + std::to_string(kReceiverRows);
+  o += ",\"row_copy_depth\":" + std::to_string(kRowCopyDepth);
+  o += ",\"member_call_depth\":" + std::to_string(kMemberCallDepth);
+  o += ",\"kept_address_values\":" + std::to_string(kKeptValues);
+  o += ",\"distance_side_values\":" + std::to_string(kKeptValues);
+  o += ",\"pointer_type_depth\":" + std::to_string(kPointerTypeDepth);
+  o += "},\"hits\":{\"fn_offsets\":" + std::to_string(limitHits.count("fn_offsets") ? limitHits.at("fn_offsets") : 0);
+  o += ",\"escape_pointer_values\":" +
+       std::to_string(limitHits.count("escape_pointer_values") ? limitHits.at("escape_pointer_values") : 0);
+  o += ",\"kept_address_values\":" + std::to_string(keptLimitHits);
+  o += ",\"distance_side_values\":" +
+       std::to_string(limitHits.count("distance_side_values") ? limitHits.at("distance_side_values") : 0);
+  o += ",\"pointer_type_depth\":" +
+       std::to_string(limitHits.count("pointer_type_depth") ? limitHits.at("pointer_type_depth") : 0) + "}}";
+  // C's type rule for reads the analysis does not place (G1, design.md 5): the reads that relied on it in the
+  // decision on the index that is used, and in the one on the index set aside (when the bindings were decided again)
+  {
+    auto list = [&](const std::set<std::string> &s) {
+      std::string l = "[";
+      bool f = true;
+      for (const std::string &x : s) {
+        if (!f)
+          l += ",";
+        f = false;
+        jsonStr(l, x);
+      }
+      return l + "]";
+    };
+    o += ",\"type_rule\":{\"reads\":" + std::to_string(typeRuleSites_.size()) + ",\"sites\":" + list(typeRuleSites_);
+    if (distanceRerun)
+      o += ",\"discarded_pass_reads\":" + std::to_string(discardedTypeRule.size()) +
+           ",\"discarded_pass_sites\":" + list(discardedTypeRule);
+    o += "}";
+  }
+  // the build's closed world (design.md 3.12)
+  o += ",\"closed_world\":{\"known\":";
+  o += closedWorld.known ? "true" : "false";
+  if (closedWorld.known) {
+    o += ",\"build_modules\":" + std::to_string(closedWorld.modules);
+    o += ",\"external_definitions\":" + std::to_string(closedWorld.externalDefs);
+    o += ",\"treated_as_internal\":" + std::to_string(closedWorld.internal);
+    o += ",\"decided_by_it\":[";
+    bool first = true;
+    for (const std::string &n : closedWorld.used) {
+      if (!first)
+        o += ",";
+      first = false;
+      jsonStr(o, n);
+    }
+    o += "]";
+    // definitions kept open only because the build names them in a string (or the
+    // start-up script names them): they may be found by name at run time
+    o += ",\"named_by_strings\":[";
+    first = true;
+    for (const std::string &n : closedWorld.namedOnly) {
+      if (!first)
+        o += ",";
+      first = false;
+      jsonStr(o, n);
+    }
+    o += "]";
+  } else {
+    o += ",\"why\":";
+    jsonStr(o, closedWorld.why);
+  }
+  o += "}";
   o += "}";
 }
 

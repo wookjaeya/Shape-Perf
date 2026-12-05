@@ -3,6 +3,7 @@
 #include "engine.h"
 
 #include "llvm/Analysis/ConstantFolding.h"
+#include "llvm/Analysis/CaptureTracking.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DebugInfo.h"
@@ -116,15 +117,234 @@ void Engine::collectLocals(const Function &F) {
 
 void Engine::addWrite(WEvent E, const Value *ptr) {
   PVs dsts = evalPtr(ptr, nullptr, B.maxDepth);
+  // A call to a function of another module that writes through the start of a
+  // global variable whose extent is not known (the address of the variable or
+  // of its first member): with the member-extent assumption it reaches only the
+  // member the address designates (design.md 5).
+  const auto *CB = (E.kind == WEvent::ApiOut || E.kind == WEvent::Escape) ? dyn_cast<CallBase>(E.inst) : nullptr;
+  const Function *G = CB ? calleeOf(CB) : nullptr;
+  bool other = G && G->isDeclaration();
   for (PV &p : dsts) {
     if (!p.isAddr || p.a.base->kind == PBase::Opaque)
       continue;
     WEvent e = E;
     e.dst = p.a;
+    if (other && extentAmbiguous(e) && canonPath(p.a.path).empty() && !p.a.base->gv->isConstant()) {
+      Addr X;
+      int64_t xsize = 0;
+      const Kept &kept = keptMembers(p.a.base->gv);
+      if (kept.whole) {
+        // writes through an address of the variable read back from memory are not
+        // indexed under the variable and cannot be placed: the writer of unknown extent stays
+        MemberUse &u = memberUses[{CB, E.arg, "writes", addrKey(p.a)}];
+        u = MemberUse();
+        u.call = CB;
+        u.arg = E.arg;
+        u.use = "writes";
+        u.address = p.a;
+        u.akey = addrKey(p.a);
+        u.why = "addresses into the variable are kept in memory";
+      } else if (memberOf(p.a, CB, E.arg, "writes", X, xsize)) {
+        e.size = xsize;
+        // the members whose addresses are kept in memory keep the writer of unknown
+        // extent (writes through those addresses are not indexed under the variable)
+        auto *ST = dyn_cast<StructType>(p.a.base->gv->getValueType());
+        std::vector<std::pair<int64_t, int64_t>> only;
+        for (unsigned f : kept.fields) {
+          if (!ST || f >= ST->getNumElements())
+            continue;
+          int64_t lo = DL.getStructLayout(ST)->getElementOffset(f);
+          int64_t hi = lo + (int64_t)DL.getTypeAllocSize(ST->getElementType(f));
+          lo = std::max(lo, xsize); // X itself is covered by the narrowed writer
+          if (lo < hi)
+            only.push_back({lo, hi});
+        }
+        if (!only.empty()) {
+          WEvent stay = E;
+          stay.dst = p.a;
+          stay.only = std::move(only);
+          memberUses[{CB, E.arg, "writes", addrKey(p.a)}].keptMembers = kept.fields;
+          windex[p.a.base->key].push_back(std::move(stay));
+        }
+      }
+    }
     if (p.a.base->kind == PBase::Deref)
       windexStar[starKey(*p.a.base)].push_back(e);
     windex[p.a.base->key].push_back(std::move(e));
   }
+}
+
+// Where addresses into GV are kept in memory: stored as a value, held in the
+// initializer of another global, or converted to an integer, also after passing
+// through functions of the module (their parameters and returns). A write
+// through such an address read back from memory is indexed under the cell it
+// was read from, not under GV. The result names the top-level members of GV the
+// kept addresses lie in; `whole` when one is not in a top-level member (the
+// start of GV, a distance not known) or cannot be placed.
+// Whether every value V can take is shown to point into an object that `holder`
+// accepts (a global or a local): V is such an object, an offset or cast of such a
+// value, a phi or select all of whose incoming values are, or a parameter all of
+// whose arguments are. The arguments of a parameter are those of the function's
+// call sites when every caller is one of them: the function is internal (local,
+// or in the closed world) and its address is not taken, or it is bound (every
+// call through a pointer that can reach it is bound and its address does not
+// escape). A parameter of an internal function whose address is taken and that
+// is not bound is accepted only when the forward walk reached it (`reached`), and
+// only while distanceOptimistic_; that use is counted and the index that is used
+// must not rely on it. A read from memory, a call, null and anything else may be
+// a pointer from outside. A value already met counts (a cycle brings in no other
+// value).
+bool Engine::distanceSideInside(const Value *V, const std::function<bool(const Value *)> &holder,
+                                const std::set<const Value *> &reached, std::set<const Value *> &met) {
+  if (met.count(V))
+    return true;
+  if (met.size() >= kKeptValues) {
+    ++limitHits["distance_side_values"];
+    return false;
+  }
+  met.insert(V);
+  if (const auto *G = dyn_cast<GEPOperator>(V))
+    return distanceSideInside(G->getPointerOperand(), holder, reached, met);
+  if (isa<BitCastOperator>(V) || isa<AddrSpaceCastOperator>(V) || isa<FreezeInst>(V))
+    return distanceSideInside(cast<User>(V)->getOperand(0), holder, reached, met);
+  if (const auto *SL = dyn_cast<SelectInst>(V))
+    return distanceSideInside(SL->getTrueValue(), holder, reached, met) &&
+           distanceSideInside(SL->getFalseValue(), holder, reached, met);
+  if (const auto *PN = dyn_cast<PHINode>(V)) {
+    for (const Value *In : PN->incoming_values())
+      if (!distanceSideInside(In, holder, reached, met))
+        return false;
+    return true;
+  }
+  if (isa<GlobalVariable>(V) || isa<AllocaInst>(V))
+    return holder(V);
+  const auto *A = dyn_cast<Argument>(V);
+  if (!A)
+    return false;
+  const Function *G = A->getParent();
+  if (!G->hasLocalLinkage() && !closedInternal(G))
+    return false; // other modules may call it
+  bool bound = false;
+  for (const auto &bt : boundTargets)
+    if (std::find(bt.second.begin(), bt.second.end(), G) != bt.second.end())
+      bound = true;
+  if (G->hasAddressTaken() && !bound) {
+    if (!distanceOptimistic_ || !reached.count(A))
+      return false;
+    ++distanceOptimisticUsed_;
+    return true;
+  }
+  auto cs = callSites.find(G);
+  if (cs == callSites.end())
+    return true; // no caller: the parameter takes no value
+  for (const CallBase *CB : cs->second) {
+    if (A->getArgNo() >= CB->arg_size())
+      return false;
+    if (!distanceSideInside(CB->getArgOperand(A->getArgNo()), holder, reached, met))
+      return false;
+  }
+  return true;
+}
+
+const Engine::Kept &Engine::keptMembers(const GlobalVariable *GV) {
+  auto memo = keptMemo_.find(GV);
+  if (memo != keptMemo_.end())
+    return memo->second;
+  Kept k;
+  std::vector<const Value *> work{GV};
+  std::set<const Value *> seen;
+  std::vector<const Value *> distanceFrom; // the other sides of distances taken from GV's addresses
+  auto place = [&](const Value *V) {
+    bool found = false;
+    for (const PV &p : evalPtr(V, nullptr, B.maxDepth)) {
+      if (!p.isAddr || p.a.base->kind != PBase::Global || p.a.base->gv != GV)
+        continue;
+      found = true;
+      std::vector<Step> path = canonPath(p.a.path);
+      if (path.empty() || path[0].kind != Step::Field)
+        k.whole = true;
+      else
+        k.fields.insert((unsigned)path[0].n);
+    }
+    if (!found)
+      k.whole = true;
+  };
+  while (!work.empty() && !k.whole) {
+    const Value *V = work.back();
+    work.pop_back();
+    if (!seen.insert(V).second)
+      continue;
+    if (seen.size() > kKeptValues) {
+      k.whole = true; // a limit: taken as kept anywhere
+      ++keptLimitHits;
+      break;
+    }
+    for (const User *U : V->users()) {
+      if (isa<GEPOperator>(U) || isa<BitCastOperator>(U) || isa<AddrSpaceCastInst>(U) || isa<PHINode>(U) ||
+          isa<SelectInst>(U) || isa<FreezeInst>(U)) {
+        work.push_back(U);
+      } else if (const auto *SI = dyn_cast<StoreInst>(U)) {
+        if (SI->getValueOperand() == V)
+          place(V);
+      } else if (ptrDistance(U, distanceFrom)) {
+        continue; // the difference of two addresses is a distance (the other side is checked below)
+      } else if (isa<Constant>(U) || isa<PtrToIntOperator>(U) || isa<InsertValueInst>(U)) {
+        place(V); // in a constant aggregate (an initializer holds it), or as an integer
+      } else if (const auto *RI = dyn_cast<ReturnInst>(U)) {
+        auto cs = callSites.find(RI->getFunction());
+        if (open.count(RI->getFunction()) && !closedCallers(RI->getFunction()))
+          place(V);
+        else if (cs != callSites.end())
+          for (const CallBase *C : cs->second)
+            work.push_back(C);
+      } else if (const auto *CB = dyn_cast<CallBase>(U)) {
+        const Function *G = calleeOf(CB);
+        if (CB->getCalledOperand() == V)
+          continue;
+        if (!G) {
+          // through a pointer: into every function of the module whose address is
+          // taken and that takes the argument (a function of another module that
+          // the call may reach has its own reach, like a direct call to it)
+          for (const Function &T : M) {
+            if (T.isDeclaration() || !T.hasAddressTaken())
+              continue;
+            for (unsigned i = 0; i < CB->arg_size(); ++i)
+              if (CB->getArgOperand(i) == V) {
+                if (i < T.arg_size())
+                  work.push_back(T.getArg(i));
+                else if (T.isVarArg())
+                  place(V);
+              }
+          }
+          continue;
+        }
+        if (G->isDeclaration())
+          continue; // another module's function: its own reach (design.md 5)
+        for (unsigned i = 0; i < CB->arg_size(); ++i)
+          if (CB->getArgOperand(i) == V) {
+            // (a definition the linker may replace is not followed: what it does is not shown)
+            if (i < G->arg_size() && !replaceableDefinition(*G))
+              work.push_back(G->getArg(i));
+            else
+              place(V);
+          }
+      }
+      if (k.whole)
+        break;
+    }
+  }
+  // a distance from a pointer that is not derived from GV: GV's address can be
+  // rebuilt from that pointer anywhere, so the kept addresses cannot be placed
+  // (every value the other side can take must be shown to point into GV: a phi or
+  // select that may also be another pointer is not; distanceSideInside)
+  for (const Value *O : distanceFrom) {
+    if (k.whole)
+      break;
+    std::set<const Value *> met;
+    if (!distanceSideInside(O, [&](const Value *X) { return X == GV; }, seen, met))
+      k.whole = k.distance = true;
+  }
+  return keptMemo_[GV] = std::move(k);
 }
 
 void Engine::collectWrites(const Function &F) {
@@ -280,12 +500,17 @@ void Engine::collectWrites(const Function &F) {
 // Call sites, the open set and the write index, with the indirect calls of
 // `bound` taken as calls of their bound targets.
 void Engine::buildIndex(const Bindings &bound) {
+  indexComplete_ = false;
   callSites.clear();
   open.clear();
   windex.clear();
   windexStar.clear();
   boundTargets = bound.targets;
   boundAll = bound.complete;
+  pins = bound.pins;
+  memberUses.clear(); // recorded again by this index and the judgments made on it
+  keptMemo_.clear();
+  distanceOptimisticUsed_ = 0;
   std::set<const Function *> boundFns;
   for (const Function &F : M) {
     if (F.isDeclaration())
@@ -308,12 +533,30 @@ void Engine::buildIndex(const Bindings &bound) {
   // A function whose address is taken stays open unless every call through a
   // pointer that can reach it is bound (decideIndirect checks that before it
   // binds); a function other modules can call stays open.
+  // A bound function that no other module defines or references (the build's
+  // closed world) has no callers but the module's.
   for (const Function &F : M)
-    if (!F.isDeclaration() && (!F.hasLocalLinkage() || (F.hasAddressTaken() && !boundFns.count(&F))))
+    if (!F.isDeclaration() &&
+        ((!F.hasLocalLinkage() && !(boundFns.count(&F) && closedInternal(&F))) ||
+         (F.hasAddressTaken() && !boundFns.count(&F))))
       open.insert(&F);
   for (const Function &F : M)
     if (!F.isDeclaration())
       collectWrites(F);
+  indexComplete_ = true;
+}
+
+// The bindings are decided again from no binding (distanceOptimistic_): keep the
+// refusals of the member-extent assumption made on the index that is set aside and
+// the functions whose address escaped on it, so that the facts show them
+// (params.member_extent.discarded_pass, design.md 3.12).
+void Engine::keepDiscarded() {
+  discardedTypeRule = typeRuleSites_;
+  discardedUses.clear();
+  for (const auto &kv : memberUses)
+    if (!kv.second.applied)
+      discardedUses.push_back(kv.second);
+  discardedEscaped = lastEscaped_;
 }
 
 // Forget every value computed so far (the call sites changed).
@@ -356,28 +599,73 @@ void Engine::prepare() {
   Bindings bound;
   buildIndex(bound);
   ind.passes = 1;
-  if (ind.sites == 0)
+  if (ind.sites == 0) {
+    if (distanceOptimisticUsed_) {
+      // (no call through a pointer: nothing can be bound) the index must not rely
+      // on parameters of functions not bound taken as pointers into the object
+      keepDiscarded();
+      distanceOptimistic_ = false;
+      distanceRerun = 1;
+      resetEvaluation();
+      buildIndex(bound);
+      ++ind.passes;
+    }
     return;
-  bool settled = false;
-  for (int pass = 0; pass < 4 && !settled; ++pass) {
-    Bindings next = decideIndirect(false);
-    settled = next == bound;
-    if (settled)
-      break;
-    bound = std::move(next);
-    resetEvaluation();
-    buildIndex(bound);
-    ++ind.passes;
   }
-  if (!settled && !(decideIndirect(false) == bound)) {
-    // not settled: no binding is kept
-    ind.notStable = 1;
+  // Decides the bindings until they are the bindings the index was built with.
+  // The index that is used must not take a parameter of a function that is not
+  // bound as a pointer into the object (distanceSideInside): when it does, the
+  // bindings are decided again from no binding without that.
+  for (;;) {
+    bool settled = false;
+    for (int pass = 0; pass < 4 && !settled; ++pass) {
+      Bindings next = decideIndirect(false);
+      settled = next == bound;
+      if (settled)
+        break;
+      bound = std::move(next);
+      resetEvaluation();
+      buildIndex(bound);
+      ++ind.passes;
+    }
+    if (!settled && !(decideIndirect(false) == bound)) {
+      // not settled: no binding is kept
+      ind.notStable = 1;
+      bound = Bindings();
+      resetEvaluation();
+      buildIndex(bound);
+      ++ind.passes;
+      if (distanceOptimisticUsed_ && distanceOptimistic_) {
+        keepDiscarded();
+        distanceOptimistic_ = false;
+        distanceRerun = 1;
+        resetEvaluation();
+        buildIndex(bound);
+        ++ind.passes;
+      }
+      break;
+    }
+    if (!distanceOptimisticUsed_ || !distanceOptimistic_)
+      break;
+    keepDiscarded();
+    distanceOptimistic_ = false;
+    distanceRerun = 1;
     bound = Bindings();
     resetEvaluation();
     buildIndex(bound);
     ++ind.passes;
   }
   decideIndirect(true); // the counts of the index that is used
+  if (ind.notStable) {
+    // no binding is kept: the counts must say so (the decision on the last index
+    // would bind some calls that the facts show unbound)
+    ind.unresolved += ind.bound;
+    ind.bound = 0;
+    ind.setAside = 0;
+    ind.receiverSites = ind.pinned = ind.pinNotNeeded = ind.pinRefused = 0;
+    ind.pinRefusedBy.clear();
+    pinRefusals.clear();
+  }
   resetEvaluation();
 }
 
@@ -385,18 +673,28 @@ void Engine::prepare() {
 
 struct Engine::TargetScan {
   std::set<const Function *> fns;
+  std::set<std::pair<const Value *, int64_t>> objs; // objects (and top-level fields) the target is read from
   bool notAFunction = false;
   unsigned outside = 0; // alternatives through a parameter of a function other modules may call
   unsigned extent = 0;  // writers of unknown extent
   unsigned self = 0;    // the call passes the object that holds the pointer to its own target
+  unsigned closed = 0;  // alternatives through a parameter of a function no other module references
 };
 
 // The functions an indirect call can reach, from the value of its callee pointer.
 void Engine::scanTarget(const AV &a, const CallBase *site, TargetScan &ts, int depth) {
-  if (depth > 32 || !a.cut.empty()) {
+  if (depth > kTargetDepth || !a.cut.empty()) {
     ts.notAFunction = true;
     return;
   }
+  // A parameter of an external function that no other module of the build
+  // defines or references stands for no caller: the alternative is empty.
+  auto closedParam = [&](const AV &p) {
+    if (p.k != AV::Param || !p.cut.empty())
+      return false;
+    const Function *F = M.getFunction(p.s);
+    return F && !F->hasLocalLinkage() && closedCallers(F);
+  };
   auto outsideParam = [&](const AV &p) {
     if (p.k != AV::Param || !p.cut.empty())
       return false;
@@ -420,12 +718,20 @@ void Engine::scanTarget(const AV &a, const CallBase *site, TargetScan &ts, int d
       scanTarget(*k, site, ts, depth + 1);
     return;
   case AV::Param:
+    if (closedParam(a)) {
+      ++ts.closed;
+      return;
+    }
     if (outsideParam(a))
       ++ts.outside;
     else
       ts.notAFunction = true;
     return;
   case AV::Load: {
+    if (a.baseAV && closedParam(*a.baseAV)) {
+      ++ts.closed;
+      return;
+    }
     if (a.baseAV && outsideParam(*a.baseAV)) {
       // the object comes from a caller in another module
       ++ts.outside;
@@ -433,6 +739,11 @@ void Engine::scanTarget(const AV &a, const CallBase *site, TargetScan &ts, int d
     }
     // A global that is only declared here is written by other modules.
     const PBase *b = a.addr ? a.addr->base.get() : nullptr;
+    if (b && (b->kind == PBase::Global || b->kind == PBase::Local)) {
+      std::vector<Step> p = canonPath(a.addr->path);
+      ts.objs.insert({b->kind == PBase::Global ? (const Value *)b->gv : (const Value *)b->ai,
+                      !p.empty() && p[0].kind == Step::Field ? p[0].n : -1});
+    }
     if (b && b->kind == PBase::Global && b->gv->isDeclaration()) {
       ts.notAFunction = true;
       return;
@@ -507,12 +818,97 @@ static bool mentionsFn(const AV &a, const Function *F, int depth) {
   }
 }
 
+// A load of another type (an integer, a byte, a floating value, a vector) is judged
+// by where it reads instead (addressEscapes: the cells that hold the address).
 bool Engine::mayLoadFunction(const LoadInst *LI, const Function *F) {
   if (LI->getType()->isAggregateType())
     return true;
   if (!LI->getType()->isPointerTy())
     return false;
   return mentionsFn(*eval(LI, nullptr, B.maxDepth), F, 0);
+}
+
+// Limits of the escape judgment (recorded in params.limits, design.md 8). A
+// judgment that meets one takes the address as escaping, or the object as
+// holding it anywhere.
+static constexpr int kFnOffsetsDepth = Engine::kFnOffsetsDepth;
+static constexpr size_t kFnOffsetsCount = Engine::kFnOffsetsCount;
+static constexpr int kDeferredValues = Engine::kDeferredValues;
+
+// Whether a constant contains the address of F anywhere (true when not known).
+static bool constHolds(const Constant *C, const Function *F, int depth) {
+  if (C->stripPointerCasts() == F)
+    return true;
+  if (depth > kFnOffsetsDepth)
+    return true;
+  for (const Use &U : C->operands())
+    if (const auto *K = dyn_cast<Constant>(U.get()); K && !isa<GlobalValue>(K) && constHolds(K, F, depth + 1))
+      return true;
+  return false;
+}
+
+// The offsets at which a constant holds the address of F. false: the offsets are
+// not all known (a limit, or an expression that contains the address deeper).
+static bool fnOffsets(const DataLayout &DL, const Constant *C, const Function *F, int64_t base,
+                      std::vector<int64_t> &out, int depth = 0) {
+  if (!C)
+    return true;
+  if (depth > kFnOffsetsDepth || out.size() > kFnOffsetsCount)
+    return false;
+  if (C->stripPointerCasts() == F) {
+    out.push_back(base);
+    return true;
+  }
+  bool ok = true;
+  if (const auto *CS = dyn_cast<ConstantStruct>(C)) {
+    const StructLayout *SL = DL.getStructLayout(CS->getType());
+    for (unsigned i = 0; i < CS->getNumOperands(); ++i)
+      ok &= fnOffsets(DL, CS->getOperand(i), F, base + SL->getElementOffset(i), out, depth + 1);
+  } else if (const auto *CA = dyn_cast<ConstantArray>(C)) {
+    int64_t es = DL.getTypeAllocSize(CA->getType()->getElementType());
+    for (unsigned i = 0; i < CA->getNumOperands(); ++i)
+      ok &= fnOffsets(DL, CA->getOperand(i), F, base + i * es, out, depth + 1);
+  } else if (const auto *CE = dyn_cast<ConstantExpr>(C)) {
+    for (const Use &U : CE->operands())
+      if (const auto *K = dyn_cast<Constant>(U.get()); K && K->stripPointerCasts() == F) {
+        out.push_back(base); // an expression on F's address (kept whole)
+        return true;
+      }
+    if (constHolds(CE, F, depth))
+      return false; // the address lies deeper in the expression
+  }
+  return ok;
+}
+
+// The places in the constant C (at `base`) of addresses of global variables: the
+// pointer leaves of its structures and arrays whose underlying object is a global
+// variable. false: a vector of pointers, whose places are not read here.
+static bool globalPtrOffsets(const DataLayout &DL, const Constant *C, int64_t base,
+                             std::vector<std::pair<int64_t, const Constant *>> &out) {
+  if (!C)
+    return true;
+  if (C->getType()->isPointerTy()) {
+    if (isa<GlobalVariable>(getUnderlyingObject(C)))
+      out.push_back({base, C});
+    return true;
+  }
+  if (const auto *CS = dyn_cast<ConstantStruct>(C)) {
+    const StructLayout *SL = DL.getStructLayout(CS->getType());
+    for (unsigned i = 0; i < CS->getNumOperands(); ++i)
+      if (!globalPtrOffsets(DL, CS->getOperand(i), base + SL->getElementOffset(i), out))
+        return false;
+    return true;
+  }
+  if (const auto *CA = dyn_cast<ConstantArray>(C)) {
+    int64_t es = DL.getTypeAllocSize(CA->getType()->getElementType());
+    for (unsigned i = 0; i < CA->getNumOperands(); ++i)
+      if (!globalPtrOffsets(DL, CA->getOperand(i), base + i * es, out))
+        return false;
+    return true;
+  }
+  if (isa<ConstantVector>(C) && C->getType()->isPtrOrPtrVectorTy())
+    return false;
+  return true;
 }
 
 // Whether the address of F leaves what the calls of the module can be seen to
@@ -528,11 +924,111 @@ bool Engine::mayLoadFunction(const LoadInst *LI, const Function *F) {
 // anything aside, all defined in the module). Anything else is an
 // escape: passing it to another call, returning it, storing it (or the address
 // of an object that holds it) into memory, converting it to an integer,
-// copying it into memory other modules see.
+// copying it into memory other modules see. The
+// refinements for the closed world, the member-extent assumption and pointers
+// kept in memory are described in design.md 3.12.
+bool Engine::pointerCell(Type *T, int64_t off, int64_t size) const {
+  for (int depth = 0; T && depth < kPointerTypeDepth; ++depth) {
+    if (!T->isSized() || off < 0 || off + size > (int64_t)DL.getTypeAllocSize(T))
+      return false;
+    if (off == 0 && T->isPointerTy())
+      return size == (int64_t)DL.getPointerSize();
+    if (auto *ST = dyn_cast<StructType>(T)) {
+      if (ST->hasName() && ST->getName().starts_with("union."))
+        return false; // a union: another member may read the same bytes
+      const StructLayout *SL = DL.getStructLayout(ST);
+      unsigned i = SL->getElementContainingOffset(off);
+      off -= SL->getElementOffset(i);
+      T = ST->getElementType(i);
+    } else if (auto *AT = dyn_cast<ArrayType>(T)) {
+      int64_t es = DL.getTypeAllocSize(AT->getElementType());
+      if (es <= 0)
+        return false;
+      off %= es;
+      T = AT->getElementType();
+    } else {
+      return false;
+    }
+  }
+  return false;
+}
+
 bool Engine::addressEscapes(const Function *F) {
   std::set<const Value *> carriers, pointers;
   std::vector<const Value *> cw, pw;
   bool esc = false;
+  std::string why; // the first reason met (escapeWhy, design.md 3.12)
+  auto escape = [&](const char *w) {
+    if (!esc)
+      why = w;
+    esc = true;
+  };
+  // Where the address may be kept inside each holding object (cells of a known
+  // size); an object with `holdWhole` may keep it anywhere. Used to judge calls to
+  // functions of other modules that receive a member of such an object.
+  std::map<const Value *, std::vector<std::pair<Addr, int64_t>>> holds;
+  std::set<const Value *> holdWhole;
+  std::vector<std::pair<const CallBase *, std::pair<unsigned, const Value *>>> deferred;
+  // pointers into holding objects kept in memory: the pointer and where it is kept
+  // (a store's pointer operand, or a global whose initializer holds it). An address
+  // of a global that a copy out of a constant puts `off` bytes into the copy's
+  // destination (`copied`, `size` bytes of it) is kept there when that global turns
+  // out to be a holding object (judged when the kept pointers are used, below).
+  struct KeptPtr {
+    const Value *first;  // the pointer
+    const Value *second; // where it is kept
+    bool copied = false;
+    int64_t off = 0, size = 0;
+  };
+  std::vector<KeptPtr> kept;
+  std::vector<const Value *> distanceFrom; // the other sides of distances taken from such pointers
+  int64_t psize = DL.getPointerSize();
+  auto objOf = [](const Addr &A) -> const Value * {
+    return A.base->kind == PBase::Global ? (const Value *)A.base->gv
+           : A.base->kind == PBase::Local ? (const Value *)A.base->ai
+                                          : nullptr;
+  };
+  // cells written through Ptr: `size` bytes at Ptr, or, with offsets, pointer
+  // cells at those distances from Ptr. Where Ptr is not placed (pointer arithmetic
+  // the analysis does not read, a byte at a variable index of a member that is not
+  // an array, for one), the objects it is derived from may keep it anywhere.
+  auto keep = [&](const Value *Ptr, int64_t size, const std::vector<int64_t> *offs) {
+    bool placed = true;
+    for (const PV &p : evalPtr(Ptr, nullptr, B.maxDepth)) {
+      if (!p.isAddr) {
+        placed &= p.other && p.other->k == AV::Int && p.other->v == 0; // a null alternative writes nothing
+        continue;
+      }
+      const Value *O = objOf(p.a);
+      if (!O) {
+        placed = false;
+        continue;
+      }
+      if (size < 0 && !offs) {
+        holdWhole.insert(O);
+        continue;
+      }
+      if (!offs) {
+        holds[O].push_back({p.a, size});
+        continue;
+      }
+      for (int64_t d : *offs) {
+        Addr A = p.a;
+        if (!addOffset(A, d)) {
+          holdWhole.insert(O);
+          break;
+        }
+        holds[O].push_back({A, psize});
+      }
+    }
+    if (!placed) {
+      SmallVector<const Value *, 4> objs;
+      getUnderlyingObjects(Ptr, objs);
+      for (const Value *O : objs)
+        if (isa<AllocaInst>(O) || isa<GlobalVariable>(O))
+          holdWhole.insert(O);
+    }
+  };
   auto carrier = [&](const Value *V) {
     if (carriers.insert(V).second)
       cw.push_back(V);
@@ -547,13 +1043,324 @@ bool Engine::addressEscapes(const Function *F) {
     getUnderlyingObjects(Ptr, objs);
     for (const Value *O : objs) {
       const auto *GV = dyn_cast<GlobalVariable>(O);
-      if (!(isa<AllocaInst>(O) || (GV && GV->hasLocalLinkage())))
-        esc = true;
+      if (!(isa<AllocaInst>(O) || (GV && closedInternal(GV))))
+        escape("a pointer into a holding object may point into memory other modules see");
       else
         pointer(O);
     }
   };
   carrier(F);
+  // Loads through pointers into holding objects that may read back a pointer into
+  // a holding object (one kept in memory above): such a load is a pointer into a
+  // holding object too. Checked again when the worklists are empty, since a
+  // holding object can be found after the load is met.
+  std::vector<const LoadInst *> loads;
+  std::set<const LoadInst *> loadsTaken;
+  // Loads of a value that is not a pointer through those pointers: one that may read
+  // the bytes of a kept pointer (below) carries it as an integer; one that may read
+  // the bytes of a cell that holds the address carries the address (`fnTaken`).
+  std::vector<const LoadInst *> intLoads;
+  std::set<const LoadInst *> intTaken, fnTaken;
+  // an address of a global copied out of a constant is kept only when it points into
+  // a holding object (or is not placed)
+  auto keptInto = [&](const KeptPtr &kp) {
+    if (!kp.copied)
+      return true;
+    for (const PV &q : evalPtr(kp.first, nullptr, B.maxDepth))
+      if (!q.isAddr || !objOf(q.a) || pointers.count(objOf(q.a)))
+        return true;
+    return false;
+  };
+  // The module's calls through a pointer (they may reach a function whose address is
+  // taken and that takes as many arguments).
+  std::vector<const CallBase *> viaPointer;
+  bool viaPointerListed = false;
+  auto listViaPointer = [&]() {
+    if (viaPointerListed)
+      return;
+    viaPointerListed = true;
+    for (const Function &G : M)
+      if (!G.isDeclaration())
+        for (const Instruction &I : instructions(G))
+          if (const auto *CB = dyn_cast<CallBase>(&I); CB && !isa<IntrinsicInst>(CB) && !calleeOf(CB) && !CB->isInlineAsm())
+            viaPointer.push_back(CB);
+  };
+  // The places a load reads. The alternative of a parameter stands for the callers
+  // its call sites do not show: other modules, which have no address in an object
+  // that keeps a pointer into a holding object or the address itself (such an object
+  // stays in the module, `holder`; a member of one that another module receives does
+  // not overlap the cells that hold the address, and what that module does with it is
+  // under the member-extent assumption, design.md 5), and, for a function whose
+  // address is taken, the module's calls through a pointer with as many arguments,
+  // whose arguments are taken instead (at the same distance below them). A parameter
+  // alternative cut at the depth bound stands for the module's own callers beyond it:
+  // not placed. Not placed otherwise (a PV that is not an address in an object).
+  auto placesOf = [&](const LoadInst *LI) {
+    PVs at;
+    for (const PV &q : evalPtr(LI->getPointerOperand(), nullptr, B.maxDepth)) {
+      const PBase *pb = q.isAddr ? q.a.base.get() : nullptr;
+      if (!pb || pb->kind != PBase::Param || !pb->fn) {
+        at.push_back(q);
+        continue;
+      }
+      if (!pb->cut.empty()) {
+        at.push_back(PV()); // callers beyond the depth bound: not placed
+        continue;
+      }
+      const Function *G = pb->fn;
+      if (!G->hasAddressTaken())
+        continue;
+      listViaPointer();
+      int64_t d = 0;
+      bool constant = true;
+      for (const Step &st : q.a.path) {
+        constant &= st.kind != Step::Any;
+        d += st.delta;
+      }
+      for (const CallBase *CB : viaPointer) {
+        if (!constant) {
+          at.push_back(PV());
+          break;
+        }
+        if (G->isVarArg() || CB->arg_size() != G->arg_size())
+          continue;
+        for (const PV &a : evalPtr(CB->getArgOperand(pb->idx), nullptr, B.maxDepth)) {
+          const PBase *ab = a.isAddr ? a.a.base.get() : nullptr;
+          if (ab && ab->kind == PBase::Param && ab->fn && !ab->fn->hasAddressTaken() && ab->cut.empty())
+            continue; // stands for other modules only (as above)
+          PV n = a;
+          if (!a.isAddr || !objOf(a.a) || !addOffset(n.a, d))
+            n = PV(); // not placed
+          at.push_back(n);
+        }
+      }
+    }
+    return at;
+  };
+  // C's type rule (C11 6.5p7; G1, design.md 5): the bytes of a cell declared as a
+  // pointer are read as an address only by a read of a pointer or of a character
+  // type. A read whose every element is a scalar that is neither (an integer of 16
+  // bits or more, a floating value) at an address the analysis does not place is
+  // taken not to read them. It may still read a cell that holds the address in
+  // another form: one not declared as a pointer (an integer it was stored as, bytes
+  // copied into it), one in a union, or one whose place is not known (holdWhole).
+  // Reads relying on the rule are recorded (typeRuleSites_).
+  auto scalarRead = [&](const LoadInst *LI) {
+    std::vector<Type *> work{LI->getType()};
+    for (size_t n = 0; !work.empty() && n < 4096; ++n) {
+      Type *T = work.back();
+      work.pop_back();
+      if (auto *ST = dyn_cast<StructType>(T))
+        work.insert(work.end(), ST->element_begin(), ST->element_end());
+      else if (auto *AT = dyn_cast<ArrayType>(T))
+        work.push_back(AT->getElementType());
+      else if (auto *VT = dyn_cast<VectorType>(T))
+        work.push_back(VT->getElementType());
+      else if (T->isPointerTy() || (T->isIntegerTy() && T->getIntegerBitWidth() <= 8) ||
+               !(T->isIntegerTy() || T->isFloatingPointTy()))
+        return false;
+    }
+    return work.empty();
+  };
+  auto rootOf = [](const Value *O) -> Type * {
+    if (const auto *GV = dyn_cast<GlobalVariable>(O))
+      return GV->getValueType();
+    if (const auto *AI = dyn_cast<AllocaInst>(O))
+      return AI->getAllocatedType();
+    return nullptr;
+  };
+  // the byte offset of the path of A (a variable row taken as row 0: the cell is at the same place in
+  // every row)
+  auto cellOffset = [](const Addr &A, int64_t &off) {
+    off = 0;
+    for (const Step &st : A.path)
+      off += st.kind == Step::Any ? 0 : st.delta;
+    return true;
+  };
+  // whether every cell that holds the address of F is declared as a pointer (no union, places known)
+  auto fnCellsArePointers = [&]() {
+    if (!holdWhole.empty())
+      return false;
+    for (const auto &kv : holds)
+      for (const auto &c : kv.second) {
+        int64_t off;
+        Type *R = rootOf(kv.first);
+        if (!R || !cellOffset(c.first, off) || !pointerCell(R, off, c.second))
+          return false;
+      }
+    return true;
+  };
+  auto ruleUsed = [&](const LoadInst *LI) {
+    std::string s = LI->getFunction()->getName().str();
+    if (const DebugLoc &L = LI->getDebugLoc())
+      s = cleanFile(L->getFilename()) + ":" + std::to_string(L.getLine());
+    typeRuleSites_.insert(s);
+  };
+  // Whether a load that is not a pointer may read bytes of a cell that holds the
+  // address of F (`holds`, `holdWhole`; a load not placed may read any, but for the
+  // type rule above): its value carries the address, or some of its bytes, as a
+  // pointer read from there does.
+  auto fnBytesRead = [&](const LoadInst *LI) {
+    int64_t lsize = DL.getTypeStoreSize(LI->getType());
+    bool viaRule = false;
+    for (const PV &q : placesOf(LI)) {
+      const Value *O = q.isAddr ? objOf(q.a) : nullptr;
+      if (!O && scalarRead(LI) && fnCellsArePointers()) {
+        viaRule = true;
+        continue;
+      }
+      if (!O || holdWhole.count(O))
+        return true;
+      auto h = holds.find(O);
+      if (h == holds.end())
+        continue;
+      for (const auto &c : h->second) {
+        WEvent w;
+        w.dst = q.a;
+        w.size = lsize;
+        if (relation(w, c.first, c.second) != Rel::None)
+          return true;
+      }
+    }
+    if (viaRule)
+      ruleUsed(LI);
+    return false;
+  };
+  // The kept pointers whose bytes the load LI may read (the cells that keep them:
+  // a store's cell, a global's initializer, a copy's place; a cell not placed, or a
+  // load not placed, may be any).
+  auto keptBytesRead = [&](const LoadInst *LI) {
+    std::vector<const Value *> origins;
+    PVs at = placesOf(LI);
+    int64_t lsize = DL.getTypeStoreSize(LI->getType());
+    bool scalar = scalarRead(LI), viaRule = false;
+    // whether the cells that keep kp are all declared as pointers (C's type rule, above)
+    auto keptAsPointer = [&](const KeptPtr &kp) {
+      if (const auto *KG = kp.copied ? nullptr : dyn_cast<GlobalVariable>(kp.second)) {
+        std::vector<std::pair<int64_t, const Constant *>> gp;
+        if (!KG->hasInitializer() || !globalPtrOffsets(DL, KG->getInitializer(), 0, gp))
+          return false;
+        bool any = false;
+        for (const auto &g : gp)
+          if (g.second == kp.first) {
+            any = true;
+            if (!pointerCell(KG->getValueType(), g.first, psize))
+              return false;
+          }
+        return any;
+      }
+      for (const PV &c : evalPtr(kp.second, nullptr, B.maxDepth)) {
+        Addr A = c.a;
+        int64_t off;
+        Type *R = c.isAddr && objOf(c.a) ? rootOf(objOf(c.a)) : nullptr;
+        if (!R || (kp.copied && !addOffset(A, kp.off)) || !cellOffset(A, off) ||
+            !pointerCell(R, off, kp.copied ? kp.size : psize))
+          return false;
+      }
+      return true;
+    };
+    for (const KeptPtr &kp : kept) {
+      if (!keptInto(kp))
+        continue;
+      bool hit = false;
+      // a read not placed: under C's type rule a scalar read that is neither a pointer nor a character
+      // does not read a pointer kept in cells declared as pointers
+      bool ruleSkips = scalar && keptAsPointer(kp);
+      if (const auto *KG = kp.copied ? nullptr : dyn_cast<GlobalVariable>(kp.second)) {
+        // in the initializer: the places of the pointer there (all of it when not found)
+        std::vector<std::pair<int64_t, const Constant *>> gp, mine;
+        if (KG->hasInitializer() && globalPtrOffsets(DL, KG->getInitializer(), 0, gp))
+          for (const auto &g : gp)
+            if (g.second == kp.first)
+              mine.push_back(g);
+        for (const PV &q : at) {
+          if (!q.isAddr || !objOf(q.a)) {
+            if (ruleSkips) {
+              viaRule = true;
+              continue;
+            }
+            hit = true;
+            break;
+          }
+          if (objOf(q.a) != KG)
+            continue;
+          if (mine.empty()) {
+            hit = true;
+            break;
+          }
+          for (const auto &g : mine) {
+            Addr A;
+            WEvent w;
+            w.dst = q.a;
+            w.size = lsize;
+            hit |= !cellAt(globalBase(KG), g.first, A) || relation(w, A, psize) != Rel::None;
+          }
+        }
+      } else {
+        for (const PV &c : evalPtr(kp.second, nullptr, B.maxDepth)) {
+          Addr A = c.a;
+          int64_t size = kp.copied ? kp.size : psize;
+          if (!c.isAddr || !objOf(c.a) || (kp.copied && !addOffset(A, kp.off))) {
+            hit = true;
+            break;
+          }
+          for (const PV &q : at) {
+            if (!q.isAddr || !objOf(q.a)) {
+              if (ruleSkips) {
+                viaRule = true;
+                continue;
+              }
+              hit = true;
+              break;
+            }
+            if (objOf(q.a) != objOf(A))
+              continue;
+            WEvent w;
+            w.dst = q.a;
+            w.size = lsize;
+            hit |= relation(w, A, size) != Rel::None;
+          }
+          if (hit)
+            break;
+        }
+      }
+      if (hit && std::find(origins.begin(), origins.end(), kp.first) == origins.end())
+        origins.push_back(kp.first);
+    }
+    if (viaRule && origins.empty())
+      ruleUsed(LI);
+    return origins;
+  };
+  auto mentionsHolder = [&](const AV &a, auto &self, int depth) -> bool {
+    if (depth > 32 || !a.cut.empty())
+      return true;
+    switch (a.k) {
+    case AV::Unknown:
+      return true;
+    case AV::AddrK: {
+      const PBase &b = *a.addr->base;
+      if (b.kind == PBase::Global)
+        return pointers.count(b.gv) > 0;
+      if (b.kind == PBase::Local)
+        return pointers.count(b.ai) > 0;
+      if (b.kind == PBase::Deref || b.kind == PBase::Opaque)
+        return true;
+      return false;
+    }
+    case AV::Load:
+      for (const Src &s : a.from)
+        if (s.value && self(*s.value, self, depth + 1))
+          return true;
+      return false;
+    default:
+      for (const AVp &k : a.kids)
+        if (k && self(*k, self, depth + 1))
+          return true;
+      return false;
+    }
+  };
+  for (bool again = true; again && !esc;) {
+  again = false;
   while (!esc && (!cw.empty() || !pw.empty())) {
     if (!cw.empty()) {
       const Value *V = cw.back();
@@ -564,22 +1371,37 @@ bool Engine::addressEscapes(const Function *F) {
         if (const auto *CB = dyn_cast<CallBase>(U)) {
           if (CB->getCalledOperand() == V && !CB->hasArgument(V))
             continue;
-          esc = true; // passed as an argument
+          escape("the address is passed as an argument");
         } else if (const auto *SI = dyn_cast<StoreInst>(U)) {
-          if (SI->getPointerOperand() == V)
-            esc = true;
-          else
+          if (SI->getPointerOperand() == V) {
+            escape("the address is stored through");
+          } else {
             holder(SI->getPointerOperand());
+            keep(SI->getPointerOperand(), DL.getTypeStoreSize(SI->getValueOperand()->getType()), nullptr);
+          }
         } else if (isa<ICmpInst>(U)) {
           continue;
         } else if (const auto *GV = dyn_cast<GlobalVariable>(U)) {
           holder(GV); // in the initializer
+          std::vector<int64_t> offs;
+          bool all = !GV->hasInitializer() || fnOffsets(DL, GV->getInitializer(), F, 0, offs);
+          if (!all)
+            ++limitHits["fn_offsets"];
+          if (offs.empty() || !all)
+            holdWhole.insert(GV);
+          for (int64_t o : offs) {
+            Addr A;
+            if (cellAt(globalBase(GV), o, A))
+              holds[GV].push_back({A, psize});
+            else
+              holdWhole.insert(GV);
+          }
         } else if (isa<ConstantAggregate>(U) || isa<ConstantExpr>(U) || isa<PHINode>(U) || isa<SelectInst>(U) ||
                    isa<BitCastInst>(U) || isa<AddrSpaceCastInst>(U) || isa<InsertValueInst>(U) ||
                    isa<ExtractValueInst>(U) || isa<FreezeInst>(U)) {
           carrier(U);
         } else {
-          esc = true; // returned, converted, ...
+          escape("the address is returned, converted or used otherwise");
         }
       }
       continue;
@@ -595,14 +1417,129 @@ bool Engine::addressEscapes(const Function *F) {
       } else if (const auto *LI = dyn_cast<LoadInst>(U)) {
         if (mayLoadFunction(LI, F))
           carrier(LI);
+        if (LI->getType()->isPointerTy())
+          loads.push_back(LI); // may read back a pointer into a holding object (below)
+        else
+          intLoads.push_back(LI); // may read the bytes of one as an integer (below)
       } else if (const auto *SI = dyn_cast<StoreInst>(U)) {
-        if (SI->getValueOperand() == P)
-          esc = true; // the address of the object is kept in memory
+        if (SI->getValueOperand() == P) {
+          // the address of (a member of) a holding object is kept in memory: that
+          // memory must stay in the module, and what is read back from it is followed
+          holder(SI->getPointerOperand());
+          kept.push_back({P, SI->getPointerOperand()});
+        }
       } else if (isa<ICmpInst>(U)) {
         continue;
+      } else if (const auto *RI = dyn_cast<ReturnInst>(U)) {
+        // returned by a function only the module calls: its calls are pointers too
+        const Function *R = RI->getFunction();
+        if (!closedInternal(R) || R->hasAddressTaken()) {
+          escape("a pointer into a holding object is returned by a function other modules may call");
+        } else if (auto cs = callSites.find(R); cs != callSites.end()) {
+          for (const CallBase *C : cs->second)
+            pointer(C);
+        }
+      } else if (const auto *KG = dyn_cast<GlobalVariable>(U)) {
+        // the whole initializer of a global: that global must stay in the module (as below)
+        holder(KG);
+        kept.push_back({P, KG});
+      } else if (isa<ConstantAggregate>(U)) {
+        // kept in the initializer of a global: that global must stay in the module
+        // (as above); the initializers that contain it are found through constant users
+        std::vector<const Value *> up{U};
+        std::set<const Value *> seenUp;
+        while (!up.empty() && !esc) {
+          const Value *C = up.back();
+          up.pop_back();
+          if (!seenUp.insert(C).second)
+            continue;
+          for (const User *W : C->users()) {
+            if (const auto *GV = dyn_cast<GlobalVariable>(W)) {
+              holder(GV);
+              kept.push_back({P, GV});
+            } else if (isa<ConstantAggregate>(W))
+              up.push_back(W);
+            else
+              escape("a pointer into a holding object is in a constant used otherwise");
+          }
+        }
       } else if (const auto *MT = dyn_cast<MemTransferInst>(U)) {
-        if (MT->getRawSource() == P)
+        if (MT->getRawSource() == P) {
           holder(MT->getRawDest()); // copied into another object
+          // the copied cells: where a constant source holds the address, else the copied bytes
+          int64_t len = -1;
+          if (const auto *CI = dyn_cast<ConstantInt>(MT->getLength()))
+            len = CI->getSExtValue();
+          std::vector<int64_t> rel;
+          std::vector<KeptPtr> relKept; // addresses of globals the constant puts into the destination
+          bool known = len > 0;
+          for (const PV &s : evalPtr(P, nullptr, B.maxDepth)) {
+            const PBase &sb = *s.a.base;
+            if (!known || !s.isAddr || sb.kind != PBase::Global || !sb.gv->isConstant() ||
+                !sb.gv->hasDefinitiveInitializer()) {
+              known = false;
+              break;
+            }
+            std::vector<int64_t> offs;
+            if (!fnOffsets(DL, sb.gv->getInitializer(), F, 0, offs)) {
+              ++limitHits["fn_offsets"];
+              known = false;
+              break;
+            }
+            std::vector<Step> sp = canonPath(s.a.path);
+            int la = -1;
+            for (size_t i = 0; i < sp.size(); ++i)
+              if (sp[i].kind == Step::Any)
+                la = la < 0 ? (int)i : -2;
+            if (la == -2 || (la >= 0 && (la + 1 != (int)sp.size() || sp[la].stride < len))) {
+              known = false;
+              break;
+            }
+            int64_t pre = 0;
+            for (int i = 0; i < (la < 0 ? (int)sp.size() : la); ++i)
+              pre += sp[i].delta;
+            for (int64_t c : offs) {
+              int64_t r = c - pre;
+              if (la >= 0 && r >= 0)
+                r %= sp[la].stride;
+              if (r >= 0 && r + psize <= len)
+                rel.push_back(r);
+            }
+            // addresses of globals in the copied bytes (any of their bytes): a pointer
+            // into a holding object among them is kept in the destination
+            std::vector<std::pair<int64_t, const Constant *>> gptrs;
+            if (!globalPtrOffsets(DL, sb.gv->getInitializer(), 0, gptrs)) {
+              known = false;
+              break;
+            }
+            for (const auto &[c, K] : gptrs) {
+              auto add = [&](int64_t r) { // the pointer's bytes at r..r+psize of the copied bytes
+                int64_t lo = std::max<int64_t>(r, 0), hi = std::min<int64_t>(r + psize, len);
+                if (lo < hi)
+                  relKept.push_back({K, MT->getRawDest(), true, lo, hi - lo});
+              };
+              int64_t r = c - pre;
+              if (la < 0) {
+                add(r);
+                continue;
+              }
+              // a variable row: the rows its bytes lie in
+              int64_t st = sp[la].stride;
+              auto rowOf = [&](int64_t x) { return x >= 0 ? x / st : -((-x + st - 1) / st); };
+              int64_t r0 = rowOf(r), r1 = rowOf(r + psize - 1);
+              for (int64_t row = std::max<int64_t>(r0, 0); row <= r1; ++row)
+                add(r - row * st);
+            }
+          }
+          if (known) {
+            keep(MT->getRawDest(), -1, &rel);
+            kept.insert(kept.end(), relKept.begin(), relKept.end());
+          } else {
+            keep(MT->getRawDest(), len, nullptr);
+          }
+        }
+      } else if (ptrDistance(U, distanceFrom)) {
+        continue; // the difference of two addresses is a distance (the other side is checked below)
       } else if (isa<MemSetInst>(U) || isa<DbgInfoIntrinsic>(U) ||
                  (isa<IntrinsicInst>(U) && cast<IntrinsicInst>(U)->isLifetimeStartOrEnd())) {
         continue;
@@ -615,12 +1552,23 @@ bool Engine::addressEscapes(const Function *F) {
         else if (auto kt = knownTargets_.find(CB); kt != knownTargets_.end())
           callees = kt->second;
         if (callees.empty() || CB->getCalledOperand() == P) {
-          esc = true;
+          escape("a pointer into a holding object is passed to a call through a pointer whose targets are not resolved");
           break;
         }
         for (const Function *G : callees) {
+          if (G->isDeclaration() && calleeOf(CB) == G) {
+            // a function of another module: judged below with the member it receives
+            for (unsigned i = 0; i < CB->arg_size(); ++i)
+              if (CB->getArgOperand(i) == P)
+                deferred.push_back({CB, {i, P}});
+            continue;
+          }
           if (G->isDeclaration() || G->isVarArg()) {
-            esc = true;
+            escape("a pointer into a holding object is passed to a function with no definition or with variable arguments");
+            break;
+          }
+          if (replaceableDefinition(*G)) {
+            escape("a pointer into a holding object is passed to a function whose definition can be replaced at link time");
             break;
           }
           for (unsigned i = 0; i < CB->arg_size(); ++i)
@@ -628,15 +1576,504 @@ bool Engine::addressEscapes(const Function *F) {
               if (i < G->arg_size())
                 pointer(G->getArg(i));
               else
-                esc = true;
+                escape("a pointer into a holding object is passed as a variable argument");
             }
         }
       } else {
-        esc = true; // returned, converted to an integer, kept in an aggregate, ...
+        escape("a pointer into a holding object is returned, converted to an integer or kept in an aggregate");
       }
     }
   }
+  for (const LoadInst *LI : loads)
+    if (!esc && !loadsTaken.count(LI) && mentionsHolder(*eval(LI, nullptr, B.maxDepth), mentionsHolder, 0)) {
+      loadsTaken.insert(LI);
+      pointer(LI);
+      again = true;
+    }
+  // The address (or some of its bytes) read as an integer, a byte, a floating value
+  // or a vector from a cell that holds it is a carrier like a pointer read from there
+  // (a byte-wise copy of the address, for one). Checked again when the worklists are
+  // empty, since a cell can be found to hold the address after the load is met.
+  for (const LoadInst *LI : intLoads)
+    if (!esc && !fnTaken.count(LI) && !LI->getType()->isAggregateType() && fnBytesRead(LI)) {
+      fnTaken.insert(LI);
+      carrier(LI);
+      again = true;
+    }
+  // The bytes of a kept pointer read as an integer (a byte-wise copy, for one) carry
+  // that pointer: stored, they keep it where they are stored (as the pointer they
+  // were read from); made a pointer again, it is a pointer into a holding object;
+  // cast, combined by arithmetic, or chosen by a phi or select, still carried;
+  // compared or branched on, nothing. Any other use lets the address out.
+  for (size_t li = 0; li < intLoads.size() && !esc; ++li) {
+    const LoadInst *LI = intLoads[li];
+    if (intTaken.count(LI))
+      continue;
+    std::vector<const Value *> origins = keptBytesRead(LI);
+    if (origins.empty())
+      continue;
+    intTaken.insert(LI);
+    again = true;
+    std::vector<const Value *> iw{LI};
+    std::set<const Value *> iseen;
+    while (!iw.empty() && !esc) {
+      const Value *V = iw.back();
+      iw.pop_back();
+      if (!iseen.insert(V).second)
+        continue;
+      for (const User *U : V->users()) {
+        if (isa<IntToPtrInst>(U)) {
+          pointer(U);
+        } else if (isa<CastInst>(U) || isa<BinaryOperator>(U) || isa<FreezeInst>(U) || isa<PHINode>(U) ||
+                   (isa<SelectInst>(U) && cast<SelectInst>(U)->getCondition() != V)) {
+          iw.push_back(U);
+        } else if (isa<CmpInst>(U) || isa<SelectInst>(U) || isa<BranchInst>(U) || isa<SwitchInst>(U) ||
+                   isa<DbgInfoIntrinsic>(U)) {
+          continue;
+        } else if (const auto *SI = dyn_cast<StoreInst>(U); SI && SI->getValueOperand() == V) {
+          SmallVector<const Value *, 4> objs;
+          getUnderlyingObjects(SI->getPointerOperand(), objs);
+          for (const Value *O : objs)
+            if (!isa<AllocaInst>(O) && !(isa<GlobalVariable>(O) && closedInternal(cast<GlobalVariable>(O))))
+              escape("the bytes of a pointer into a holding object may be read as an integer and stored into "
+                     "memory other modules see");
+          if (esc)
+            break;
+          holder(SI->getPointerOperand());
+          for (const Value *O : origins)
+            kept.push_back({O, SI->getPointerOperand()});
+        } else {
+          escape("the bytes of a pointer into a holding object may be read as an integer and used otherwise");
+          break;
+        }
+      }
+    }
+  }
+  }
+  // A distance is not an address only when its other side points into a holding
+  // object too (then neither address leaves the module through it); a distance
+  // from any other pointer lets that pointer's holder rebuild the address. Every
+  // value the other side can take must be shown to be such an address: a phi or
+  // select that may also be another pointer, or a pointer read from memory whose
+  // values are not placed, is not.
+  for (const Value *O : distanceFrom) {
+    if (esc)
+      break;
+    std::set<const Value *> met;
+    if (!distanceSideInside(O, [&](const Value *X) { return pointers.count(X) > 0; }, pointers, met)) {
+      escape("a distance from a pointer outside the holding objects is taken");
+      distanceEscapes.insert(F);
+    }
+  }
+  // A kept pointer that is not shown to designate a member of its object that
+  // cannot hold the address gives access to the address: the memory that keeps
+  // it is then a holding cell itself (judged below like the cells that hold it).
+  for (const auto &kp : kept) {
+    bool member = true;
+    for (const PV &p : evalPtr(kp.first, nullptr, B.maxDepth)) {
+      const Value *O = p.isAddr ? objOf(p.a) : nullptr;
+      if (!p.isAddr || !O) {
+        member = p.isAddr || (p.other && p.other->k == AV::Int && p.other->v == 0);
+        if (!member)
+          break;
+        continue;
+      }
+      if (!pointers.count(O))
+        continue;
+      Addr X;
+      int64_t xsize = 0;
+      if (holdWhole.count(O) || !memberOf(p.a, nullptr, 0, "kept", X, xsize)) {
+        member = false;
+        break;
+      }
+      for (const auto &h : holds[O]) {
+        WEvent w;
+        w.dst = h.first;
+        w.size = h.second;
+        member &= relation(w, X, xsize) == Rel::None;
+      }
+      if (!member)
+        break;
+    }
+    if (!member) {
+      if (kp.copied) {
+        std::vector<int64_t> at{kp.off};
+        keep(kp.second, -1, &at);
+      } else if (isa<GlobalVariable>(kp.second)) {
+        holdWhole.insert(kp.second);
+      } else {
+        keep(kp.second, psize, nullptr);
+      }
+    }
+  }
+  // Calls to functions of other modules that receive a pointer into a holding
+  // object: with the member-extent assumption the callee reaches only the member
+  // the pointer designates; the address escapes when that member may hold it.
+  for (const auto &d : deferred) {
+    if (esc)
+      break;
+    const CallBase *CB = d.first;
+    // a pointer read from memory: the addresses written there
+    // (a pointer computed from a pointer read from memory: the addresses written
+    // there, marked `inside`, since the computed pointer lies in what they designate)
+    PVs ps;
+    std::vector<bool> inside;
+    for (const PV &p : evalPtr(d.second.second, nullptr, B.maxDepth)) {
+      if (!p.isAddr || p.a.base->kind != PBase::Deref) {
+        ps.push_back(p);
+        inside.push_back(false);
+        continue;
+      }
+      AVp top = eval(d.second.second, nullptr, B.maxDepth);
+      std::vector<std::pair<const AV *, bool>> work{{top.get(), false}};
+      for (int n = 0; !work.empty(); ++n) {
+        if (n >= kDeferredValues) {
+          // a limit: what is left is not known
+          ++limitHits["escape_pointer_values"];
+          ps.push_back(PV());
+          inside.push_back(false);
+          break;
+        }
+        auto [a, in] = work.back();
+        work.pop_back();
+        if (a->k == AV::AddrK && a->cut.empty() && a->addr->base->kind != PBase::Deref) {
+          PV q;
+          q.isAddr = true;
+          q.a = *a->addr;
+          ps.push_back(q);
+          inside.push_back(in);
+        } else if (a->k == AV::AddrK && a->cut.empty() && a->baseAV) {
+          // an address below a pointer value: the pointer's own addresses
+          bool below = in;
+          for (const Step &st : a->addr->path)
+            below |= st.kind == Step::Any || st.delta != 0;
+          work.push_back({a->baseAV.get(), below});
+        } else if (a->k == AV::Phi) {
+          for (const AVp &k : a->kids)
+            work.push_back({k.get(), in});
+        } else if (const AV *pb = a->k == AV::Load || a->k == AV::AddrK ? a->baseAV.get() : nullptr;
+                   pb && pb->k == AV::Param && pb->cut.empty() && M.getFunction(pb->s) &&
+                   closedCallers(M.getFunction(pb->s))) {
+          continue; // below a parameter alternative that stands for no caller
+        } else if (a->k == AV::Load && a->cut.empty() && !a->from.empty()) {
+          for (const Src &s : a->from)
+            if (s.value) {
+              work.push_back({s.value.get(), in});
+            } else if (s.kind != Src::ApiOut && s.kind != Src::PassedTo) {
+              ps.push_back(PV()); // a writer without a value: not known
+              inside.push_back(in);
+            }
+          // (a pointer another module wrote points into a holding object only if
+          // that object's address left the module, which is what is judged here)
+        } else if (a->k == AV::Int && a->v == 0) {
+          continue;
+        } else if (const Function *PF = a->k == AV::Param && a->cut.empty() ? M.getFunction(a->s) : nullptr;
+                   PF && closedCallers(PF)) {
+          continue; // a parameter alternative of a function no other module calls stands for no caller
+        } else {
+          ps.push_back(PV());
+          inside.push_back(in);
+        }
+      }
+      break;
+    }
+    for (size_t pi = 0; pi < ps.size(); ++pi) {
+      const PV &p = ps[pi];
+      if (!p.isAddr) {
+        if (p.other && p.other->k == AV::Int && p.other->v == 0)
+          continue;
+        escape("a pointer passed to another module is not placed");
+        break;
+      }
+      const PBase &pb = *p.a.base;
+      if (pb.kind == PBase::Param && pb.fn && pb.cut.empty() && !pb.fn->hasLocalLinkage() && closedCallers(pb.fn))
+        continue; // no other module of the build calls that function (a cut alternative stands for its callers)
+      const Value *O = objOf(p.a);
+      if (!O) {
+        escape("a pointer passed to another module is not placed");
+        break;
+      }
+      if (!pointers.count(O))
+        continue; // not an object that holds the address
+      Addr X;
+      int64_t xsize = 0;
+      // a pointer into a holding object kept inside X: a callee that may read X's
+      // pointers is not under the assumption for them (design.md 5)
+      std::function<bool(const Addr &, int64_t)> keptIn = [&](const Addr &M, int64_t msize) {
+        for (const auto &kp : kept) {
+          if (!keptInto(kp))
+            continue; // an address of a global copied out of a constant, not into a holding object
+          const auto *KG = kp.copied ? nullptr : dyn_cast<GlobalVariable>(kp.second);
+          for (const PV &q : KG ? PVs() : evalPtr(kp.second, nullptr, B.maxDepth)) {
+            if (!q.isAddr || !objOf(q.a))
+              return true; // kept where it is not known
+            if (objOf(q.a) != objOf(M))
+              continue;
+            WEvent w;
+            w.dst = q.a;
+            w.size = psize;
+            if (kp.copied) {
+              w.size = kp.size;
+              if (!addOffset(w.dst, kp.off))
+                return true; // kept where it is not known
+            }
+            if (relation(w, M, msize) != Rel::None)
+              return true;
+          }
+          if (KG && (const Value *)KG == objOf(M))
+            return true; // in the initializer of X's object
+        }
+        return false;
+      };
+      if (holdWhole.count(O) || !memberOf(p.a, CB, d.second.first, "escape", X, xsize, inside[pi], &keptIn)) {
+        escape(holdWhole.count(O) ? "a holding object that may hold the address anywhere is passed to another module"
+                                  : "a pointer into a holding object is passed to another module without the member extent");
+        break;
+      }
+      for (const auto &h : holds[O]) {
+        WEvent w;
+        w.dst = h.first;
+        w.size = h.second;
+        if (relation(w, X, xsize) != Rel::None) {
+          escape("the member passed to another module may hold the address");
+          break;
+        }
+      }
+      if (esc)
+        break;
+    }
+  }
+  lastEscapeWhy_ = esc ? why : std::string();
   return esc;
+}
+
+// Writes the analysis does not place (UnplacedWrites, engine.h; item 4 of the known
+// gaps in design.md 3.10). A destination alternative is placed when it is an
+// address in an object of the module (indexed under it), null, a parameter
+// alternative that stands for other modules' callers (their pointers do not point
+// into the module's objects but through members given to them, under the
+// member-extent assumption), a pointer another module returns, or a pointer read
+// from memory (indexed under the cell it was read from: a gap of its own, design.md
+// 3.10, not this one). Any other alternative (pointer arithmetic not read, a
+// pointer made from an integer, the result of a call through a pointer: the
+// alternatives Pass 4 does not index; a parameter or call cut at the depth bound:
+// indexed under the parameter or call, not under the object) is not placed.
+void Engine::collectUnplacedWrites() {
+  unplaced = UnplacedWrites();
+  auto siteText = [](const Instruction *I) {
+    std::string s = I->getFunction()->getName().str();
+    if (const DebugLoc &L = I->getDebugLoc())
+      s = cleanFile(L->getFilename()) + ":" + std::to_string(L.getLine());
+    return s;
+  };
+  auto check = [&](const Instruction *I, const Value *D) {
+    bool notPlaced = false;
+    for (const PV &p : evalPtr(D, nullptr, B.maxDepth)) {
+      if (!p.isAddr) {
+        notPlaced |= !(p.other && p.other->k == AV::Int && p.other->v == 0);
+        continue;
+      }
+      const PBase &b = *p.a.base;
+      if (b.kind == PBase::Global || b.kind == PBase::Local || b.kind == PBase::Deref)
+        continue;
+      if (b.kind == PBase::Param && b.cut.empty())
+        continue;
+      if (b.kind == PBase::Ret && b.cut.empty() && calleeOf(cast<CallBase>(b.inst)) &&
+          calleeOf(cast<CallBase>(b.inst))->isDeclaration())
+        continue;
+      notPlaced = true;
+    }
+    if (!notPlaced)
+      return;
+    ++unplaced.writes;
+    SmallVector<const Value *, 4> objs;
+    getUnderlyingObjects(D, objs);
+    for (const Value *O : objs) {
+      const auto *GV = dyn_cast<GlobalVariable>(O);
+      if (GV && GV->isConstant())
+        continue; // nothing writes a constant
+      if (GV || isa<AllocaInst>(O))
+        unplaced.objects[O].push_back(siteText(I));
+      else if (!isa<ConstantPointerNull>(O))
+        unplaced.anywhere.push_back(siteText(I));
+    }
+  };
+  for (const Function &F : M) {
+    if (F.isDeclaration())
+      continue;
+    for (const Instruction &I : instructions(F)) {
+      if (const auto *SI = dyn_cast<StoreInst>(&I))
+        check(SI, SI->getPointerOperand());
+      else if (const auto *MI = dyn_cast<MemIntrinsic>(&I))
+        check(MI, MI->getRawDest());
+      else if (const auto *CB = dyn_cast<CallBase>(&I))
+        if (const Function *G = calleeOf(CB); G && G->isDeclaration())
+          if (const LibFn *L = findLibFn(G->getName()); L && L->dst >= 0 && (unsigned)L->dst < CB->arg_size())
+            check(CB, CB->getArgOperand(L->dst));
+    }
+  }
+}
+
+// G2 (design.md 5): whether the size field of the message at H (an address in an
+// object of the module, the message argument of a copies_by_size call CB) is shown
+// to hold only sizes set by set_by calls with a constant size. Every writer of the
+// field must be such a call with H itself as its message, or the object's
+// initializer; the call CB itself writes nothing when the model says it reads only.
+// Not shown (why): the object is seen by other modules; addresses into its member
+// are kept in memory (writes through them are not placed: design.md 3.10); a write
+// the analysis does not place may hit it; a set_by call with a size not constant or
+// out of the field's range, or whose message may be another place over the field;
+// any other writer (a store, a copy, a call to a function of another module such as
+// one that stamps the time, ...). `size` is the largest size, `by` the set_by sites.
+bool Engine::messageSizeShown(const CallBase *CB, const Addr &H, int64_t &size, std::string &by, std::string &why) {
+  const MessageSizeModel &ms = msgSize;
+  const PBase &b = *H.base;
+  if ((b.kind != PBase::Global && b.kind != PBase::Local) || !constPath(H)) {
+    why = "the message is not at a constant place in an object of the module";
+    return false;
+  }
+  const Value *O = b.kind == PBase::Global ? (const Value *)b.gv : (const Value *)b.ai;
+  if (b.kind == PBase::Global && !closedInternal(b.gv)) {
+    why = "the message is in memory other modules see";
+    return false;
+  }
+  int64_t f0 = pathOff(H) + ms.fieldOffset;
+  Addr Fc;
+  if (!cellAt(H.base, f0, Fc)) {
+    why = "the size field is outside the object";
+    return false;
+  }
+  std::vector<Step> hp = canonPath(H.path);
+  int64_t top = !hp.empty() && hp[0].kind == Step::Field ? hp[0].n : -1;
+  if (b.kind == PBase::Global) {
+    const Kept &k = keptMembers(b.gv);
+    if (k.whole || top < 0 || k.fields.count((unsigned)top)) {
+      why = "addresses into the message's member are kept in memory (writes through them are not placed)";
+      return false;
+    }
+  } else if (PointerMayBeCaptured(O, true, true)) {
+    why = "the address of the message's object is kept in memory (writes through it are not placed)";
+    return false;
+  }
+  if (unplacedMayHit(O, top)) {
+    why = "a write the analysis does not place may hit the size field";
+    return false;
+  }
+  auto siteOf = [](const Instruction *I) {
+    std::string s = I->getFunction()->getName().str();
+    if (const DebugLoc &L = I->getDebugLoc())
+      s = cleanFile(L->getFilename()) + ":" + std::to_string(L.getLine());
+    return s;
+  };
+  std::vector<int64_t> sizes;
+  std::set<const Instruction *> setters;
+  // the set_by calls of the module whose message may be over the field
+  for (const Function &F : M) {
+    if (F.isDeclaration())
+      continue;
+    for (const Instruction &I : instructions(F)) {
+      const auto *C = dyn_cast<CallBase>(&I);
+      const Function *G = C ? calleeOf(C) : nullptr;
+      auto sb = G ? ms.setBy.find(G->getName().str()) : ms.setBy.end();
+      if (sb == ms.setBy.end() || sb->second.first >= C->arg_size())
+        continue;
+      bool here = false, elsewhere = false;
+      for (const PV &p : evalPtr(C->getArgOperand(sb->second.first), nullptr, B.maxDepth)) {
+        if (!p.isAddr) {
+          elsewhere |= !(p.other && p.other->k == AV::Int && p.other->v == 0);
+          continue;
+        }
+        const PBase &pb = *p.a.base;
+        if (pb.kind == PBase::Global || pb.kind == PBase::Local) {
+          const Value *PO = pb.kind == PBase::Global ? (const Value *)pb.gv : (const Value *)pb.ai;
+          if (PO != O)
+            continue;
+          if (constPath(p.a) && pathOff(p.a) == pathOff(H))
+            here = true;
+          else
+            elsewhere = true; // another place of the object: its clearing may cover the field
+        } else if (pb.kind == PBase::Opaque || !pb.cut.empty()) {
+          elsewhere = true; // a message whose place is not known
+        }
+        // (a parameter alternative for other modules' callers, a pointer another module returns or one read
+        // from memory: not into this object, whose addresses are not kept, see above)
+      }
+      if (elsewhere) {
+        why = "a size is set for a message whose place may cover the size field (" + siteOf(C) + ")";
+        return false;
+      }
+      if (!here)
+        continue;
+      const auto *S = dyn_cast<ConstantInt>(C->getArgOperand(sb->second.second));
+      if (!S || S->getSExtValue() < ms.sizeOffset || S->getSExtValue() > ms.fieldMax + ms.sizeOffset) {
+        why = "the size is set to a value not constant or out of range (" + siteOf(C) + ")";
+        return false;
+      }
+      sizes.push_back(S->getSExtValue());
+      setters.insert(C);
+      by += std::string(by.empty() ? "" : ", ") + siteOf(C) + " " + G->getName().str();
+    }
+  }
+  // every other writer of the field in the index
+  auto cp = calleeOf(CB) ? ms.copiesBySize.find(calleeOf(CB)->getName().str()) : ms.copiesBySize.end();
+  auto it = windex.find(b.key);
+  for (const WEvent &E : it == windex.end() ? std::vector<WEvent>() : it->second) {
+    if (relation(E, Fc, ms.fieldBytes) == Rel::None)
+      continue;
+    if (E.inst && setters.count(E.inst))
+      continue;
+    if (E.inst == CB && cp != ms.copiesBySize.end() && cp->second.readsOnly)
+      continue; // the copying call reads the message only (the model)
+    why = "the size field has another writer";
+    if (E.inst)
+      why += " (" + siteOf(E.inst) + (isa<CallBase>(E.inst) && calleeOf(cast<CallBase>(E.inst))
+                                          ? " " + calleeOf(cast<CallBase>(E.inst))->getName().str()
+                                          : std::string()) + ")";
+    return false;
+  }
+  // the initial value of the field (big-endian), plus the offset: a stack object has none that is known
+  if (b.kind != PBase::Global || !b.gv->hasInitializer()) {
+    why = "the initial value of the size field is not known";
+    return false;
+  }
+  {
+    int64_t v = 0;
+    for (int64_t k = 0; k < ms.fieldBytes; ++k) {
+      Constant *K = ConstantFoldLoadFromConst(const_cast<Constant *>(b.gv->getInitializer()),
+                                              Type::getInt8Ty(M.getContext()), APInt(64, f0 + k), DL);
+      const auto *CI = dyn_cast_or_null<ConstantInt>(K);
+      if (!CI) {
+        why = "the initial value of the size field is not read";
+        return false;
+      }
+      v = (v << 8) | (int64_t)CI->getZExtValue();
+    }
+    sizes.push_back(v + ms.sizeOffset);
+  }
+  if (setters.empty()) {
+    why = "no set_by call sets the size field";
+    return false;
+  }
+  size = *std::max_element(sizes.begin(), sizes.end());
+  return true;
+}
+
+// Whether a write the analysis does not place may change field `field` (-1: any)
+// of object O: one derived from O itself, or one through a pointer whose object is
+// not known while an address into that field of O is kept in memory or converted to
+// an integer (a global: keptMembers; a local: its address may be captured).
+bool Engine::unplacedMayHit(const Value *O, int64_t field) {
+  if (const auto *GV = dyn_cast<GlobalVariable>(O); GV && GV->isConstant())
+    return false;
+  if (unplaced.objects.count(O))
+    return true;
+  if (unplaced.anywhere.empty())
+    return false;
+  if (const auto *GV = dyn_cast<GlobalVariable>(O)) {
+    const Kept &k = keptMembers(GV);
+    return k.whole || field < 0 || k.fields.count((unsigned)field);
+  }
+  return PointerMayBeCaptured(O, /*ReturnCaptures=*/true, /*StoreCaptures=*/true);
 }
 
 // The bindings the current index supports: for each indirect call whose
@@ -646,7 +2083,9 @@ Engine::Bindings Engine::decideIndirect(bool count) {
     const CallBase *CB;
     TargetScan ts;
     bool resolved;
+    bool notPlaced = false;
   };
+  collectUnplacedWrites();
   std::vector<Site> sites;
   for (const Function &F : M) {
     if (F.isDeclaration())
@@ -660,6 +2099,12 @@ Engine::Bindings Engine::decideIndirect(bool count) {
       scanTarget(*t, CB, st.ts, 0);
       bool setAside = st.ts.outside || st.ts.extent;
       st.resolved = !st.ts.notAFunction && !st.ts.fns.empty() && (indirectRule == "module" || !setAside);
+      // a write the analysis does not place may change the cells the target is read from
+      for (const auto &o : st.ts.objs)
+        if (unplacedMayHit(o.first, o.second)) {
+          st.notPlaced = true;
+          st.resolved = false;
+        }
       sites.push_back(std::move(st));
     }
   }
@@ -670,6 +2115,9 @@ Engine::Bindings Engine::decideIndirect(bool count) {
   enum Why : uint8_t { Escapes, Unbound };
   std::map<const Function *, Why> excluded;
   knownTargets_.clear();
+  lastEscaped_.clear();
+  typeRuleSites_.clear();
+  distanceEscapes.clear(); // counted for the index the decision is made on (the last one is the one used)
   for (const Site &st : sites) {
     if (!st.resolved || st.ts.outside || st.ts.extent)
       continue;
@@ -682,6 +2130,7 @@ Engine::Bindings Engine::decideIndirect(bool count) {
       continue;
     if (addressEscapes(&F)) {
       excluded[&F] = Escapes;
+      lastEscaped_[F.getName().str()] = lastEscapeWhy_;
       continue;
     }
     for (const Site &st : sites)
@@ -730,12 +2179,15 @@ Engine::Bindings Engine::decideIndirect(bool count) {
   Bindings out;
   for (const Site &st : sites) {
     if (count) {
+      ind.closedAlts += st.ts.closed;
       if (st.ts.notAFunction || st.ts.fns.empty())
         ++ind.notAFunction;
       if (st.ts.outside)
         ++ind.outsideCallers;
       if (st.ts.extent)
         ++ind.unknownExtent;
+      if (st.notPlaced)
+        ++ind.writesNotPlaced;
     }
     if (!st.resolved) {
       if (count)
@@ -774,9 +2226,396 @@ Engine::Bindings Engine::decideIndirect(bool count) {
     // also keeps the writes of a call through a pointer (collectWrites).
     if (all && !setAside)
       out.complete.insert(st.CB);
+    // A receiver-selected callback: each target is bound with the receiver
+    // argument pinned to the rows whose callee field can hold that target.
+    unsigned recv = 0;
+    int64_t fieldOff = 0;
+    if (!receiverOf(st.CB, recv, fieldOff) && receiverUnshown(st.CB)) {
+      if (count) {
+        ++ind.receiverSites;
+        for (const Function *F : fns) {
+          const std::string why = "argument in the callee's object not shown to be the receiver";
+          ++ind.pinRefused;
+          ++ind.pinRefusedBy[why];
+          pinRefusals[{st.CB, F}] = why;
+        }
+      }
+    } else if (receiverOf(st.CB, recv, fieldOff)) {
+      if (count)
+        ++ind.receiverSites;
+      for (const Function *F : fns) {
+        Pin pin;
+        std::string why;
+        if (!pinReceiver(st.CB, recv, fieldOff, F, pin, why)) {
+          if (count) {
+            ++ind.pinRefused;
+            ++ind.pinRefusedBy[why];
+            pinRefusals[{st.CB, F}] = why;
+          }
+        } else if (pin.rows.empty() && pin.key.empty()) {
+          if (count)
+            ++ind.pinNotNeeded;
+        } else {
+          if (count)
+            ++ind.pinned;
+          out.pins[{st.CB, F}] = std::move(pin);
+        }
+      }
+    }
     out.targets[st.CB] = std::move(fns);
   }
   return out;
+}
+
+const Engine::Pin *Engine::pinOf(const CallBase *CB, const Function *F, unsigned idx) const {
+  if (pins.empty() || calleeOf(CB))
+    return nullptr;
+  auto it = pins.find({CB, F});
+  return it != pins.end() && it->second.arg == idx ? &it->second : nullptr;
+}
+
+// ---------------------------------------------------------------- receiver-selected callbacks
+//
+// A call `p->fn(p, ...)`: the callee is read from a field of the object that an
+// argument points to. When p points into an array whose rows hold different
+// functions in that field, a target F is only called with p pointing to a row
+// whose field can hold F. The rows are shown from the writers of the field: the
+// initializer, stores of F at a known row, and copies of whole rows whose source
+// row is known (a constant row, or a row that advances together with the
+// destination row: `T[i] = INIT[i]`, `*tw = INIT[k]; ++tw`). Anything else
+// leaves the argument unpinned (design.md 3.12).
+
+// The argument whose pointee holds the callee: the callee is loaded from that
+// pointer plus a constant offset.
+// Two pointer values computed the same way: one value, or address computations
+// (GEPs) of one type over the same pointer with equal indexes (one value, equal
+// constants, or the same widening of one value). `T[i].fn(&T[i])` computes the
+// argument apart from the callee's address.
+static bool sameAddress(const Value *a, const Value *b, int depth = 0) {
+  a = a->stripPointerCasts();
+  b = b->stripPointerCasts();
+  if (a == b)
+    return true;
+  if (depth > 8)
+    return false;
+  auto sameIndex = [](const Value *x, const Value *y) {
+    if (x == y)
+      return true;
+    const auto *cx = dyn_cast<ConstantInt>(x), *cy = dyn_cast<ConstantInt>(y);
+    if (cx && cy)
+      return cx->getSExtValue() == cy->getSExtValue();
+    const auto *ox = dyn_cast<CastInst>(x), *oy = dyn_cast<CastInst>(y);
+    return ox && oy && ox->getOpcode() == oy->getOpcode() && ox->getOperand(0) == oy->getOperand(0) &&
+           ox->getType() == oy->getType();
+  };
+  const auto *ga = dyn_cast<GEPOperator>(a), *gb = dyn_cast<GEPOperator>(b);
+  if (!ga || !gb || ga->getSourceElementType() != gb->getSourceElementType() ||
+      ga->getNumIndices() != gb->getNumIndices() || !sameAddress(ga->getPointerOperand(), gb->getPointerOperand(), depth + 1))
+    return false;
+  for (unsigned i = 1; i < ga->getNumOperands(); ++i)
+    if (!sameIndex(ga->getOperand(i), gb->getOperand(i)))
+      return false;
+  return true;
+}
+
+bool Engine::receiverOf(const CallBase *CB, unsigned &arg, int64_t &fieldOff) const {
+  const auto *LI = dyn_cast<LoadInst>(CB->getCalledOperand()->stripPointerCasts());
+  if (!LI)
+    return false;
+  const Value *P = LI->getPointerOperand();
+  APInt off(DL.getIndexTypeSizeInBits(P->getType()), 0);
+  const Value *base = P->stripAndAccumulateConstantOffsets(DL, off, /*AllowNonInbounds=*/true);
+  for (unsigned i = 0; i < CB->arg_size(); ++i)
+    if (CB->getArgOperand(i)->getType()->isPointerTy() && sameAddress(CB->getArgOperand(i), base)) {
+      arg = i;
+      fieldOff = off.getSExtValue();
+      return true;
+    }
+  return false;
+}
+
+// A call whose callee is read from memory and that passes a pointer into the
+// object the callee was read from, without that pointer being shown to be the
+// receiver: its targets are bound unpinned, and that is counted.
+bool Engine::receiverUnshown(const CallBase *CB) const {
+  const auto *LI = dyn_cast<LoadInst>(CB->getCalledOperand()->stripPointerCasts());
+  if (!LI)
+    return false;
+  const Value *obj = getUnderlyingObject(LI->getPointerOperand());
+  for (unsigned i = 0; i < CB->arg_size(); ++i)
+    if (CB->getArgOperand(i)->getType()->isPointerTy() && getUnderlyingObject(CB->getArgOperand(i)) == obj)
+      return true;
+  return false;
+}
+
+// The location `off` bytes into the object of `base` (a global or a local), with
+// the path the object's type gives.
+bool Engine::cellAt(const PBaseP &base, int64_t off, Addr &out) {
+  Type *root = base->kind == PBase::Global  ? base->gv->getValueType()
+               : base->kind == PBase::Local ? base->ai->getAllocatedType()
+                                            : nullptr;
+  if (!root || !root->isSized() || off < 0 || off >= (int64_t)DL.getTypeAllocSize(root))
+    return false;
+  out = Addr();
+  out.base = base;
+  out.curTy = root;
+  return addOffset(out, off) && pathOff(out) == off && constPath(out);
+}
+
+// Whether the function F may be the pointer held at the location C (a constant
+// path in a global or a local): 1 yes, 0 no, -1 not shown (why). F is a function
+// whose address does not leave the module, so writers that are not the module's
+// own stores and copies (API out arguments, calls to other modules) cannot
+// write it.
+int Engine::cellMayHold(const Addr &C, const Function *F, std::string &why, int depth) {
+  const PBase &b = *C.base;
+  if (depth > kRowCopyDepth) {
+    why = "row copies nested too deep";
+    return -1;
+  }
+  if ((b.kind != PBase::Global && b.kind != PBase::Local) || !constPath(C)) {
+    why = "callee field not in an object of the module";
+    return -1;
+  }
+  int64_t off = pathOff(C);
+  Type *ptrTy = PointerType::get(M.getContext(), 0);
+  int64_t psize = DL.getPointerSize();
+  auto initHolds = [&](const GlobalVariable *GV, bool &read) {
+    read = false;
+    if (!GV->hasInitializer())
+      return false;
+    Constant *K = ConstantFoldLoadFromConst(const_cast<Constant *>(GV->getInitializer()), ptrTy,
+                                            APInt(64, off, true), DL);
+    if (!K)
+      return false;
+    read = true;
+    return dyn_cast<Function>(K->stripPointerCasts()) == F;
+  };
+  if (b.kind == PBase::Global && b.gv->isConstant() && b.gv->hasDefinitiveInitializer()) {
+    bool read = false;
+    bool holds = initHolds(b.gv, read);
+    if (!read) {
+      why = "initializer not read at the callee field";
+      return -1;
+    }
+    return holds ? 1 : 0;
+  }
+  int res = 0;
+  if (b.kind == PBase::Global && b.gv->hasInitializer()) {
+    bool read = false;
+    if (initHolds(b.gv, read))
+      res = 1;
+    else if (!read) {
+      why = "initializer not read at the callee field";
+      return -1;
+    }
+  }
+  auto it = windex.find(b.key);
+  if (it == windex.end())
+    return res;
+  for (const WEvent &E : it->second) {
+    Rel r = relation(E, C, psize);
+    if (r == Rel::None)
+      continue;
+    switch (E.kind) {
+    case WEvent::Store: {
+      if (!mentionsFn(*eval(E.val, nullptr, B.maxDepth), F, 0))
+        continue;
+      if (r == Rel::Exact && constPath(E.dst) && pathOff(E.dst) == off) {
+        res = 1;
+        continue;
+      }
+      why = "a store of the function at a row that is not known";
+      return -1;
+    }
+    case WEvent::Copy: {
+      if (E.size < 0) {
+        why = "a copy of unknown length over the callee field";
+        return -1;
+      }
+      std::vector<Step> dp = canonPath(E.dst.path);
+      int64_t d = 0;      // offset of the cell inside the copied bytes
+      std::string var;    // the destination's variable row, when there is one
+      int64_t row = -1;   // the row of C at that step
+      if (constPath(E.dst)) {
+        d = off - pathOff(E.dst);
+      } else {
+        size_t k = dp.size();
+        for (size_t i = 0; i < dp.size(); ++i)
+          if (dp[i].kind == Step::Any) {
+            if (k != dp.size()) {
+              why = "a copy into rows of nested arrays";
+              return -1;
+            }
+            k = i;
+          }
+        // a copy of whole rows: the variable row is the last step and the copy is one row long
+        if (k + 1 != dp.size() || E.size != dp[k].stride || dp[k].stride <= 0) {
+          why = "a copy over the callee field that is not a copy of whole rows";
+          return -1;
+        }
+        var = dp[k].vid;
+        int64_t prefix = 0;
+        for (size_t i = 0; i < k; ++i)
+          prefix += dp[i].delta;
+        // the row of C, from its offset (its path may stop above the row when the cell is
+        // at the start of a row: a callee field at offset 0 of row 0)
+        int64_t rel = off - prefix;
+        if (dp[k].count > 0 && rel >= 0 && rel < (int64_t)dp[k].count * dp[k].stride) {
+          row = rel / dp[k].stride;
+          d = rel - row * dp[k].stride;
+        } else if (k < C.path.size() && C.path[k].kind == Step::Index && C.path[k].stride == dp[k].stride) {
+          row = C.path[k].n;
+          d = rel - row * dp[k].stride;
+        } else {
+          why = "a copy over the callee field that is not a copy of whole rows";
+          return -1;
+        }
+      }
+      if (d < 0 || d + psize > E.size) {
+        why = "a copy over the callee field that is not a copy of whole rows";
+        return -1;
+      }
+      for (const PV &p : evalPtr(E.val, nullptr, B.maxDepth)) {
+        if (!p.isAddr) {
+          if (p.other && p.other->k == AV::Int && p.other->v == 0)
+            continue;
+          why = "a copy from a source that is not known";
+          return -1;
+        }
+        Addr S = p.a;
+        S.path = canonPath(S.path);
+        if (!constPath(S)) {
+          // the source row must be the destination's row
+          size_t k = S.path.size();
+          for (size_t i = 0; i < S.path.size(); ++i)
+            if (S.path[i].kind == Step::Any) {
+              if (k != S.path.size()) {
+                why = "a copy from rows of nested arrays";
+                return -1;
+              }
+              k = i;
+            }
+          Step &L = S.path[k];
+          if (var.empty() || L.vid != var || k + 1 != S.path.size()) {
+            why = "a copy whose source row is not shown to be the destination row";
+            return -1;
+          }
+          if (L.count && (uint64_t)row >= L.count)
+            continue; // the source has no such row: this copy does not write row `row`
+          L.kind = Step::Index;
+          L.n = row;
+          L.delta = row * L.stride;
+          L.var = nullptr;
+          L.vid.clear();
+        }
+        Addr X;
+        if (!cellAt(S.base, pathOff(S) + d, X)) {
+          why = "a copy from a source that is not known";
+          return -1;
+        }
+        int h = cellMayHold(X, F, why, depth + 1);
+        if (h < 0)
+          return -1;
+        if (h > 0)
+          res = 1;
+      }
+      continue;
+    }
+    case WEvent::Memset:
+    case WEvent::Fmt:
+    case WEvent::BoundedString:
+    case WEvent::ApiOut:
+    case WEvent::Escape:
+      // bytes, strings, and writes of calls that do not have F's address
+      continue;
+    }
+  }
+  return res;
+}
+
+// The rows of the receiver argument at which the callee field can hold F. An
+// empty pin with an empty key: the receiver designates no variable row (nothing
+// to pin). false: the rows are not shown (why).
+bool Engine::pinReceiver(const CallBase *CB, unsigned arg, int64_t fieldOff, const Function *F, Pin &pin,
+                         std::string &why) {
+  PVs out;
+  bool pinnedSome = false;
+  for (const PV &p : evalPtr(CB->getArgOperand(arg), nullptr, B.maxDepth)) {
+    if (!p.isAddr) {
+      if (p.other && p.other->k == AV::Int && p.other->v == 0)
+        continue; // a null receiver: the call is not made through it
+      why = "receiver is not an address";
+      return false;
+    }
+    const PBase &b = *p.a.base;
+    if (b.kind == PBase::Param) {
+      if (b.fn && b.cut.empty() && !b.fn->hasLocalLinkage() && closedCallers(b.fn))
+        continue; // no other module of the build calls that function
+      why = "receiver from a caller in another module";
+      return false;
+    }
+    if (b.kind != PBase::Global && b.kind != PBase::Local) {
+      why = "receiver not in an object of the module";
+      return false;
+    }
+    std::vector<Step> path = canonPath(p.a.path);
+    size_t k = path.size();
+    for (size_t i = 0; i < path.size(); ++i)
+      if (path[i].kind == Step::Any) {
+        if (k != path.size()) {
+          why = "receiver in rows of nested arrays";
+          return false;
+        }
+        k = i;
+      }
+    if (k == path.size()) {
+      out.push_back(p); // a constant row or a single object
+      continue;
+    }
+    if (k + 1 != path.size()) {
+      why = "receiver below a variable row";
+      return false;
+    }
+    const Step &L = path[k];
+    if (L.count == 0 || L.count > kReceiverRows || L.stride <= 0) {
+      why = "receiver row count not known";
+      return false;
+    }
+    for (uint64_t r = 0; r < L.count; ++r) {
+      PV q = p;
+      q.a.path = path;
+      Step &S = q.a.path[k];
+      S.kind = Step::Index;
+      S.n = r;
+      S.delta = (int64_t)r * S.stride;
+      S.var = nullptr;
+      S.vid.clear();
+      Addr C;
+      if (!cellAt(q.a.base, pathOff(q.a) + fieldOff, C)) {
+        why = "callee field not in the receiver's object";
+        return false;
+      }
+      int h = cellMayHold(C, F, why, 0);
+      if (h < 0)
+        return false;
+      if (h > 0)
+        out.push_back(std::move(q));
+    }
+    pinnedSome = true;
+  }
+  if (!pinnedSome)
+    return true; // nothing to pin
+  std::vector<std::string> keys;
+  for (const PV &p : out)
+    keys.push_back(addrKey(p.a));
+  std::sort(keys.begin(), keys.end());
+  pin.arg = arg;
+  pin.rows = std::move(out);
+  pin.key = "rows:";
+  for (const std::string &k : keys)
+    pin.key += k + ";";
+  return true;
 }
 
 // ---------------------------------------------------------------- matching
@@ -862,6 +2701,14 @@ StartRange startRange(const std::vector<Step> &p, size_t from = 0) {
 
 Rel Engine::relation(const WEvent &E, const Addr &R, int64_t rsize) const {
   const Addr &W = E.dst;
+  if (!E.only.empty()) {
+    // a writer kept for some byte ranges of its variable only
+    StartRange r = startRange(R.path);
+    if (r.hiKnown && rsize >= 0 &&
+        std::none_of(E.only.begin(), E.only.end(),
+                     [&](const std::pair<int64_t, int64_t> &o) { return r.lo < o.second && o.first < r.hi + rsize; }))
+      return Rel::None;
+  }
   int64_t wsize = E.size >= 0 ? E.size
                               : (W.curTy && W.curTy->isSized()
                                      ? (int64_t)DL.getTypeAllocSize(W.curTy)

@@ -89,10 +89,20 @@ struct Src {
   // CopyFrom: the value is the whole source object although the read starts
   // inside the copied bytes (the distance into the source is not known).
   bool offsetLost = false;
+  // CopyFrom: a copy from rows of a source array into the rows of the array that
+  // is read, with the two variable indexes equal in every copy (one loop counter,
+  // or two counters of one loop that start and advance alike): the read of row r
+  // sees row r of the source only.
+  bool rowsPinned = false;
   // Written through a pointer read from another cell that may be the cell the
   // read went through (a variable index against a constant one): a possible
   // writer, never a certain one.
   bool cellMay = false;
+  // ApiOut: the call's key arguments (index, value) for the call that wrote the
+  // read location, when the out argument is a parameter of the call's function
+  // plus a constant offset (that parameter then pointed to the read location
+  // minus the offset); only those that differ from the call's own arguments.
+  std::vector<std::pair<unsigned, AVp>> keyAt;
 };
 
 struct AV {

@@ -1,0 +1,29 @@
+# API semantic model: C library functions the extractor relies on (docs/design.md section 5, member extent).
+# These are functions of the C library, not of the bundle: their statements cite the C standard (`standard`,
+# section numbers of ISO/IEC 9899:2011) instead of lines of the bundle.
+#
+# Format: docs/design.md section 3.6. Sections of this file:
+#   format_functions.<f>        functions that write the text formatted from a format and its arguments into a
+#                               buffer: destination (index of the buffer argument), size (index of its length),
+#                               format (index of the format argument); the arguments after the format are only
+#                               formatted, an integer conversion formats an argument's value only
+#   read_only_functions.<f>     functions that only read the strings given as `args` (they write nothing and
+#                               keep nothing)
+meta: {cfe: c5fb2b4d, osal: d2d877a6, bundle: 088b2fa8}
+
+format_functions:
+  snprintf:
+    destination: 0
+    size: 1
+    format: 2
+    notes: >-
+      Writes at most size bytes of the text formatted from the format and the arguments after it into the
+      destination (C11 7.21.6.5); the conversions read the arguments as fprintf does (C11 7.21.6.1): %s reads
+      through its argument, %n writes through it, an integer conversion formats the value only.
+    standard: ["C11 7.21.6.5", "C11 7.21.6.1"]
+
+read_only_functions:
+  strlen:
+    args: [0]
+    notes: Returns the number of characters before the terminating null character; reads the string only.
+    standard: ["C11 7.24.6.3"]

@@ -17,8 +17,12 @@ LLVM 18(`llvm-18-dev`)과 C++17 컴파일러가 필요하다. 산출물은 저�
 resdep-extract --module cs --apis apis.json --in $W/targets/<구성>/bc/cs.bc \
                --out $W/run/<실행>/facts/cs.json \
                [--max-depth 8] [--max-alts 16] [--guard-depth 2] [--max-nodes 400] [--zero-run 4] \
-               [--indirect-target-rule exact|module]
+               [--indirect-target-rule exact|module] [--build-symbols build_symbols.json]
+               [--member-extent-unsummarised not_applied|handoff_applied|applied]
+resdep-extract --list-symbols --module cs --in $W/targets/<구성>/bc/cs.bc --out <symbols.json> [--apis apis.json]
 ```
+
+- `--list-symbols` 는 facts 대신 그 모듈의 외부 정의(`defines`)와 참조(`references`), 외부 함수마다 매개변수가 가리키는 C 형(`params`: 이름과 크기, 디버그 정보), 가변 인자 함수(`varargs`), 포인터 매개변수로 닿는 바이트의 요약(`reach`: 거리 범위, 완전한가 `complete`/`why`, 넘김 `handoff`, 받은 바이트가 요약 밖으로 나감 `copies`, 찍기만 하는 정수 변환의 위치 `printed`, 서식 때문에 받지 않은 찍기 `print_refused`, 받은 바이트에서 정수로 읽어 찍기만 한 위치 `printed_reads`), 요약의 한계값과 닿은 횟수(`limits`), 상수 데이터에 C 식별자 꼴로 적힌 문자열(`strings`)을 쓴다. 요약은 받은 바이트에서 읽은 포인터도 따라가고, 그 포인터로 메모리에 닿거나 넘기면 완전하지 않다. 받은 바이트에서 읽은 포인터 아닌 값(정수 따위)을 저장·인자·반환·첨자로 넘기면 `copies`(`hands on a value read from what it received`)에 적는다. `--apis` 를 주면 그 목록의 `print_functions`(모델의 찍기 함수)를 읽어, 주소를 정수로 바꾼 값이 그 함수의 서식 뒤 가변 인자로만 쓰이고 상수 서식이 그 인자를 정수 변환(`%d`·`%x` 따위, `%c`, 폭·정밀도의 `*`)으로 찍고, 서식의 변환이 모두 C 의 변환이며 가변 인자마다 그 변환이 받는 종류(정수, 포인터, `double`, `long double`. `long double` 은 대상의 형만이다: x86 GNU/Linux 대상의 x87 80 비트 형. 그 밖의 대상에서는 `L` 변환이 어느 인자도 받지 않는다)인 변환을 메모리에 닿지 않는 것으로 본다(`docs/design.md` 3.12 절, 5 절). `%s`·`%n` 이나 읽지 못한 서식(`%m` 같은 C 의 변환이 아닌 글자 포함), 인자와 맞지 않는 서식이면 `converted to an integer printed with <까닭>` 이고 `print_refused` 에 남는다. 모듈 자신의 같은 이름 함수(내부 연결)는 찍기 함수가 아니다. 목록을 주지 않으면 그런 변환도 `converted to an integer` 다. `run_target.py` 가 모든 모듈의 것을 `build_symbols.json` 하나로 모아 `--build-symbols` 로 준다(빌드의 닫힌 세계와 멤버 범위 가정, `docs/design.md` 3.12 절과 5 절). 주지 않으면 두 가지 모두 모르는 것으로 둔다(`params.closed_world.known: false`).
 
 - 분석 전에 모든 함수에 `mem2reg`, `sroa` 를 돌린다(새 pass manager). 목록은 `params.passes` 에 남는다.
 - 모듈 이름에 `/` 가 있으면(`tables/<이름>`) 출력 디렉터리를 만든다.
@@ -46,8 +50,9 @@ resdep-extract --module cs --apis apis.json --in $W/targets/<구성>/bc/cs.bc \
 
 ## facts 에 덧붙인 것(3.3–3.5 절)
 
-- 맨 위에 `tool`(이름, 판, LLVM 판, 입력 sha256)과 `params`(한계값, `passes`, 횟수). 횟수에 더한 것: `copy_offset_lost`(아래 "복사"), `deref_cells_generalised`(아래 "포인터 칸"), `indirect_target_rule` 과 `indirect_calls`(아래 "간접 호출의 매개변수"). 셋 다 출력에 적힌 횟수다(`bound_hits` 처럼 API 인자, 결과 검사, 간접 호출 대상에 적힌 것. guard 와 `stores` 절 안의 것은 세지 않는다). 이 필드가 없는 facts(전에 쓴 것)도 읽는다.
-- `calls[]`: 매개변수를 묶은 간접 호출에 `bound`(묶은 대상 함수의 이름. 이름 순).
+- 맨 위에 `tool`(이름, 판, LLVM 판, 입력 sha256)과 `params`(한계값, `passes`, 횟수). 횟수에 더한 것: `copy_offset_lost`(아래 "복사"), `copy_rows_pinned`(행이 같이 나아가는 복사에서 읽은 행만 읽은 것), `api_out_key_at`(쓴 호출의 키를 붙인 `api_out`), `deref_cells_generalised`(아래 "포인터 칸"), `indirect_target_rule` 과 `indirect_calls`(아래 "간접 호출의 매개변수"). 기록에 더한 것: `closed_world`(빌드의 닫힌 세계, 문자열로 이름이 적혀 내부로 보지 않은 `named_by_strings`), `member_extent`(멤버 범위 가정을 적용한 호출과 수, 주소 대안마다. `kept_unplaced_by_pointer_distance` 는 다른 포인터와의 차가 있어 담긴 주소를 놓지 못한 변수 수), `limits`(판정의 한계값과 닿은 횟수). 셋 다 출력에 적힌 횟수다(`bound_hits` 처럼 API 인자, 결과 검사, 간접 호출 대상에 적힌 것. guard 와 `stores` 절 안의 것은 세지 않는다). 이 필드가 없는 facts(전에 쓴 것)도 읽는다.
+- `calls[]`: 매개변수를 묶은 간접 호출에 `bound`(묶은 대상 함수의 이름. 이름 순). 받는 쪽이 고르는 콜백이면 `pinned`(`fn`, `arg`, `at`: 받는 쪽 인자를 고정한 행의 주소)와 `not_pinned`(`fn`, `why`).
+- `api_out` 쓰기에 `key_at`(그 위치를 쓴 호출의 키 인자, 호출 자신의 인자와 다를 때만).
 - `functions[]`: 소스 이름이 다르면 `src_name`.
 - `calls[]`: 간접 호출에 `target`(호출한 포인터의 값). LLVM 내장 함수(`llvm.*`)는 적지 않는다.
 - `api_calls[].args[]`: `role`.
@@ -103,12 +108,17 @@ SRC:
   - 대상: 간접 호출의 포인터 값의 대안이 모두 함수 상수나 널이다. 메모리에서 읽은 포인터는 그 위치의 쓰기(`init`, `store`, `copy_from`)의 값을 본다. 다른 모듈이 쓰는 전역(이 모듈에서 선언만 한 것), API 의 out 인자, 정의 없는 함수에 넘긴 주소(`passed_to`), 일부만 쓰기(`part`), 그 밖의 값이 있으면 풀리지 않은 것이다. 그 호출 자신이 포인터를 담은 객체를 인자로 넘긴 쓰기(`passed_to (indirect)`)는 대상이 모두 묶일 때만 받는다(그때 그 호출의 쓰기는 대상 함수 안의 쓰기로 보인다).
   - 규칙 `exact`(기본값): 위 그대로. 규칙 `module`: 다른 모듈이 부를 수 있는 함수의 매개변수를 거친 대안(그 함수의 `param` 대안. 이 모듈에 호출 지점이 있는 외부 연결 함수)과 범위를 모르는 쓰기(`maybe_enclosing`)는 따로 두고 센다(`alternatives_set_aside`).
   - 대상 함수: 이 모듈에 정의되어 있고, 인자 수가 같고(가변 인자가 아니고), 주소가 다른 곳으로 새지 않고, 묶이지 않는 호출이 닿지 않는다. 그렇지 않은 함수는 어느 호출에도 묶지 않는다.
-  - 새지 않는 것: 함수의 주소와 그 주소를 실을 수 있는 값(그 주소를 담은 상수, 그 주소를 담은 객체에서 읽은 값 가운데 읽은 값에 그 함수가 있거나 값을 모르는 것, `phi`·`select`)은 불리거나 비교되거나(`icmp`), 지역 변수나 내부 연결 전역에 담길 뿐이다. 담은 객체의 주소는 오프셋, 읽기, 쓰기, 비교, 그런 다른 객체로의 복사(`memcpy` 원본), 모듈에 정의된 함수로의 전달(그 매개변수를 따라간다. 간접 호출은 대상이 따로 둔 것 없이 풀리고 모두 정의된 것일 때 그 대상들의 매개변수)에만 쓰인다. 그 밖은 샌 것이다: 다른 호출의 인자, 반환, 정수 변환, 메모리에 저장(담은 객체의 주소도), 외부 연결 전역의 초기값, 외부 연결 전역이나 알 수 없는 포인터로의 저장·복사. 모듈 하나 안에서 본다(빌드의 다른 모듈이 그 전역을 쓰는지는 보지 않는다).
+  - 새지 않는 것: 함수의 주소와 그 주소를 실을 수 있는 값(그 주소를 담은 상수, 그 주소를 담은 객체에서 읽은 포인터 가운데 읽은 값에 그 함수가 있거나 값을 모르는 것, 그 주소를 담은 칸과 겹칠 수 있는 포인터 아닌 읽기(정수, 바이트, 부동소수, 벡터. 읽기를 놓지 못하면 겹칠 수 있다고 봄), `phi`·`select`)은 불리거나 비교되거나(`icmp`), 지역 변수나 내부 연결 전역에 담길 뿐이다. 담은 객체의 주소는 오프셋, 읽기, 쓰기, 비교, 그런 다른 객체로의 복사(`memcpy` 원본), 모듈에 정의된 함수로의 전달(그 매개변수를 따라간다. 간접 호출은 대상이 따로 둔 것 없이 풀리고 모두 정의된 것일 때 그 대상들의 매개변수)에만 쓰인다. 그 밖은 샌 것이다: 다른 호출의 인자, 반환, 정수 변환, 메모리에 저장(담은 객체의 주소도), 외부 연결 전역의 초기값, 외부 연결 전역이나 알 수 없는 포인터로의 저장·복사. 모듈 하나 안에서 본다(빌드의 다른 모듈이 그 전역을 쓰는지는 보지 않는다).
   - 묶이지 않는 호출이 닿는 것: 대상을 풀지 못한 간접 호출 가운데 인자 수가 같은 것, 인자 수가 다르게 닿는 풀린 호출, 풀렸으나 묶이지 않는 호출(자기 인자 조건, 묶을 대상 없음). 마지막 것은 바뀌지 않을 때까지 되풀이한다.
   - 묶은 호출의 쓰기: 대상이 모두 묶이고 따로 둔 대안이 없을 때만 그 호출은 대상 함수 안의 쓰기로만 보인다. 그렇지 않으면 포인터로 부르는 호출의 쓰기(`passed_to (indirect)`)도 남는다.
-  - 묶은 함수가 내부 연결이면 `param` 대안이 없어진다(호출자를 다 안다). 외부 연결이면 남는다.
+  - 묶은 함수가 내부 연결이거나 빌드의 다른 모듈이 정의·참조하지 않으면 `param` 대안이 없어진다(호출자를 다 안다). 그 밖의 외부 연결이면 남는다.
+  - 빌드의 닫힌 세계(`--build-symbols`): 다른 모듈이 정의·참조하지 않고 문자열로도 이름을 적지 않은 외부 전역·함수는 내부 연결로 본다. 주소가 새는가(담은 객체), 대상과 받는 쪽 값의 매개변수 대안(빈 것, 그 함수의 주소가 쓰이지 않을 때만), 묶은 함수의 `param` 대안에 쓴다.
+  - 다른 모듈의 함수에 넘긴 담은 객체의 주소는 멤버 범위 가정으로 본다(그 멤버가 함수 주소를 담을 칸과 겹치지 않으면 새지 않음). 담은 객체의 주소를 내부 객체에 저장·초기값에 두면 다시 읽는 것을 따라가고, 다른 모듈이 부르지 않는 함수의 반환은 그 호출로 따라가고, 두 주소의 차는 다른 쪽이 가질 수 있는 값이 모두 담은 객체 안의 주소일 때만 샌 것이 아니다(다른 포인터도 고르는 phi·select, 메모리에서 읽은 포인터, 그런 인자를 받는 매개변수는 아님. `docs/design.md` 3.12 절).
+  - 받는 쪽이 고르는 콜백(`p->fn(p)`, 따로 계산한 같은 주소 `T[i].fn(&T[i])` 포함): 대상마다 받는 쪽 인자를 대상 필드가 그 대상을 담을 수 있는 행으로 고정한다. 행을 보이지 못하거나 같은 객체 안의 인자가 받는 쪽이라고 보이지 않으면 고정하지 않고 까닭을 센다(`receiver_*`).
+  - 쓴 호출의 키: 상수 위치를 읽을 때 그 위치를 쓴 API 호출의 out 인자가 매개변수 p 에 상수 거리 d 를 더한 것이면, p 를 그 위치 − d 로 묶어 키 인자를 다시 읽는다(`key_at`).
+  - 멤버 범위 가정(5 절): 다른 모듈의 함수가 전역 변수의 시작 주소로 쓰는 쓰기는, 매개변수 형이 그 변수의 오프셋 0 에 놓인 형(첫 멤버나 그 안쪽)이면 첫 멤버 크기만큼만 쓴 것으로 본다(전에는 범위를 모르는 `maybe_enclosing`). 주소가 메모리에 담긴 멤버는 범위를 모르는 쓰기를 그대로 둔다. 피호출 함수의 요약이 완전하지 않으면 `--member-extent-unsummarised` 가 정한다(기본값 `not_applied`: 적용하지 않음). 가정은 피호출 함수가 멤버에서 읽은 것으로 하는 일을 덮지 않는다. 코드가 빌드에 없는 함수는 멤버가 포인터를 담을 수 있으면(멤버의 C 형, 또는 담은 객체 안을 가리키는 포인터를 그 멤버에 저장함) 적용하지 않는다(`the member may hold pointers and the callee's code is not in the build`). 받은 바이트를 복사해 나가거나 거기서 읽은 값을 넘기는 함수(요약의 `copies`)는 같은 경우에 `the callee's code is not summarised completely` 로 적용하지 않는다(`detail` 은 `<함수>: copies the bytes it received, and <까닭>` 이나 `<함수>: hands on a value read from what it received, and <까닭>`). 적용에 찍기만 하는 정수 변환이 쓰였으면 항목의 `print_only` 와 `applied_with_print_only_conversions` 에 남는다. 묶음을 처음부터 다시 정했으면(`indirect_calls.pointer_distance_decided_again`) 버린 색인에서 거절한 것과 주소가 샌 함수를 `params.member_extent.discarded_pass` 에 남긴다. 쓰는 색인에서 주소가 샌 함수는 `indirect_calls.functions_whose_address_escapes` 다.
   - 색인을 두 번 이상 만든다. 첫 판은 직접 호출만으로 만들고, 그 색인에서 대상을 읽어 묶고 다시 만든다. 읽은 묶음이 만든 묶음과 같을 때까지(4 번까지) 되풀이하고, 같아지지 않으면 하나도 묶지 않는다(`not_settled`).
-  - 수(`params.indirect_calls`): `sites`(간접 호출 수), `indirect_sites_bound`, `indirect_targets_unresolved` 와 그 까닭별 수(`unresolved_by_reason`: `value_not_a_function`, `callers_in_other_modules`, `writers_of_unknown_extent`, `own_argument_written_and_not_every_target_bound`, `no_target_can_be_bound`. 한 호출이 여럿에 들 수 있다), `alternatives_set_aside`(묶은 호출의 것), `arity_mismatch`, `address_escapes`, `reached_by_a_call_not_bound`, `targets_not_defined`((호출, 대상) 쌍), `index_passes`, `not_settled`.
+  - 수(`params.indirect_calls`): `sites`(간접 호출 수), `indirect_sites_bound`, `indirect_targets_unresolved` 와 그 까닭별 수(`unresolved_by_reason`: `value_not_a_function`, `callers_in_other_modules`, `writers_of_unknown_extent`, `own_argument_written_and_not_every_target_bound`, `no_target_can_be_bound`. 한 호출이 여럿에 들 수 있다), `alternatives_set_aside`(묶은 호출의 것), `arity_mismatch`, `address_escapes`, `escapes_by_pointer_distance`(주소가 담은 객체 밖의 포인터와의 차로 샌 함수 수), `pointer_distance_decided_again`(묶이지 않은 함수의 매개변수를 담은 객체 안의 포인터로 잠시 본 것에 마지막 색인이 기대어, 그렇게 보지 않고 묶음을 다시 정했으면 1), `reached_by_a_call_not_bound`, `targets_not_defined`((호출, 대상) 쌍), `closed_world_alternatives`, `receiver_selected`, `receiver_pinned`, `receiver_without_variable_row`, `receiver_not_pinned`, `receiver_not_pinned_by_reason`, `index_passes`, `not_settled`.
 - 정의된 함수의 반환값은 실제 인자를 넣고 반환식을 평가해 접는다. 못 접으면 `ret`.
 - 결과 검사는 결과가 지역 변수에 담겼다가 검사되어도 찾는다. `guards` 는 지배 트리로 찾은, 호출 지점을 지배하는 조건 분기다. `in_loop` 은 LoopInfo. `loops` 는 호출을 둘러싼 루프의 머리 블록 번호(안쪽이 먼저)이고, 계수기 이름 `iv<b>` 의 `b` 와 같은 수다. `api_calls` 와, 그 모듈에 정의된 함수(API 가 아닌 것)로 가는 `calls` 의 직접 호출에 적는다.
 
@@ -125,11 +135,12 @@ tool/tests/extract/run_target.py --extract $W/build/extract/resdep-extract \
     --target $W/targets/<구성> --apis <apis.json> --out $W/run/<실행>/facts
 ```
 
-`run_target.py` 는 모듈 전체를 돌리고 `extract_run.json`(시간, 한계에 닿은 횟수, API 종류별 호출 수, key 값의 종류)을 쓴다. `tool/tests/extract/apis_provisional.json` 은 헤더의 원형에서 기계적으로 만든 임시 API 목록이다(`make_apis_provisional.py`). 모델(`model/`)에서 만든 목록이 생기면 그것을 쓴다.
+`run_target.py` 는 모듈 전체를 돌리고 `extract_run.json`(시간, 한계에 닿은 횟수, API 종류별 호출 수, key 값의 종류, 빌드의 닫힌 세계, 찍기만 하는 정수 변환 `print_only_conversions` 의 수와 위치와 서식 때문에 받지 않은 것 `refused`, 요약의 한계값과 닿은 횟수 `reach_limits`)을 쓴다. 기호 목록을 만들 때도 `--apis` 를 넘긴다(찍기 함수). `tool/tests/extract/apis_provisional.json` 은 헤더의 원형에서 기계적으로 만든 임시 API 목록이다(`make_apis_provisional.py`). 모델(`model/`)에서 만든 목록이 생기면 그것을 쓴다.
 
 ## 알려진 한계
 
-- 간접 호출의 대상은 위 조건에서만 매개변수에 묶는다. 묶어도 반환값은 접지 않는다(`unknown: indirect call`). 행은 고정하지 않는다: 행마다 다른 처리기를 담은 표(`tw->UpdateHandler(tw)`)에서는 묶은 처리기가 모든 행의 인자로 묶인다(받는 쪽이 고르는 콜백의 행 고정은 하지 않는다).
+- 간접 호출의 대상은 위 조건에서만 매개변수에 묶는다. 묶어도 반환값은 접지 않는다(`unknown: indirect call`). 행 고정은 받는 쪽 인자에만 한다. 같은 행에서 읽은 다른 인자(`JobPtr->RunFunc(t, JobPtr->JobArg)`)는 모든 행의 값이다.
+- 멤버 범위 가정이 함수 코드의 요약으로 놓는 접근은 상수 거리, 길이를 아는 배열 안의 첨자, 길이가 상수나 매개변수인 복사뿐이다. 실행 시점 길이의 복사, 찍기 밖의 포인터 값의 정수 변환, 받은 바이트에서 읽은 포인터로 하는 접근이 있으면 요약이 완전하지 않아 기본 규칙에서 가정을 쓰지 않는다. 읽은 정수를 다른 함수에 넘기거나 저장해 두었다가 거기서 포인터로 바꾸는 것은 보지 않는다.
 - 원소 안에서 시작해 다음 원소로 넘어가는 복사는 다음 원소의 앞 필드를 읽는 읽기에 맞춰지지 않는다(필드는 한 원소 안에서만 견준다).
 - 포인터 칸의 일반화(`cell: "may"`)는 원소 크기만 맞춘다. 바이트 산술(`base + size * i`)로 얻은 행은 원소 크기 1 의 `[*]` 로 남으므로, 다른 형식의 행끼리도 같은 칸으로 볼 수 있다(바이트 stride 는 검사하지 않는다).
 - 정의되지 않은 함수에 넘긴 주소는 `passed_to` 로만 적는다.

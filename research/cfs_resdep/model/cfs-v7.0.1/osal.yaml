@@ -490,7 +490,7 @@ apis:
     op: send
     args:
       - {index: 0, role: key, what: id, via: handle}
-      - {index: 1, role: val, what: data}
+      - {index: 1, role: val, what: data, extent_arg: 2}
       - {index: 2, role: val, what: size}
       - {index: 3, role: val, what: flags}
     pre: [created]
@@ -508,7 +508,7 @@ apis:
           - "osal/src/os/shared/src/osapi-idmap.c:460-464"
     unmet_pre_tolerated: false
     side_effects: []
-    notes: "does not wait: returns OS_QUEUE_FULL when the queue is full, and OS_QUEUE_INVALID_SIZE when the size is above the size given at creation"
+    notes: "does not wait: returns OS_QUEUE_FULL when the queue is full, and OS_QUEUE_INVALID_SIZE when the size is above the size given at creation. extent_arg: the bytes read through argument 1 are [0, argument 2) (mq_timedsend at os-impl-queues.c:305)"
     evidence:
       - "osal/src/os/shared/src/osapi-queue.c:190-219"
       - "osal/src/os/posix/src/os-impl-queues.c:285-323"
@@ -518,7 +518,7 @@ apis:
     op: receive
     args:
       - {index: 0, role: key, what: id, via: handle}
-      - {index: 1, role: out, what: data}
+      - {index: 1, role: out, what: data, extent_arg: 2}
       - {index: 2, role: val, what: size}
       - {index: 3, role: out, what: size_copied}
       - {index: 4, role: val, what: timeout}
@@ -546,6 +546,7 @@ apis:
           - "osal/src/os/inc/osapi-constants.h:34-35"
     unmet_pre_tolerated: false
     side_effects: []
+    notes: "extent_arg: the bytes written through argument 1 are at most [0, argument 2) (mq_receive and mq_timedreceive at os-impl-queues.c:209, 238)"
     evidence:
       - "osal/src/os/shared/src/osapi-queue.c:151-182"
       - "osal/src/os/posix/src/os-impl-queues.c:188-277"
@@ -1424,6 +1425,20 @@ apis:
     evidence:
       - "osal/src/os/shared/src/osapi-time.c:478-500"
       - "osal/src/os/shared/src/osapi-idmap.c:975-997"
+
+# Message and log printing functions (docs/design.md section 5, member extent): `format` is the index of the format
+# argument (from the OS_PRINTF attribute of the prototype); the arguments after it are only formatted into text.
+print_functions:
+  OS_printf:
+    format: 0
+    notes: >-
+      The variable arguments are formatted with vsnprintf into a local buffer (msg_buffer), which is written to the
+      console. No argument value is stored or compared. vsnprintf follows an argument as a pointer only for %s
+      (reads) and %n (writes); an argument formatted by an integer conversion is only formatted (the extractor
+      checks the conversion at each call).
+    evidence:
+      - "osal/src/os/inc/osapi-printf.h:55"
+      - "osal/src/os/shared/src/osapi-printf.c:263-312"
 
 codes:
   OS_ERR_NAME_TOO_LONG: {value: -13, evidence: ["osal/src/os/inc/osapi-error.h:109"]}

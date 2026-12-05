@@ -11,6 +11,8 @@
 #include "llvm/IR/Operator.h"
 
 #include <functional>
+#include <optional>
+#include <tuple>
 #include <map>
 #include <set>
 #include <string>
@@ -18,6 +20,39 @@
 #include <vector>
 
 namespace resdep {
+
+// A definition the linker may replace by another one (weak, link-once, available
+// externally, common, or interposable): the code the module holds for it is not
+// shown to be the code that runs, so it is not followed as the module's own code.
+inline bool replaceableDefinition(const llvm::Function &F) {
+  return F.hasWeakLinkage() || F.hasLinkOnceLinkage() || F.hasAvailableExternallyLinkage() ||
+         F.hasExternalWeakLinkage() || F.hasCommonLinkage() || F.isInterposable();
+}
+
+// A pointer converted to an integer only to subtract another converted pointer:
+// the result is a distance. The pointer on the other side of each subtraction is
+// added to `others`. A distance carries no address only when the other pointer
+// is derived from the same object or parameter (then the distance does not
+// depend on where that object lies); the callers check that once their walk is
+// done, and otherwise treat the pointer as converted to an integer.
+inline bool ptrDistance(const llvm::User *U, std::vector<const llvm::Value *> &others) {
+  const auto *PI = llvm::dyn_cast<llvm::PtrToIntOperator>(U);
+  if (!PI || U->use_empty())
+    return false;
+  std::vector<const llvm::Value *> found;
+  for (const llvm::User *D : U->users()) {
+    const auto *O = llvm::dyn_cast<llvm::Operator>(D);
+    if (!O || O->getOpcode() != llvm::Instruction::Sub)
+      return false;
+    const auto *A = llvm::dyn_cast<llvm::PtrToIntOperator>(O->getOperand(0));
+    const auto *B = llvm::dyn_cast<llvm::PtrToIntOperator>(O->getOperand(1));
+    if (!A || !B)
+      return false;
+    found.push_back((A == U ? B : A)->getPointerOperand());
+  }
+  others.insert(others.end(), found.begin(), found.end());
+  return true;
+}
 
 // A pointer value: either an address or some other value (null, function, undef).
 struct PV {
@@ -50,6 +85,7 @@ struct ApiArg {
   unsigned index = 0;
   std::string role;
   std::string via; // optional, from the model: "location" means the pointer itself is the key
+  int extentArg = -1; // optional, from the model: the bytes touched through this argument are [0, argument extentArg)
 };
 // Arguments of a NUL-terminated bounded string copy with an optional fallback.
 struct BufferTransform {
@@ -59,6 +95,19 @@ using BufferTransforms = std::map<std::string, BufferTransform>;
 
 struct ApiSpec {
   std::vector<ApiArg> args;
+};
+// The size field of a message header and the functions that set it or copy as many bytes of a message as it
+// gives (model message_size, design.md 5)
+struct MessageSizeModel {
+  bool known = false;
+  int64_t fieldOffset = 0, fieldBytes = 0, sizeOffset = 0, fieldMax = 0;
+  std::map<std::string, std::pair<unsigned, unsigned>> setBy; // function -> (message argument, size argument)
+  struct Copier {
+    unsigned messageArg = 0;
+    bool readsOnly = false;
+    std::set<std::string> sites; // "path:line" of the copies whose length is the message size
+  };
+  std::map<std::string, Copier> copiesBySize;
 };
 
 // A write to memory found in the module.
@@ -71,6 +120,8 @@ struct WEvent {
   unsigned arg = 0;                 // ApiOut, Escape: argument index
   std::string fn;                   // callee name
   std::vector<const llvm::Value *> args; // Fmt: values put into the buffer
+  // byte ranges of the variable this writer is kept for (empty: everywhere it reaches)
+  std::vector<std::pair<int64_t, int64_t>> only;
 };
 
 struct LocalInfo {
@@ -122,6 +173,7 @@ public:
     uint64_t unknownExtent = 0;      // ... with a writer of unknown extent
     uint64_t selfNotBound = 0;       // ... whose own argument is the written object and not every target is bound
     uint64_t noTargetBound = 0;      // ... resolved, but no target can be bound
+    uint64_t writesNotPlaced = 0;    // ... reading the target from an object that has a write the analysis does not place
     uint64_t arity = 0;              // (site, target) pairs with another number of arguments
     uint64_t escapes = 0;            // (site, target) pairs whose target's address escapes elsewhere
     uint64_t unboundReach = 0;       // (site, target) pairs whose target a call that is not bound can reach
@@ -129,16 +181,172 @@ public:
     uint64_t setAside = 0;           // alternatives set aside by the rule "module"
     uint64_t passes = 0;             // index passes
     uint64_t notStable = 0;          // 1 when the bindings did not settle (none are kept)
+    // receiver-selected callbacks (design.md 3.12): bound calls whose callee is read
+    // from the object that one of their arguments points to
+    uint64_t closedAlts = 0;         // target alternatives dropped: a parameter of a function no other module references
+    uint64_t receiverSites = 0;
+    uint64_t pinned = 0;             // (site, target) pairs whose receiver argument is pinned to rows
+    uint64_t pinNotNeeded = 0;       // (site, target) pairs whose receiver designates no variable row
+    uint64_t pinRefused = 0;         // (site, target) pairs left unpinned: the rows could not be shown
+    std::map<std::string, uint64_t> pinRefusedBy; // reason -> pairs
   } ind;
+  // A target of a receiver-selected callback bound with its receiver argument
+  // pinned to the rows of the array whose callee field can hold it.
+  struct Pin {
+    unsigned arg = 0;
+    PVs rows;
+    std::string key; // identity of the rows (Bindings equality)
+  };
+  using PinKey = std::pair<const llvm::CallBase *, const llvm::Function *>;
   struct Bindings {
     std::map<const llvm::CallBase *, std::vector<const llvm::Function *>> targets;
     // every target is bound and no alternative was set aside: the call writes
     // only through its targets
     std::set<const llvm::CallBase *> complete;
-    bool operator==(const Bindings &o) const { return targets == o.targets && complete == o.complete; }
+    std::map<PinKey, Pin> pins;
+    bool operator==(const Bindings &o) const {
+      if (targets != o.targets || complete != o.complete || pins.size() != o.pins.size())
+        return false;
+      for (const auto &kv : pins) {
+        auto it = o.pins.find(kv.first);
+        if (it == o.pins.end() || it->second.arg != kv.second.arg || it->second.key != kv.second.key)
+          return false;
+      }
+      return true;
+    }
   };
   std::map<const llvm::CallBase *, std::vector<const llvm::Function *>> boundTargets;
   std::set<const llvm::CallBase *> boundAll; // Bindings::complete
+  std::map<PinKey, Pin> pins;                // Bindings::pins
+  std::map<PinKey, std::string> pinRefusals; // why a bound target was left unpinned (last count pass)
+  const Pin *pinOf(const llvm::CallBase *CB, const llvm::Function *F, unsigned idx) const;
+
+  // --- the build's closed world (symbols.cpp, design.md 3.12)
+  struct ClosedWorld {
+    bool known = false;          // the build's module set is known and contains this module
+    std::string why;             // why it is not known
+    uint64_t modules = 0;        // modules of the build
+    uint64_t externalDefs = 0;   // external definitions of this module
+    uint64_t internal = 0;       // ... that no other module defines or references
+    std::set<std::string> elsewhere; // names other modules define or reference
+    std::set<std::string> used;  // names whose closed-world status decided something
+    std::set<std::string> namedOnly; // definitions kept open only because the build names them in a string
+  } closedWorld;
+  bool loadBuildSymbols(const std::string &path, std::string &err);
+  bool closedInternal(const llvm::GlobalValue *G);
+  // Every caller of F is a call of the module: F is internal (closed world) and its
+  // address is not taken (a pointer call may come from anywhere the address went).
+  bool closedCallers(const llvm::Function *F) { return F && !F->hasAddressTaken() && closedInternal(F); }
+
+  // --- member extent (member.cpp, design.md 5): a call to a function of another
+  // module that receives the address of member X of an object reaches only X
+  struct ParamType {
+    std::set<std::string> names; // the C type the parameter points to
+    int64_t size = 0;
+  };
+  struct ReachSum { // bytes a function accesses through a parameter, relative to the address it receives
+    bool any = false;
+    int64_t lo = 0, hi = 0;
+    std::vector<std::pair<unsigned, int64_t>> hiArgs; // [off, off + argument k)
+    struct Call {
+      std::string fn;
+      unsigned j = 0;
+      int64_t off = 0, offHi = 0; // the callee receives the address plus a distance in [off, offHi]
+      std::vector<std::tuple<unsigned, char, int64_t>> argmap;
+    };
+    std::vector<Call> calls;
+    bool complete = false; // every use of the parameter was placed (hand-offs aside)
+    std::string why;       // not complete: the first use that was not
+    std::string handoff;   // the first use that hands the pointer on whole (empty: none)
+    std::string copies;    // the received bytes leave the summary's sight: copied out, or a value read from them
+                           // handed on (empty: not seen)
+    std::string narrow;    // a value narrower than a pointer read from them is handed on (empty: not seen)
+    std::vector<std::string> printed; // conversions to an integer that is only printed ("file:line printer")
+    std::vector<std::string> printedReads; // values read as integers that are only printed ("file:line printer")
+    std::vector<std::string> formatted; // conversions to an integer formatted into a buffer only printed (G3)
+    // external functions of the summarised function's module whose code the summary used: another
+    // definition of one of them in the build (defined by more than one module) makes the summary not shown
+    std::vector<std::string> follows;
+    // copies out of the received bytes of a length not known (site, distance range of the source), and
+    // whether the summary is complete but for them (G2, design.md 5)
+    std::vector<std::tuple<std::string, int64_t, int64_t>> lengths;
+    bool completeButLengths = false;
+  };
+  struct BuildFn {
+    std::string module;    // the module that defines it
+    bool ambiguous = false; // defined by more than one module
+    bool vararg = false;
+    std::vector<std::optional<ParamType>> params; // one entry per fixed parameter
+    std::map<unsigned, ReachSum> reach;
+  };
+  std::map<std::string, BuildFn> buildFns; // the external functions of the build
+  // What the member-extent assumption does when the callee's code in the build is
+  // not summarised completely (design.md 5): "not_applied" (nothing is shown: the
+  // assumption is not applied), "handoff_applied" (a callee that only hands the
+  // address on whole is covered by the assumption, since the code that gets it is
+  // another module's code with the member's address; any other gap: not applied),
+  // "applied" (only an access seen outside the member stops it).
+  std::string memberUnsummarised = "not_applied";
+  struct MemberUse {
+    bool applied = false;
+    bool visible = false; // the callee's code is in the build (its reach was checked)
+    std::string why;      // not applied: why
+    std::string detail;   // not applied because the callee's code could not be summarised: what was met
+    std::string unsummarised; // applied over a gap in the callee's summary (by the rule): the gap
+    Addr address;         // the address the call receives
+    std::string akey;     // its key (with "+inside" for a pointer computed from it)
+    std::set<unsigned> keptMembers; // writes: top-level members that keep the writer of unknown extent
+    Addr member;
+    const llvm::CallBase *call = nullptr;
+    unsigned arg = 0;
+    std::string use;      // "writes" or "escape"
+    int64_t bytes = 0;    // size of the member
+    std::vector<std::string> printed; // the callee's conversions to an integer that is only printed
+    bool sizeNotKnown = false; // no code in the build; the model's size argument of the extent is not a constant
+    std::vector<std::string> formatted; // the callee's conversions to an integer formatted into a buffer only printed
+    int64_t messageSize = -1;  // the message size shown at the call for the copies of copies_by_size (G2)
+    std::string messageSizeBy; // the set_by calls that set it
+  };
+  // (call, argument, use, address alternative): one entry per address the call may receive
+  std::map<std::tuple<const llvm::CallBase *, unsigned, std::string, std::string>, MemberUse> memberUses;
+  // When the bindings are decided again (distanceRerun), the judgments of the index
+  // that was set aside: its member-extent refusals and the functions whose address
+  // escaped on it (params.member_extent.discarded_pass, design.md 3.12)
+  std::vector<MemberUse> discardedUses;
+  std::map<std::string, std::string> discardedEscaped;
+  // functions whose address escaped in the last decideIndirect, with the first reason met
+  std::map<std::string, std::string> lastEscaped_;
+  // C's type rule for reads the analysis does not place (G1, design.md 5): the reads of a value that is not
+  // a pointer nor a character (a wider integer, a floating value) at an address not placed that were taken
+  // not to read the bytes of an address held as a pointer, in the last decision ("file:line"), and in the
+  // decision on the index set aside when the bindings were decided again
+  std::set<std::string> typeRuleSites_, discardedTypeRule;
+  // whether the cell `size` bytes at byte `off` of an object of type `root` is declared as a pointer, with
+  // no union on the way (C's type rule then lets only a pointer or a character read its bytes)
+  bool pointerCell(llvm::Type *root, int64_t off, int64_t size) const;
+  std::string lastEscapeWhy_; // the reason of the last addressEscapes that returned true
+  void keepDiscarded();
+  bool memberOf(const Addr &P, const llvm::CallBase *CB, unsigned arg, const char *use, Addr &X, int64_t &xsize,
+                bool inside = false, const std::function<bool(const Addr &, int64_t)> *keptIn = nullptr);
+  // whether the C type of member X may hold a pointer (debug type, else the IR type)
+  bool memberMayHoldPointer(const Addr &X);
+  bool memberPointerWalk(const Addr &X, bool inUnionOnly);
+  // whether the build's code of fn is seen, through its parameter j, to access
+  // bytes outside [lo, hi); what it could not summarise is collected
+  bool seenOutside(const std::string &fn, unsigned j, int64_t lo, int64_t hi,
+                   const std::vector<std::optional<int64_t>> &argv, int depth, std::string &other,
+                   std::string &handoff, std::string &copies, std::string &narrow, std::vector<std::string> &printed,
+                   std::vector<std::string> &printedReads,
+                   std::vector<std::tuple<std::string, int64_t, int64_t>> *lengths = nullptr,
+                   std::vector<std::string> *formatted = nullptr);
+  // the model's message sizes; whether the size field of the message at H is shown to be set only by set_by
+  // calls with constant sizes (the largest is `size`, the calls `by`), else why not (G2, design.md 5)
+  MessageSizeModel msgSize;
+  bool indexComplete_ = false; // the index of the writes is finished (the escape judgment, not addWrite)
+  bool messageSizeShown(const llvm::CallBase *CB, const Addr &H, int64_t &size, std::string &by, std::string &why);
+  // whether member X may hold a pointer in a union (a value narrower than a pointer read from it
+  // may then be a pointer's bytes, design.md 5)
+  bool memberMayHoldPointerInUnion(const Addr &X);
 
   // --- pointer layer (ptr.cpp)
   PVs evalPtr(const llvm::Value *V, Frame *fr, int rem);
@@ -247,6 +455,11 @@ public:
   // copy_from writers rendered with the whole source object for a read that
   // starts inside the copied bytes (Src::offsetLost)
   uint64_t copyOffsetLost = 0;
+  // copy_from writers whose source row was taken from the row that is read
+  // (a copy between two arrays whose rows advance together, Src::rowsPinned)
+  uint64_t copyRowsPinned = 0;
+  // api_out writers rendered with the key of the call that wrote the read location (Src::keyAt)
+  uint64_t apiOutKeyAt = 0;
   // Parameters found as leaves of emitted API argument values.
   struct AvFlow {
     const llvm::Argument *param;
@@ -274,6 +487,8 @@ private:
   AVp paramVal(const llvm::Argument *A, Frame *fr, int rem);
   AVp callVal(const llvm::CallBase *CB, Frame *fr, int rem);
   AVp baseAVof(const Addr &A, Frame *fr, int rem);
+  void keyAt(const llvm::CallBase *CB, unsigned outArg, const Addr &A, int rem,
+             std::vector<std::pair<unsigned, AVp>> &out);
   void collectFrom(const Addr &A, llvm::Type *readTy, int64_t rsize, Frame *fr, int rem,
                    std::vector<Src> &out, std::string &cut);
   AVp initAt(const llvm::GlobalVariable *GV, const Addr &A, llvm::Type *readTy, int rem);
@@ -284,12 +499,71 @@ private:
   void resetEvaluation();
   struct TargetScan;
   void scanTarget(const AV &a, const llvm::CallBase *site, TargetScan &ts, int depth);
+  // Writes whose place the analysis does not determine (design.md 3.12, item 4 of the known gaps in
+  // 3.10): their destination is pointer arithmetic not read, a pointer made from an integer, the result
+  // of a call through a pointer, or a parameter or call alternative cut at the depth bound. Pass 4 does
+  // not see them under the object; a call that reads its target from an object such a write may hit is
+  // not bound (unresolved_by_reason.writes_not_placed). `objects`: objects the destination is derived
+  // from; `anywhere`: writes through pointers whose object is not known (made from an integer, the
+  // result of a call, ...), which may hit an object whose address is kept in memory or converted to an
+  // integer.
+  struct UnplacedWrites {
+    std::map<const llvm::Value *, std::vector<std::string>> objects; // object -> write sites
+    std::vector<std::string> anywhere;                               // write sites
+    uint64_t writes = 0;
+  } unplaced;
+  void collectUnplacedWrites();
+  bool unplacedMayHit(const llvm::Value *O, int64_t field);
   Bindings decideIndirect(bool count);
   bool addressEscapes(const llvm::Function *F);
   // calls through a pointer whose targets are resolved, none set aside, all defined (addressEscapes)
   std::map<const llvm::CallBase *, std::vector<const llvm::Function *>> knownTargets_;
   bool mayLoadFunction(const llvm::LoadInst *LI, const llvm::Function *F);
+  // receiver-selected callbacks (index.cpp)
+  bool receiverOf(const llvm::CallBase *CB, unsigned &arg, int64_t &fieldOff) const;
+  bool receiverUnshown(const llvm::CallBase *CB) const;
+  int cellMayHold(const Addr &C, const llvm::Function *F, std::string &why, int depth);
+  bool cellAt(const PBaseP &base, int64_t off, Addr &out);
+  bool pinReceiver(const llvm::CallBase *CB, unsigned arg, int64_t fieldOff, const llvm::Function *F, Pin &pin,
+                   std::string &why);
   void collectWrites(const llvm::Function &F);
+  struct Kept {
+    bool whole = false;
+    bool distance = false; // whole because of a distance from a pointer outside the variable
+    std::set<unsigned> fields; // top-level members of the variable
+  };
+  const Kept &keptMembers(const llvm::GlobalVariable *GV);
+  std::map<const llvm::GlobalVariable *, Kept> keptMemo_;
+  // The other side of a pointer distance (addressEscapes, keptMembers): whether
+  // every value it can take is shown to point into an object `holder` accepts.
+  bool distanceSideInside(const llvm::Value *V, const std::function<bool(const llvm::Value *)> &holder,
+                          const std::set<const llvm::Value *> &reached, std::set<const llvm::Value *> &met);
+  // A parameter of a function whose address is taken and that is not bound yet
+  // is taken as a pointer into the object when the forward walk reached it; the
+  // index that is used must not rely on that (buildIndex counts it; prepare
+  // builds the index again without it when it does).
+  bool distanceOptimistic_ = true;
+  uint64_t distanceOptimisticUsed_ = 0;
+public:
+  // limits recorded in params.limits (design.md 8); each cuts toward "not shown"
+  static constexpr size_t kKeptValues = 4096;  // values followed per variable (keptMembers)
+  static constexpr int kFnOffsetsDepth = 16;   // constant nesting read for a function's address
+  static constexpr size_t kFnOffsetsCount = 256; // places of a function's address in one constant
+  static constexpr int kDeferredValues = 256;  // values followed for a pointer passed to another module
+  static constexpr int kRowCopyDepth = 4;      // row copies followed to pin a receiver
+  static constexpr uint64_t kReceiverRows = 4096; // rows of a receiver array
+  static constexpr int kMemberCallDepth = 8;   // calls of other modules' code followed for the member extent
+  static constexpr int kTargetDepth = 32;      // value depth read for a callee pointer
+  static constexpr int kPointerTypeDepth = 32; // type depth followed to see whether a type holds a pointer
+  uint64_t keptLimitHits = 0;
+  // functions whose address escapes because a pointer into a holding object is
+  // subtracted from a pointer that is not one (addressEscapes)
+  std::set<const llvm::Function *> distanceEscapes;
+  // the bindings were decided again without taking parameters of functions not
+  // bound as pointers into the object (distanceOptimistic_), 0 or 1
+  uint64_t distanceRerun = 0;
+  std::map<std::string, uint64_t> limitHits; // judgments that met a limit (params.limits)
+private:
   void addWrite(WEvent E, const llvm::Value *ptr);
 
   int kind_ = 0; // 0: API arguments (max_depth), 1: guards and result tests (guard_depth)
@@ -315,6 +589,17 @@ struct KindScope {
   KindScope(Engine &e, int k) : E(e), saved(e.kind_) { E.kind_ = k; }
   ~KindScope() { E.kind_ = saved; }
 };
+
+// One module's external definitions and references (symbols.cpp)
+// Functions the reach summaries take from the model (design.md 5): message and log printing functions (name ->
+// format argument), functions that format into a buffer (name -> destination, format) and functions that only
+// read the strings they get (name -> those arguments)
+struct PrintModel {
+  std::map<std::string, unsigned> printers;
+  std::map<std::string, std::pair<unsigned, unsigned>> formatters;
+  std::map<std::string, std::set<unsigned>> readOnly;
+};
+void writeModuleSymbols(const llvm::Module &M, const std::string &modName, const PrintModel &pm, std::string &o);
 
 // JSON helpers (render.cpp)
 void jsonStr(std::string &o, llvm::StringRef s);

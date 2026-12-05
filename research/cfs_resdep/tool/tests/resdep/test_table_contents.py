@@ -156,7 +156,9 @@ class TableContentsTest(unittest.TestCase):
         with open(os.path.join(self.out["paths"]["out"], "run.json")) as f:
             run = json.load(f)
         names = [a["name"] for a in run["assumptions"]]
-        self.assertEqual(names, ["table_contents_are_the_default_image"])
+        self.assertEqual(names, ["table_contents_are_the_default_image", "member_extent_of_calls_to_other_modules",
+                                 "c_type_rule_for_reads_not_placed",
+                                 "closed_world_does_not_see_names_looked_up_at_run_time"])
         self.assertEqual(run["stats"]["events_with_other_load_paths"], 1)
         self.assertEqual(run["stats"]["tables_without_default_image_filled_by_program"], 1)
         out = build(program_writes=False, address_load=False).run(infer=False)
@@ -164,6 +166,85 @@ class TableContentsTest(unittest.TestCase):
             run = json.load(f)
         self.assertEqual((run["stats"]["events_with_other_load_paths"],
                           run["stats"]["tables_without_default_image_filled_by_program"]), (0, 0))
+
+    def test_member_extent_and_closed_world_are_summed_over_the_modules(self):
+        # the extractor records the member-extent assumption and the closed world per module (design.md 3.12,
+        # 5); run.json sums them and lists the calls the assumption was applied to, with their module
+        class Rec(Mod):
+            def __init__(self, name, me, cw):
+                super().__init__(name)
+                self.me, self.cw = me, cw
+
+            def to_json(self):
+                d = super().to_json()
+                d["params"].update(member_extent=self.me, closed_world=self.cw,
+                                   type_rule={"reads": 1, "sites": [f"{self.name}.c:3"], "discarded_pass_reads": 2,
+                                              "discarded_pass_sites": ["x.c:1", "x.c:2"]})
+                return d
+
+        call = {"site": {"file": "a.c", "line": 4, "col": 1}, "callee": "API", "arg": 0, "use": "writes",
+                "member": {"k": "addr", "loc": {"base": "@G", "path": []}}, "member_bytes": 8,
+                "callee_in_build": True}
+        case = Case()
+        for name, n in (("alpha", 1), ("beta", 2)):
+            m = case.add(Rec(name, {"unsummarised_rule": "not_applied", "applied": n,
+                                    "applied_callee_in_build": n, "applied_over_unsummarised": 0, "violated": 1,
+                                    "applied_with_print_only_conversions": n - 1,
+                                    "applied_with_extent_size_not_known": n,
+                                    "kept_unplaced_by_pointer_distance": n - 1,
+                                    "not_applied": {"the whole variable is passed": n,
+                                                    "the callee reaches outside the member": 1,
+                                                    "the callee's code is not summarised completely": 1},
+                                    "calls": [call] * (n - 1) + [dict(call, print_only=[f"p.c:{n} PRINT"])],
+                                    "violations": [dict(call, use="escape")],
+                                    "not_summarised": [dict(call, detail="F: converted to an integer")],
+                                    **({"discarded_pass": {
+                                        "address_escapes": {"HandA": "R"},
+                                        "not_applied": {"the callee's code is not summarised completely": 1},
+                                        "violations": [],
+                                        "not_summarised": [dict(call, use="escape", detail="T: a length")]}}
+                                       if name == "beta" else {})},
+                             {"known": True, "build_modules": 2, "external_definitions": 3,
+                              "treated_as_internal": n, "decided_by_it": ["G"], "named_by_strings": ["N"]}))
+            m.fn("Main")
+            case.app(name, "Main", name.upper())
+        out = case.run(infer=False)
+        with open(os.path.join(out["paths"]["out"], "run.json")) as f:
+            run = json.load(f)
+        me = run["member_extent"]
+        self.assertEqual((me["applied"], me["applied_callee_in_build"], me["violated"]), (3, 3, 2))
+        self.assertEqual(me["kept_unplaced_by_pointer_distance"], 1)
+        self.assertEqual(me["not_applied"], {"the callee reaches outside the member": 2,
+                                             "the callee's code is not summarised completely": 2,
+                                             "the whole variable is passed": 3})
+        self.assertEqual((me["unsummarised_rule"], me["applied_over_unsummarised"], me["unit"]),
+                         ("not_applied", 0, "(call, argument, use, address alternative)"))
+        self.assertEqual([(c["module"], c["detail"]) for c in me["not_summarised"]],
+                         [("alpha", "F: converted to an integer"), ("beta", "F: converted to an integer")])
+        self.assertEqual([c["module"] for c in me["calls"]], ["alpha", "beta", "beta"])
+        # the callee's conversions to an integer that is only printed (design.md 5), relied on by the applications
+        self.assertEqual((me["applied_with_print_only_conversions"], me["print_only_conversions"]),
+                         (1, {"count": 2, "sites": ["p.c:1 PRINT", "p.c:2 PRINT"]}))
+        self.assertEqual([c["module"] for c in me["violations"]], ["alpha", "beta"])
+        # the refusals made on an index set aside when the bindings were decided again (design.md 3.12)
+        dp = me["discarded_pass"]
+        self.assertEqual((dp["modules"], dp["address_escapes"], dp["not_applied"]),
+                         (["beta"], {"beta:HandA": "R"}, {"the callee's code is not summarised completely": 1}))
+        self.assertEqual([(c["module"], c["detail"]) for c in dp["not_summarised"]], [("beta", "T: a length")])
+        cw = run["closed_world"]
+        self.assertEqual((cw["modules_known"], cw["treated_as_internal"], cw["decided_by_it"]),
+                         (2, 3, ["alpha:G", "beta:G"]))
+        self.assertEqual(cw["named_by_strings"], ["alpha:N", "beta:N"])
+        # calls to a callee with no code in the build whose model extent has a size not known at the call
+        self.assertEqual(me["applied_with_extent_size_not_known"], 3)
+        # the reads that relied on C's type rule (design.md 5), summed with their modules
+        tr = run["type_rule"]
+        self.assertEqual((tr["reads"], tr["sites"], tr["discarded_pass_reads"]),
+                         (2, ["alpha:alpha.c:3", "beta:beta.c:3"], 4))
+        self.assertEqual(tr["discarded_pass_sites"], ["alpha:x.c:1", "alpha:x.c:2", "beta:x.c:1", "beta:x.c:2"])
+        # the records are not repeated in the extractor parameters
+        self.assertTrue(all("member_extent" not in p["params"] and "type_rule" not in p["params"]
+                            for p in run["extractor_params"]))
 
     def test_load_from_an_address_is_copied_into_the_relation_evidence(self):
         out = build(provider=True).run(infer=True)

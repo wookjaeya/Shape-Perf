@@ -33,6 +33,7 @@ Environment:
 from __future__ import annotations
 
 import glob
+import importlib.util
 import json
 import os
 import subprocess
@@ -62,6 +63,29 @@ def build_facts(fixture: str, module: str, extra: list[str] | None = None, tag: 
                    check=True)
     with open(out) as f:
         return json.load(f)
+
+
+def build_symbols(modules: list[tuple[str, str]], tag: str) -> str:
+    """The build's symbol list for the given (fixture, module) pairs (run_target.py does the same for a
+    target): each module's external definitions and references, merged into one file."""
+    merged = {}
+    for fixture, module in modules:
+        src = os.path.join(HERE, "fixtures", fixture)
+        bc = os.path.join(WORK, module + ".bc")
+        out = os.path.join(WORK, module + ".symbols.json")
+        subprocess.run([CLANG] + CFLAGS + ["-o", bc, src], check=True, cwd=HERE)
+        subprocess.run([EXTRACT, "--list-symbols", "--module", module, "--in", bc, "--out", out, "--apis", APIS],
+                       check=True)
+        with open(out) as f:
+            d = json.load(f)
+        assert d["module"] == module
+        merged[module] = {k: d[k] for k in ("defines", "references", "params", "reach", "varargs", "strings",
+                                            "limits")
+                          if k in d}
+    path = os.path.join(WORK, f"build_symbols-{tag}.json")
+    with open(path, "w") as f:
+        json.dump({"modules": merged}, f)
+    return path
 
 
 def matches(pat, val) -> bool:
@@ -250,6 +274,12 @@ def check_facts(d, module=None):
         assert p["indirect_target_rule"] in ("exact", "module"), "params.indirect_target_rule"
         # every indirect call is either bound or unresolved (design.md 3.12)
         assert ic["indirect_sites_bound"] + ic["indirect_targets_unresolved"] == ic["sites"], f"params.indirect_calls {ic}"
+        if "receiver_not_pinned" in ic:
+            assert sum(ic["receiver_not_pinned_by_reason"].values()) == ic["receiver_not_pinned"], f"params.indirect_calls {ic}"
+        # bindings that did not settle are not kept, and the counts say so
+        if ic.get("not_settled"):
+            assert ic["indirect_sites_bound"] == 0 and ic.get("receiver_pinned", 0) == 0, f"params.indirect_calls {ic}"
+            assert not any("bound" in c for c in d["calls"]), "calls: bound although not settled"
     assert p["passes"] == ["mem2reg", "sroa"]
     names = set()
     sids = []  # (sid, in, where) of the writes inside guard operands
@@ -265,6 +295,14 @@ def check_facts(d, module=None):
             check_av(c["target"], "calls.target")
         if "bound" in c:
             assert c["indirect"] and c["bound"] and all(f in names for f in c["bound"]), f"calls: bound {c['bound']}"
+        # receiver-selected callbacks: pinned rows and the reasons a bound target is not pinned (design.md 3.12)
+        for x in c.get("pinned", []):
+            assert x["fn"] in c.get("bound", []) and isinstance(x["arg"], int), f"calls: pinned {x}"
+            for a in x["at"]:
+                check_av(a, "calls.pinned")
+        for x in c.get("not_pinned", []):
+            assert x["fn"] in c.get("bound", []) and x["why"], f"calls: not_pinned {x}"
+        assert not ({x["fn"] for x in c.get("pinned", [])} & {x["fn"] for x in c.get("not_pinned", [])})
         # the guards of a direct call to a function of the module (design.md 3.10)
         for g in c.get("guards", []):
             assert not c["indirect"], f"calls: guards on an indirect call in {c['caller']}"
@@ -423,6 +461,809 @@ class ToolTests(unittest.TestCase):
         r = subprocess.run([EXTRACT, "--module", "x", "--apis", APIS, "--in", "x.bc", "--out", "x.json",
                             "--indirect-target-rule", "other"], capture_output=True)
         self.assertNotEqual(r.returncode, 0)
+
+    def test_receiver_from_another_module_is_not_bound(self):
+        # x_receiver_outside: the dispatcher has external linkage, so its receiver may come from a caller in
+        # another module (a table reached through a pointer the module does not see). Under "exact" the call is
+        # not resolved; under "module" that alternative is set aside, but the call then passes the table to
+        # targets that are not all known, so the handlers' addresses escape: nothing is bound and nothing is
+        # pinned under either rule (design.md 3.12).
+        for rule, why in (("exact", "callers_in_other_modules"),
+                          ("module", "own_argument_written_and_not_every_target_bound")):
+            d = build_facts("x_receiver_outside.c", "xout", ["--indirect-target-rule", rule], tag="-" + rule)
+            check_facts(d, "xout")
+            ic = d["params"]["indirect_calls"]
+            self.assertEqual((ic["indirect_sites_bound"], ic["unresolved_by_reason"][why], ic["receiver_selected"],
+                              ic["receiver_pinned"], ic["receiver_not_pinned"]), (0, 1, 0, 0, 0), rule)
+            call = [c for c in d["calls"] if c["indirect"]][0]
+            self.assertNotIn("bound", call)
+            keys = {c["caller"]: [a["value"] for a in c["args"] if a["index"] == 1][0] for c in d["api_calls"]}
+            self.assertEqual(keys["OutA"]["loc"]["base"], {"k": "param", "func": "OutA", "index": 0}, rule)
+
+    def test_closed_world(self):
+        # y_closed_*: the build's own symbol list decides whether an external symbol counts as internal
+        # (design.md 3.12). The extraction of module y with and without the list, and with other modules.
+        a = ("y_closed_a.c", "y")
+        handlers = {"bound": ["HandA", "HandB"],
+                    "pinned": [{"fn": "HandA", "arg": 0, "at": [{"k": "addr", "loc": {"base": "@TBL", "path": []}}]},
+                               {"fn": "HandB", "arg": 0,
+                                "at": [{"k": "addr", "loc": {"base": "@TBL", "path": [{"index": 1}]}}]}]}
+
+        def run(tag, others):
+            extra = ["--build-symbols", build_symbols([a] + others, tag)] if others is not None else []
+            d = build_facts("y_closed_a.c", "y", extra, tag="-" + tag)
+            check_facts(d, "y")
+            call = [c for c in d["calls"] if c["indirect"]][0]
+            keys = {c["caller"]: [x["value"] for x in c["args"] if x["index"] == 1][0] for c in d["api_calls"]}
+            return d["params"], call, keys
+
+        # no list: today's rule; the dispatcher's parameter stands for callers in other modules
+        p, call, _ = run("none", None)
+        self.assertEqual(p["closed_world"], {"known": False, "why": "no build symbol list given"})
+        self.assertEqual(p["indirect_calls"]["unresolved_by_reason"]["callers_in_other_modules"], 1)
+        self.assertNotIn("bound", call)
+        # a list without module y: the module set of the build is not known, today's rule
+        path = build_symbols([("y_closed_other.c", "other")], "without")
+        d = build_facts("y_closed_a.c", "y", ["--build-symbols", path], tag="-without")
+        self.assertEqual(d["params"]["closed_world"], {"known": False, "why": "module not in the build's symbol list"})
+        self.assertNotIn("bound", [c for c in d["calls"] if c["indirect"]][0])
+        # no other module references the table or the dispatcher: bound and pinned
+        p, call, keys = run("other", [("y_closed_other.c", "other")])
+        cw = p["closed_world"]
+        self.assertEqual((cw["known"], cw["build_modules"], cw["decided_by_it"]), (True, 2, ["Dispatch", "TBL"]))
+        self.assertEqual((cw["external_definitions"], cw["treated_as_internal"]), (3, 3))
+        self.assertEqual(p["indirect_calls"]["closed_world_alternatives"], 1)
+        self.assertTrue(matches(handlers, call), json.dumps(call))
+        self.assertEqual(keys["HandA"]["from"][0]["args"][0]["from"][1]["copy_from"], {"k": "str", "v": "OWNER.A"})
+        # another module calls the dispatcher: its parameter stands for callers in other modules
+        p, call, _ = run("user", [("y_closed_user.c", "user")])
+        self.assertEqual(p["closed_world"]["decided_by_it"], ["TBL"])
+        self.assertEqual(p["indirect_calls"]["unresolved_by_reason"]["callers_in_other_modules"], 1)
+        self.assertNotIn("bound", call)
+        # another module references the table: the copy puts the handlers into memory it sees
+        p, call, _ = run("peek", [("y_closed_peek.c", "peek")])
+        self.assertEqual(p["closed_world"]["decided_by_it"], ["Dispatch"])
+        self.assertEqual(p["indirect_calls"]["address_escapes"], 2)
+        self.assertNotIn("bound", call)
+
+    def test_member_extent(self):
+        # z_member_*: the member-extent assumption (design.md 5). Module z and the module that defines the
+        # functions it calls (z_member_callee.c) form the build; z's variable is referenced by no other module.
+        callee = ("z_member_callee.c", "zcallee")
+
+        def run(fixture, tag):
+            path = build_symbols([(fixture, "z"), callee], tag)
+            d = build_facts(fixture, "z", ["--build-symbols", path], tag="-" + tag)
+            check_facts(d, "z")
+            return d["params"], [c for c in d["calls"] if c["indirect"]][0], d
+
+        # members only: each call reaches its member; bound and pinned
+        p, call, d = run("z_member_a.c", "member")
+        me = p["member_extent"]
+        self.assertEqual((me["applied"], me["violated"], me["not_applied"]), (3, 0, {}))
+        uses = {(c["callee"], c["use"]): c for c in me["calls"]}
+        self.assertEqual(sorted(uses), [("MsgInit", "escape"), ("MsgInit", "writes"), ("Touch", "escape")])
+        # the header is folded into the variable's address; the callee's parameter type makes it the first member
+        self.assertEqual((uses[("MsgInit", "writes")]["member"], uses[("MsgInit", "writes")]["member_bytes"],
+                          uses[("MsgInit", "writes")]["callee_in_build"]),
+                         ({"k": "addr", "loc": {"base": "@AppData", "path": []}}, 24, True))
+        self.assertEqual(uses[("Touch", "escape")]["member"], {"k": "addr", "loc": {"base": "@AppData", "path": [{"field": 1}]}})
+        self.assertEqual(call["bound"], ["HandA", "HandB"])
+        self.assertEqual([x["fn"] for x in call["pinned"]], ["HandA", "HandB"])
+        # the header's writer does not reach the table: it is not a writer of the callee field
+        self.assertFalse([s for a in [call["target"]] for s in a.get("from", []) if s.get("passed_to") == "MsgInit"])
+        self.assertEqual(p["indirect_calls"]["unresolved_by_reason"]["writers_of_unknown_extent"], 0)
+        # the whole variable is passed: not applied; the call's write has an extent that is not known and
+        # covers the table, so the call through the table is not resolved
+        p, call, _ = run("z_member_whole.c", "whole")
+        self.assertEqual(p["member_extent"]["not_applied"], {"the whole variable is passed": 1})
+        self.assertNotIn("bound", call)
+        self.assertEqual(p["indirect_calls"]["unresolved_by_reason"]["writers_of_unknown_extent"], 1)
+        # the callee steps back from the member to the variable: violated, counted, not applied
+        p, call, _ = run("z_member_grab.c", "grab")
+        me = p["member_extent"]
+        self.assertEqual((me["violated"], me["not_applied"]), (1, {"the callee reaches outside the member": 1}))
+        self.assertEqual([(c["callee"], c["arg"], c["use"]) for c in me["violations"]], [("Grab", 0, "escape")])
+        self.assertNotIn("bound", call)
+
+    def test_closed_world_and_a_taken_address(self):
+        # y_closed_taken: the dispatcher's address goes to another module (y_closed_keeper.c), which calls it with
+        # a table of its own. No other module names the dispatcher, but its parameter still stands for callers
+        # the module does not see: the call through the table is not bound (design.md 3.12).
+        for fixture, tag in (("y_closed_taken.c", "taken"), ("y_closed_taken_static.c", "taken-static")):
+            path = build_symbols([(fixture, "yt"), ("y_closed_keeper.c", "keeper")], tag)
+            d = build_facts(fixture, "yt", ["--build-symbols", path], tag="-" + tag)
+            check_facts(d, "yt")
+            call = [c for c in d["calls"] if c["indirect"]][0]
+            self.assertNotIn("bound", call, tag)
+            ic = d["params"]["indirect_calls"]
+            self.assertEqual((ic["indirect_sites_bound"], ic["receiver_pinned"]), (0, 0), tag)
+            if tag == "taken":
+                self.assertEqual(ic["unresolved_by_reason"]["callers_in_other_modules"], 1)
+                self.assertEqual(ic["closed_world_alternatives"], 0)
+
+    def test_closed_world_names_in_strings(self):
+        # y_closed_named.c names the dispatcher in a string (a table of symbols looked up by name at run time):
+        # it is not taken as internal; the call through the table is not bound (design.md 3.12)
+        path = build_symbols([("y_closed_a.c", "y"), ("y_closed_named.c", "named")], "named")
+        d = build_facts("y_closed_a.c", "y", ["--build-symbols", path], tag="-named")
+        check_facts(d, "y")
+        cw = d["params"]["closed_world"]
+        self.assertEqual((cw["named_by_strings"], cw["decided_by_it"]), (["Dispatch"], ["TBL"]))
+        self.assertEqual(d["params"]["indirect_calls"]["unresolved_by_reason"]["callers_in_other_modules"], 1)
+        self.assertNotIn("bound", [c for c in d["calls"] if c["indirect"]][0])
+        # names outside the bitcode (the start-up script's entry symbols) count the same way
+        with open(path) as f:
+            syms = json.load(f)
+        syms["modules"].pop("named")
+        syms["names_outside_bitcode"] = ["Dispatch"]
+        path2 = os.path.join(WORK, "build_symbols-outside.json")
+        with open(path2, "w") as f:
+            json.dump(syms, f)
+        d = build_facts("y_closed_a.c", "y", ["--build-symbols", path2], tag="-outside")
+        self.assertEqual(d["params"]["closed_world"]["named_by_strings"], ["Dispatch"])
+        self.assertNotIn("bound", [c for c in d["calls"] if c["indirect"]][0])
+
+    def test_receiver_computed_apart(self):
+        # v_receiver_same_row: T[i].Fn(&T[i]) computes the argument apart from the callee's address; it is the
+        # receiver and each handler is pinned to its row (design.md 3.12)
+        d = build_facts("v_receiver_same_row.c", "vs")
+        check_facts(d, "vs")
+        call = [c for c in d["calls"] if c["indirect"]][0]
+        self.assertEqual(call["bound"], ["HandA", "HandB"])
+        self.assertEqual([(x["fn"], x["at"]) for x in call["pinned"]],
+                         [("HandA", [{"k": "addr", "loc": {"base": "@TBL", "path": []}}]),
+                          ("HandB", [{"k": "addr", "loc": {"base": "@TBL", "path": [{"index": 1}]}}])])
+        self.assertEqual(d["params"]["indirect_calls"]["receiver_pinned"], 2)
+        # w_receiver_unshown: another row of the same table is passed: bound, not pinned, counted
+        d = build_facts("w_receiver_unshown.c", "wu")
+        check_facts(d, "wu")
+        call = [c for c in d["calls"] if c["indirect"]][0]
+        ic = d["params"]["indirect_calls"]
+        self.assertEqual(call["bound"], ["HandA", "HandB"])
+        self.assertNotIn("pinned", call)
+        why = "argument in the callee's object not shown to be the receiver"
+        self.assertEqual([x["why"] for x in call["not_pinned"]], [why, why])
+        self.assertEqual((ic["receiver_selected"], ic["receiver_not_pinned_by_reason"]), (1, {why: 2}))
+
+    def test_member_extent_callee_not_summarised(self):
+        # z_reach_v1..v10: each callee can step back from the counter to the table of handlers in a way that the
+        # summary of constant distances does not place (kept, as an integer, a distance given at run time,
+        # through a function pointer, a byte loop, a third module, an index past the member, the pointer a C
+        # library call returns, a distance from another pointer (v12: from a select that may be the parameter
+        # or another pointer), a function with no code in the build). The
+        # assumption is not applied (or violated, when the access is seen) and the call through the table is
+        # not bound; under the rule "applied" only the seen accesses stop it (design.md 5). v11 is the control.
+        mods = [("z_reach_callee.c", "zrcallee"), ("z_reach_third.c", "zrthird")]
+        expect = {1: ("the callee hands the address on", "Keep: stored as a value"),
+                  2: ("the callee's code is not summarised completely", "ViaInt: converted to an integer"),
+                  3: ("the callee's code is not summarised completely", "VarOff: moved by a distance not known"),
+                  4: ("the callee hands the address on", "ViaFnPtr: passed to a call through a pointer"),
+                  5: ("the callee's code is not summarised completely", "Fill: moved by a distance not known"),
+                  6: ("the callee reaches outside the member", None),
+                  7: ("the callee's code is not summarised completely", "Loop: moved by a distance not known"),
+                  8: ("the callee reaches outside the member", None),
+                  9: ("the callee's code is not summarised completely",
+                      "Rebase: its distance from another pointer is taken"),
+                  10: ("the callee's code is not summarised completely", "ExtFill: no code in the build"),
+                  12: ("the callee's code is not summarised completely",
+                       "Mixed: its distance from another pointer is taken")}
+        for v, (why, detail) in expect.items():
+            fixture = f"z_reach_v{v}.c"
+            path = build_symbols([(fixture, "zr")] + mods, f"reach{v}")
+            d = build_facts(fixture, "zr", ["--build-symbols", path], tag=f"-reach{v}")
+            check_facts(d, "zr")
+            me = d["params"]["member_extent"]
+            self.assertEqual((me["unsummarised_rule"], me["applied"]), ("not_applied", 0), v)
+            self.assertEqual(me["not_applied"].get(why), 1, (v, me["not_applied"]))
+            if detail:
+                self.assertEqual([c["detail"] for c in me["not_summarised"]], [detail], v)
+            else:
+                self.assertEqual(me["violated"], 1, v)
+            self.assertNotIn("bound", [c for c in d["calls"] if c["indirect"]][0], v)
+            d = build_facts(fixture, "zr", ["--build-symbols", path, "--member-extent-unsummarised", "applied"],
+                            tag=f"-reach{v}-applied")
+            me = d["params"]["member_extent"]
+            bound = "bound" in [c for c in d["calls"] if c["indirect"]][0]
+            self.assertEqual(bound, v not in (6, 8), v)
+            # (variant 5 passes the start of the variable: the writes and the escape use both apply)
+            self.assertEqual(me["applied_over_unsummarised"], {5: 2, 6: 0, 8: 0}.get(v, 1), v)
+        # the control: a distance between two pointers from the parameter, written into the counter
+        path = build_symbols([("z_reach_v11.c", "zr")] + mods, "reach11")
+        d = build_facts("z_reach_v11.c", "zr", ["--build-symbols", path], tag="-reach11")
+        check_facts(d, "zr")
+        me = d["params"]["member_extent"]
+        self.assertEqual((me["applied"], me["applied_callee_in_build"], me["violated"], me["not_applied"]),
+                         (1, 1, 0, {}))
+        self.assertEqual([c for c in d["calls"] if c["indirect"]][0].get("bound"), ["HandA", "HandB"])
+
+    def test_member_extent_pointers_read_from_the_member(self):
+        # z_load_v1..v35: member Self holds the address of member Count. The assumption covers what the callee
+        # does through the address it receives, not through what it reads from the member (design.md 5): a
+        # callee that follows a pointer read (1, 2, 11 reads through it, 12 makes an integer read a pointer
+        # again, 13 passes it to a function of its module that writes, 15 returns it, 19 and 20 read it as an
+        # element of a vector or a structure, 21 keeps the structure value whole), a callee with no code in the build given a member that may hold
+        # pointers (4: a pointer type, 17: a structure with a pointer, 18: bytes the module put a pointer
+        # into), a callee that copies the member's bytes out (6: memcpy, 16: strncpy) or keeps a value read
+        # from them that is not a pointer (8: Self's value as an integer as wide as a pointer, which makes the
+        # summary incomplete; 10: the bytes of the pointer in
+        # Bytes; 22, 23: Bytes got the address by a copy out of a constant pointer or a constant table's row;
+        # 24: the same from a row not known, to a callee with no code in the build; 28, 29, 31: Bytes got the
+        # bytes of a local, a constant pointer or a static object's pointer member by a byte-wise copy): not
+        # applied, counted, the call through the table is not bound. A byte of the local that keeps the address
+        # given by the module to another module lets the address out (32: not bound), and so does a handler that
+        # prints a byte read 8 bytes before its row, in Self (34: its parameter is placed by the calls through the
+        # table); so does a byte-wise copy of that local into memory the other module sees (35). Controls: the
+        # handler prints a byte of its own row (33); the row copied
+        # holds no pointer (25); the bytes copied are another member of the static object (30); the pointer is only
+        # compared (3), only printed as an integer (7), passed to a function of the callee's module that only
+        # prints it (14: the printed conversion is recorded); a callee with no code in the build gets Count,
+        # which holds no pointer (5); the callee keeps Count's value (9); the callee reads Self's bytes as an
+        # integer and only prints it (26: recorded as a printed conversion the call relies on, since Self may
+        # hold a pointer) or reads Count's value and only prints it (27: nothing recorded for the call):
+        # applied, bound and pinned.
+        # The handler's own address read as bytes, an integer or a floating value carries it as well as a pointer
+        # read (design.md 3.12): copied into Bytes, which the callee keeps (36 byte by byte, 37 one integer, 38 out
+        # of the constant table, 39 by memcpy into an integer local, 43 as a double; the assumption is applied but
+        # the member may hold the address), its low half put into Count (40: converted), its bytes put into a
+        # local buffer given to another module (41), the integer stored into the other module's Stash (42), its low
+        # half copied byte by byte into Count at an index the analysis does not place (46: AppData may then hold
+        # the address anywhere): not bound. Controls: the name pointer's bytes (44) or a counter (45) copied into
+        # Bytes: applied, bound.
+        mods = [("z_load_callee.c", "zlcallee"), ("z_load_ir.ll", "zlir")]
+        why_ns = "the callee's code is not summarised completely"
+        why_ptr = "the member may hold pointers and the callee's code is not in the build"
+        kept = "a pointer into the object is kept in the member"
+        hold = "the member's type may hold a pointer"
+        followed = ": a pointer read from what it received is followed"
+        handed = ": a pointer read from what it received is handed on"
+        carried = ": hands on a value read from what it received, and "
+        expect = {1: (why_ns, "Peek" + followed),
+                  2: (why_ns, "Peek" + followed),
+                  4: (why_ptr, hold),
+                  6: (why_ns, "CopyOut: copies the bytes it received, and " + hold),
+                  8: (why_ns, "StashInt: an integer as wide as a pointer read from what it received is handed on"),
+                  10: (why_ns, "StashBytes" + carried + kept),
+                  11: (why_ns, "ReadThrough" + followed),
+                  12: (why_ns, "IntToPtrHere" + followed),
+                  13: (why_ns, "ToHelper" + handed),
+                  15: (why_ns, "GiveBack" + handed),
+                  16: (why_ns, "LibCopy: copies the bytes it received, and " + hold),
+                  17: (why_ptr, hold),
+                  18: (why_ptr, kept),
+                  19: (why_ns, "VecPeek" + followed),
+                  20: (why_ns, "AggPeek" + followed),
+                  21: (why_ns, "AggKeep" + handed),
+                  22: (why_ns, "StashBytes" + carried + kept),
+                  23: (why_ns, "StashBytes" + carried + kept),
+                  24: (why_ptr, kept),
+                  28: (why_ns, "StashBytes" + carried + kept),
+                  29: (why_ns, "StashBytes" + carried + kept),
+                  31: (why_ns, "StashBytes" + carried + kept)}
+        # (the rows are copied at a variable row, so a read of row 0's handler may read either handler)
+        both = lambda why: {f: why for f in ("HandA", "HandB")}
+        member_holds = both("the member passed to another module may hold the address")
+        fn_escapes = {36: (1, member_holds), 37: (1, member_holds), 38: (1, member_holds), 39: (1, member_holds),
+                      40: (0, both("the address is returned, converted or used otherwise")),
+                      41: (0, both("a pointer into a holding object is passed to another module without the member "
+                                   "extent")),
+                      42: (0, both("a pointer into a holding object may point into memory other modules see")),
+                      43: (1, member_holds),
+                      # (46: the byte store at an index not placed is a write the analysis does not place into
+                      # AppData, so the call reading its target from AppData is not resolved first: G4, design.md 3.12)
+                      46: (0, both("a pointer into a holding object is passed to a call through a pointer whose "
+                                   "targets are not resolved"))}
+        for v in range(1, 47):
+            fixture = f"z_load_v{v}.c"
+            path = build_symbols([(fixture, "zl")] + mods, f"load{v}")
+            d = build_facts(fixture, "zl", ["--build-symbols", path], tag=f"-load{v}")
+            check_facts(d, "zl")
+            me = d["params"]["member_extent"]
+            call = [c for c in d["calls"] if c["indirect"]][0]
+            if v in fn_escapes:
+                applied, esc = fn_escapes[v]
+                self.assertEqual(me["applied"], applied, v)
+                self.assertNotIn("bound", call, v)
+                self.assertEqual(d["params"]["indirect_calls"]["functions_whose_address_escapes"], esc, v)
+                self.assertEqual(d["params"]["indirect_calls"]["unresolved_by_reason"]["writes_not_placed"],
+                                 int(v == 46), v)
+                continue
+            if v in (32, 34, 35):
+                self.assertNotIn("bound", call, v)
+                how = "stored into memory other modules see" if v == 35 else "used otherwise"
+                self.assertEqual(d["params"]["indirect_calls"]["functions_whose_address_escapes"],
+                                 {f: "the bytes of a pointer into a holding object may be read as an integer and " + how
+                                  for f in ("HandA", "HandB")}, v)
+                continue
+            if v in expect:
+                why, detail = expect[v]
+                self.assertEqual((me["applied"], me["not_applied"]), (0, {why: 1}), v)
+                self.assertEqual([c["detail"] for c in me["not_summarised"]], [detail], v)
+                self.assertNotIn("bound", call, v)
+                self.assertEqual(d["params"]["indirect_calls"]["address_escapes"], 2, v)
+            else:
+                self.assertEqual((me["applied"], me["not_applied"]), (1, {}), v)
+                self.assertEqual([x["fn"] for x in call.get("pinned", [])], ["HandA", "HandB"], v)
+                # only the calls that rely on a printed conversion are counted as such
+                self.assertEqual(me["applied_with_print_only_conversions"], int(v in (7, 14, 26)), v)
+                if v in (14, 26):
+                    self.assertEqual(me["calls"][0]["print_only"],
+                                     [f"fixtures/z_load_callee.c:{ {14: 78, 26: 96}[v]} CFE_EVS_SendEvent"])
+        # the summary records the pointer read and followed (it is not a hand-off), the bytes copied out and
+        # the values read that are handed on
+        with open(path) as f:
+            reach = json.load(f)["modules"]["zlcallee"]["reach"]
+        self.assertEqual((reach["Peek"]["0"]["complete"], reach["Peek"]["0"]["why"]),
+                         (False, "a pointer read from what it received is followed"))
+        self.assertEqual((reach["Look"]["0"]["complete"], reach["CopyOut"]["0"]["copies"]),
+                         (True, "copies the bytes it received"))
+        # (a byte read is a pointer's byte by C's type rule; a narrower integer is not, except through a union;
+        # an integer as wide as a pointer read and kept makes the summary incomplete: G4, design.md 5)
+        self.assertEqual((reach["StashBytes"]["0"]["complete"], reach["StashBytes"]["0"]["copies"]),
+                         (True, "hands on a value read from what it received"))
+        self.assertEqual((reach["StashCount"]["0"]["complete"], reach["StashCount"]["0"].get("copies"),
+                          reach["StashCount"]["0"]["narrow"]),
+                         (True, None, "hands on a value narrower than a pointer read from what it received"))
+        self.assertEqual((reach["StashInt"]["0"]["complete"], reach["StashInt"]["0"]["why"]),
+                         (False, "an integer as wide as a pointer read from what it received is handed on"))
+        self.assertEqual(reach["ToPrinter"]["0"]["printed"], ["fixtures/z_load_callee.c:78 CFE_EVS_SendEvent"])
+        # values read as integers and only printed are recorded apart (they are addresses only if the bytes hold
+        # one; the call decides)
+        for fn, line in (("ShowInt", 96), ("ShowCount", 100)):
+            self.assertEqual((reach[fn]["0"]["complete"], reach[fn]["0"].get("printed"), reach[fn]["0"].get("copies")),
+                             (True, None, None), fn)
+            self.assertEqual(reach[fn]["0"]["printed_reads"], [f"fixtures/z_load_callee.c:{line} CFE_EVS_SendEvent"])
+
+    def test_member_extent_type_depth(self):
+        # z_member_deep: the member's type is nested deeper than the type depth (design.md 8): taken as holding
+        # a pointer, counted in params.limits; a callee with no code in the build gets it: not applied, not bound
+        path = build_symbols([("z_member_deep.c", "zd")], "deep")
+        d = build_facts("z_member_deep.c", "zd", ["--build-symbols", path], tag="-deep")
+        check_facts(d, "zd")
+        me, lim = d["params"]["member_extent"], d["params"]["limits"]
+        self.assertEqual(me["not_applied"], {"the member may hold pointers and the callee's code is not in the build": 1})
+        self.assertEqual([c["detail"] for c in me["not_summarised"]], ["the member's type may hold a pointer"])
+        self.assertEqual(lim["values"]["pointer_type_depth"], 32)
+        self.assertGreater(lim["hits"]["pointer_type_depth"], 0)
+        self.assertNotIn("bound", [c for c in d["calls"] if c["indirect"]][0])
+
+    def test_member_extent_print_only_conversion(self):
+        # z_print_v1..v17: the callee converts the address it receives to an integer (design.md 5). An integer
+        # used only as a formatted argument of a printing function of the model (apis_fixture.json
+        # print_functions), formatted by an integer conversion, touches no memory: the summary stays complete,
+        # the conversion's site is recorded, the assumption is applied and the call through the table is bound
+        # (1, 2: after a cast, 10: after a width argument, 12: in a function of the callee's module). Any other use keeps "converted to an integer": also
+        # compared (3), passed before the format (4), formatted into a buffer by a function that is not a
+        # printing function (5), moved by arithmetic (6), given to a function of the callee's module that has
+        # the printing function's name (11). A conversion that reads or writes through the value (%s, %n) or a
+        # format that is not read (not a constant, a positional argument, no conversion for the value) is not
+        # taken either, and the refusal is recorded (7, 8, 9, 13, 14). The format's arguments must each be of the
+        # kind their conversion takes, and every conversion must be one of C, so that the value is formatted by
+        # its own conversion: %m before it (15) and a double for %n before it (16) are refused, a double for %f
+        # before it (17) is accepted. A long double conversion takes only the target's long double: a __float128
+        # for %Lf before the value is refused (18), a long double is accepted (19).
+        mods = {v: [("z_print_callee.c", "zpcallee")] for v in range(1, 20)}
+        mods[11] = [("z_print_shadow.c", "zpshadow")]
+        lines = {1: 10, 2: 14, 10: 56, 12: 60, 17: 84, 19: 94}
+        not_read = "a format that is not read"
+        refused = {7: ("PrintPercN", 43, "%n"), 8: ("PrintPercS", 47, "%s"), 9: ("PrintFmtVar", 52, not_read),
+                   13: ("PrintPositional", 68, not_read), 14: ("PrintUnformatted", 72, not_read),
+                   15: ("PrintAfterM", 76, not_read),
+                   16: ("PrintAfterDouble", 80, "a format that does not match its arguments"),
+                   18: ("PrintAfterQuad", 90, "a format that does not match its arguments")}
+        for v in range(1, 20):
+            fixture = f"z_print_v{v}.c"
+            path = build_symbols([(fixture, "zp")] + mods[v], f"print{v}")
+            d = build_facts(fixture, "zp", ["--build-symbols", path], tag=f"-print{v}")
+            check_facts(d, "zp")
+            me = d["params"]["member_extent"]
+            call = [c for c in d["calls"] if c["indirect"]][0]
+            if v in lines:
+                self.assertEqual((me["applied"], me["applied_with_print_only_conversions"], me["not_applied"]),
+                                 (1, 1, {}), v)
+                self.assertEqual(me["calls"][0]["print_only"],
+                                 [f"fixtures/z_print_callee.c:{lines[v]} CFE_EVS_SendEvent"], v)
+                self.assertEqual([x["fn"] for x in call.get("pinned", [])], ["HandA", "HandB"], v)
+                continue
+            self.assertEqual(me["not_applied"], {"the callee's code is not summarised completely": 1}, v)
+            self.assertNotIn("bound", call, v)
+            if v in refused:
+                fn, line, why = refused[v]
+                self.assertEqual([c["detail"] for c in me["not_summarised"]],
+                                 [f"{fn}: converted to an integer printed with {why}"], v)
+                with open(path) as f:
+                    r = json.load(f)["modules"]["zpcallee"]["reach"][fn]["0"]
+                self.assertEqual(r["print_refused"], [f"fixtures/z_print_callee.c:{line} CFE_EVS_SendEvent: {why}"])
+                self.assertNotIn("printed", r)
+            elif v == 5:
+                # snprintf into a global buffer: not a stack object of the function that formats (G3)
+                self.assertEqual([c["detail"] for c in me["not_summarised"]],
+                                 ["FormatIt: converted to an integer formatted into a buffer that is not a stack "
+                                  "object of the function"], v)
+            else:
+                self.assertEqual([c["detail"] for c in me["not_summarised"]],
+                                 [{3: "PrintCompared", 4: "PrintAsId", 6: "PrintMoved",
+                                   11: "PrintShadow"}[v] + ": converted to an integer"], v)
+        # without the model's printing functions the conversion is not accepted
+        path = build_symbols([("z_print_v1.c", "zp")] + mods[1], "print1")
+        with open(path) as f:
+            syms = json.load(f)
+        self.assertEqual(syms["modules"]["zpcallee"]["reach"]["PrintIt"]["0"]["printed"],
+                         ["fixtures/z_print_callee.c:10 CFE_EVS_SendEvent"])
+        # the summaries' limits are recorded with the list (design.md 8)
+        self.assertEqual(syms["modules"]["zpcallee"]["limits"],
+                         {"values": {"reach_values": 4096, "reach_widen": 2, "reach_calls": 64,
+                                     "pointer_type_depth": 32},
+                          "hits": {"pointer_type_depth": 0}})
+        bc = os.path.join(WORK, "zpcallee.bc")
+        out = os.path.join(WORK, "zpcallee.noprint.json")
+        subprocess.run([EXTRACT, "--list-symbols", "--module", "zpcallee", "--in", bc, "--out", out], check=True)
+        with open(out) as f:
+            r = json.load(f)["reach"]["PrintIt"]["0"]
+        self.assertEqual((r["complete"], r["why"], "printed" in r), (False, "converted to an integer", False))
+
+    def test_member_extent_kept_addresses(self):
+        # z_member_kept: the call that receives the message header is narrowed to the message, but the member
+        # whose address is kept in a local array keeps it as a writer of unknown extent; each of the call's two
+        # addresses is recorded (design.md 5)
+        path = build_symbols([("z_member_kept.c", "zk"), ("z_member_callee.c", "zcallee")], "kept")
+        d = build_facts("z_member_kept.c", "zk", ["--build-symbols", path], tag="-kept")
+        check_facts(d, "zk")
+        me = d["params"]["member_extent"]
+        writes = [c for c in me["calls"] if c["callee"] == "MsgInit"]
+        self.assertEqual([(c["address"]["loc"]["base"], c["member_fields"], c["member_offset"], c["member_bytes"])
+                          for c in writes], [("@AppData", [0], 0, 24), ("@Second", [0], 0, 24)])
+        self.assertEqual([c.get("kept_members") for c in writes], [[2], None])
+
+        def writers(caller_api, var, field):
+            for c in d["api_calls"]:
+                if c["api"] != "CFE_TBL_GetAddress":
+                    continue
+                v = [a["value"] for a in c["args"] if a["index"] == 1][0]
+                if v["loc"]["base"] == var and v["loc"]["path"] == [{"field": field}]:
+                    return sorted(s.get("passed_to", "api_out" if "api_out" in s else "other") for s in v.get("from", []))
+            raise AssertionError((var, field))
+
+        self.assertIn("MsgInit", writers("Use", "@AppData", 2))
+        self.assertNotIn("MsgInit", writers("Use", "@AppData", 3))
+        self.assertNotIn("MsgInit", writers("Use", "@Second", 2))
+        self.assertEqual(me["kept_unplaced_by_pointer_distance"], 0)
+        # z_member_kept_distance: Second's distance from another global is kept; Second's address can be
+        # rebuilt from it, so the call is not narrowed for Second (counted)
+        path = build_symbols([("z_member_kept_distance.c", "zk"), ("z_member_callee.c", "zcallee")], "kept-distance")
+        d = build_facts("z_member_kept_distance.c", "zk", ["--build-symbols", path], tag="-kept-distance")
+        check_facts(d, "zk")
+        me = d["params"]["member_extent"]
+        self.assertEqual(me["kept_unplaced_by_pointer_distance"], 1)
+        self.assertEqual(me["not_applied"], {"addresses into the variable are kept in memory": 1})
+        self.assertIn("MsgInit", writers("Use", "@Second", 2))
+        self.assertIn("MsgInit", writers("Use", "@AppData", 2))
+        self.assertNotIn("MsgInit", writers("Use", "@AppData", 3))
+        # z_member_kept_mixed: the other side of the distance is a select of a member of Second and another
+        # global; it may be the global, so the same holds
+        path = build_symbols([("z_member_kept_mixed.c", "zk"), ("z_member_callee.c", "zcallee")], "kept-mixed")
+        d = build_facts("z_member_kept_mixed.c", "zk", ["--build-symbols", path], tag="-kept-mixed")
+        check_facts(d, "zk")
+        me = d["params"]["member_extent"]
+        self.assertEqual(me["kept_unplaced_by_pointer_distance"], 1)
+        self.assertEqual(me["not_applied"], {"addresses into the variable are kept in memory": 1})
+        self.assertIn("MsgInit", writers("Use", "@Second", 2))
+        # z_member_kept_param: the distance is taken in a function whose second parameter receives a member of
+        # Second at one call and another global at another; the parameter may be that global: the same
+        path = build_symbols([("z_member_kept_param.c", "zk"), ("z_member_callee.c", "zcallee")], "kept-param")
+        d = build_facts("z_member_kept_param.c", "zk", ["--build-symbols", path], tag="-kept-param")
+        check_facts(d, "zk")
+        me = d["params"]["member_extent"]
+        self.assertEqual(me["kept_unplaced_by_pointer_distance"], 1)
+        self.assertIn("MsgInit", writers("Use", "@Second", 2))
+        # z_member_kept_handler: the other side is the parameter of a function whose address leaves the module;
+        # it is not bound, so the index is built again without taking the parameter as a pointer into Second
+        path = build_symbols([("z_member_kept_handler.c", "zk"), ("z_member_callee.c", "zcallee")], "kept-handler")
+        d = build_facts("z_member_kept_handler.c", "zk", ["--build-symbols", path], tag="-kept-handler")
+        check_facts(d, "zk")
+        me = d["params"]["member_extent"]
+        self.assertEqual(me["kept_unplaced_by_pointer_distance"], 1)
+        self.assertEqual(d["params"]["indirect_calls"]["pointer_distance_decided_again"], 1)
+        self.assertIn("MsgInit", writers("Use", "@Second", 2))
+
+    def test_escape_through_kept_and_returned_pointers(self):
+        # z_member_refine1..5: pointers into the holding object kept in memory, returned, or subtracted from
+        # another pointer (design.md 3.12)
+        def run(case, others):
+            fixture = f"z_member_refine{case}.c"
+            path = build_symbols([(fixture, "zf"), ("z_member_callee.c", "zcallee")] + others, f"refine{case}")
+            d = build_facts(fixture, "zf", ["--build-symbols", path], tag=f"-refine{case}")
+            check_facts(d, "zf")
+            return [c for c in d["calls"] if c["indirect"]][0], d["params"]["indirect_calls"]
+
+        call, ic = run(1, [])
+        self.assertEqual(call.get("bound"), ["HandA", "HandB"])
+        call, ic = run(2, [])
+        self.assertNotIn("bound", call)
+        self.assertEqual(ic["address_escapes"], 2)
+        call, ic = run(3, [("z_member_caller.c", "zcaller")])
+        self.assertNotIn("bound", call)
+        self.assertEqual(ic["address_escapes"], 2)
+        # z_member_refine4: the table's distance from a global another module sees goes to that module, which
+        # can rebuild the table's address from it: an escape, counted
+        call, ic = run(4, [("z_member_rebuild.c", "zrebuild")])
+        self.assertNotIn("bound", call)
+        self.assertEqual((ic["address_escapes"], ic["escapes_by_pointer_distance"]), (2, 2))
+        # z_member_refine5: the distance of a row from the start of the table carries no address
+        call, ic = run(5, [("z_member_rebuild.c", "zrebuild")])
+        self.assertEqual(call.get("bound"), ["HandA", "HandB"])
+        self.assertEqual((ic["address_escapes"], ic["escapes_by_pointer_distance"]), (0, 0))
+        # z_member_refine6, 7, 8: the other side is a select (6), a static cell holding one (7), or a parameter
+        # whose arguments are the table and that global (8): it may be that global: an escape, counted
+        for case in (6, 7, 8):
+            call, ic = run(case, [("z_member_rebuild.c", "zrebuild")])
+            self.assertNotIn("bound", call, case)
+            self.assertEqual((ic["address_escapes"], ic["escapes_by_pointer_distance"]), (2, 2), case)
+        # z_member_refine9: each handler gives that module its row's distance from the start of the table; the
+        # row is the handler's parameter, followed through the call that binds it (the control)
+        call, ic = run(9, [("z_member_rebuild.c", "zrebuild")])
+        self.assertEqual([x["fn"] for x in call.get("pinned", [])], ["HandA", "HandB"])
+        self.assertEqual((ic["escapes_by_pointer_distance"], ic["pointer_distance_decided_again"]), (0, 0))
+        # z_member_refine10: one handler's address also leaves the module: not bound, and the bindings are
+        # decided again without taking the handlers' parameters as rows
+        call, ic = run(10, [("z_member_rebuild.c", "zrebuild")])
+        self.assertNotIn("bound", call)
+        self.assertEqual((ic["escapes_by_pointer_distance"], ic["pointer_distance_decided_again"]), (1, 1))
+        self.assertEqual(ic["functions_whose_address_escapes"],
+                         {"HandA": "the address is passed as an argument",
+                          "HandB": "a distance from a pointer outside the holding objects is taken"})
+        # z_member_refine11: as 9, and the counter goes to a callee whose code is not summarised completely. On
+        # the index that takes the handlers' parameters as rows the handlers escape through that call; that
+        # index is set aside, and on the one that is used they escape through the distance first, so the
+        # refusal is seen only in member_extent.discarded_pass (design.md 3.12)
+        path = build_symbols([("z_member_refine11.c", "zf"), ("z_member_callee.c", "zcallee"),
+                              ("z_member_rebuild.c", "zrebuild")], "refine11")
+        d = build_facts("z_member_refine11.c", "zf", ["--build-symbols", path], tag="-refine11")
+        check_facts(d, "zf")
+        ic, me = d["params"]["indirect_calls"], d["params"]["member_extent"]
+        self.assertNotIn("bound", [c for c in d["calls"] if c["indirect"]][0])
+        dist = "a distance from a pointer outside the holding objects is taken"
+        no_extent = "a pointer into a holding object is passed to another module without the member extent"
+        self.assertEqual((ic["pointer_distance_decided_again"], ic["functions_whose_address_escapes"]),
+                         (1, {"HandA": dist, "HandB": dist}))
+        self.assertEqual((me["not_applied"], me["not_summarised"]), ({}, []))
+        dp = me["discarded_pass"]
+        self.assertEqual((dp["address_escapes"], dp["not_applied"]),
+                         ({"HandA": no_extent, "HandB": no_extent},
+                          {"the callee's code is not summarised completely": 1}))
+        self.assertEqual([(c["callee"], c["use"], c["detail"]) for c in dp["not_summarised"]],
+                         [("TouchSome", "escape", "TouchSome: a copy or fill of a length not known")])
+
+    # ---- zc_*.c: the rules of the CS follow-up (design.md 3.12 and 5); module zcb with zc_callee.c (zcc) and
+    # zc_strong.c (zcs)
+    ZC_MODULES = [("zc_callee.c", "zcc"), ("zc_strong.c", "zcs"), ("zc_sb.c", "zcsb")]
+
+    def zc_facts(self, v, extra=None, modules=None):
+        fixture = f"zc_v{v}.c"
+        path = build_symbols([(fixture, "zcb")] + (self.ZC_MODULES if modules is None else modules), f"zc{v}")
+        d = build_facts(fixture, "zcb", ["--build-symbols", path] + (extra or []), tag=f"-zc{v}")
+        check_facts(d, "zcb")
+        call = [c for c in d["calls"] if c["indirect"]][0]
+        return d, call, path
+
+    @staticmethod
+    def fixture_line(fixture, text, nth=0):
+        """The line number of the nth line of a fixture that contains text."""
+        with open(os.path.join(HERE, "fixtures", fixture)) as f:
+            return [i + 1 for i, line in enumerate(f) if text in line][nth]
+
+    def assert_zc_bound(self, call, v):
+        self.assertEqual(call.get("bound"), ["HandA", "HandB"], v)
+        self.assertEqual([(x["fn"], len(x["at"])) for x in call.get("pinned", [])], [("HandA", 1), ("HandB", 1)], v)
+
+    def test_nested_callee_replaceable(self):
+        # zc_v1..v4: the callee hands what it got to a helper of its module. A helper whose definition the
+        # linker may replace (weak: 1 the pointer read from Self, 2 the address received) or that another module
+        # of the build also defines (3) is not the code shown to run: the summary is not complete, the
+        # assumption is not applied and the call through the table is not bound. Control: a static helper that
+        # does nothing (4).
+        details = {1: "PeekW: UseW: a definition that can be replaced at link time",
+                   2: "TouchW: UseC: a definition that can be replaced at link time",
+                   3: "UseS: defined by more than one module"}
+        for v in (1, 2, 3, 4):
+            d, call, path = self.zc_facts(v)
+            me = d["params"]["member_extent"]
+            if v in details:
+                self.assertEqual(me["not_applied"], {"the callee's code is not summarised completely": 1}, v)
+                self.assertEqual([c["detail"] for c in me["not_summarised"]], [details[v]], v)
+                self.assertNotIn("bound", call, v)
+            else:
+                self.assertEqual((me["applied"], me["not_applied"]), (1, {}), v)
+                self.assert_zc_bound(call, v)
+        # the summary lists the external functions of its module whose code it used
+        with open(path) as f:
+            reach = json.load(f)["modules"]["zcc"]["reach"]
+        self.assertEqual(reach["TouchS"]["0"]["follows"], ["UseS"])
+        self.assertNotIn("follows", reach["TouchN"]["0"])  # a static helper cannot be defined elsewhere
+
+    def test_parameter_cut_not_placed(self):
+        # zc_v5: a row goes down a chain of functions longer than the value depth; the last one reads a byte of
+        # the handler into a global of another module. The parameter alternative cut at the
+        # depth bound stands for the module's own callers: the read is not placed and may read the handler.
+        d, call, _ = self.zc_facts(5)
+        self.assertNotIn("bound", call)
+        self.assertEqual(d["params"]["indirect_calls"]["functions_whose_address_escapes"],
+                         {f: "the address is returned, converted or used otherwise" for f in ("HandA", "HandB")})
+
+    def test_print_argument_in_memory(self):
+        # zc_v6: the callee prints the address it received after a structure passed by value in memory (byval):
+        # the arguments after it are not read where their conversions say. Not applied, not bound. Control
+        # (7): a structure passed in two registers.
+        d, call, _ = self.zc_facts(6)
+        me = d["params"]["member_extent"]
+        self.assertEqual([c["detail"] for c in me["not_summarised"]],
+                         ["ShowByval: converted to an integer printed with an argument passed in memory"])
+        self.assertNotIn("bound", call)
+        d, call, _ = self.zc_facts(7)
+        self.assertEqual(d["params"]["member_extent"]["applied_with_print_only_conversions"], 1)
+        self.assert_zc_bound(call, 7)
+
+    def test_pointer_wide_integers(self):
+        # zc_v8..v10 (G4, design.md 5): a value the callee reads from the member and keeps. An integer as wide as a
+        # pointer may be an address held as an integer: the summary is not complete, as for a pointer read (8:
+        # not applied, not bound). A narrower integer holds no pointer's bytes by C's type rule (9: applied,
+        # bound), except through a union whose other member holds a pointer (10: not applied, not bound).
+        details = {8: "KeepWide: an integer as wide as a pointer read from what it received is handed on",
+                   10: "KeepUnionWord: hands on a value narrower than a pointer read from what it received, and the "
+                       "member may hold a pointer in a union"}
+        for v in (8, 9, 10):
+            d, call, path = self.zc_facts(v)
+            me = d["params"]["member_extent"]
+            if v in details:
+                self.assertEqual([c["detail"] for c in me["not_summarised"]], [details[v]], v)
+                self.assertNotIn("bound", call, v)
+            else:
+                self.assertEqual((me["applied"], me["not_applied"]), (1, {}), v)
+                self.assert_zc_bound(call, v)
+        with open(path) as f:
+            reach = json.load(f)["modules"]["zcc"]["reach"]
+        self.assertEqual((reach["KeepHalf"]["0"]["complete"], reach["KeepHalf"]["0"].get("copies"),
+                          reach["KeepHalf"]["0"]["narrow"]),
+                         (True, None, "hands on a value narrower than a pointer read from what it received"))
+
+    def test_writes_not_placed(self):
+        # zc_v12..v16 (G4, item 4 of the known gaps in design.md 3.10): a write whose place in the object the
+        # analysis does not determine is not seen by the reads of the table: a call reading its target from an
+        # object such a write may hit is not bound (unresolved_by_reason.writes_not_placed). Bytes of row 1's
+        # handler at an index not placed (12: constants, 13: row 0's handler byte by byte): not bound. The same
+        # write into another object (14), or a store through a pointer made from an integer while no address of
+        # the table is kept (16): bound. With the address of a row kept in a static pointer, that store may hit
+        # the table (15): not bound.
+        for v in (12, 13, 14, 15, 16):
+            d, call, _ = self.zc_facts(v)
+            ic = d["params"]["indirect_calls"]
+            uw = ic["unplaced_writes"]
+            if v in (12, 13, 15):
+                self.assertEqual(ic["unresolved_by_reason"]["writes_not_placed"], 1, v)
+                self.assertNotIn("bound", call, v)
+            else:
+                self.assertEqual(ic["unresolved_by_reason"]["writes_not_placed"], 0, v)
+                self.assert_zc_bound(call, v)
+            if v in (12, 13):
+                self.assertEqual((uw["writes"], uw["objects"], uw["through_pointers_not_known"]), (1, {"AppData": 1}, 0), v)
+            elif v == 14:
+                self.assertEqual((uw["writes"], uw["objects"]), (1, {"Other": 1}), v)
+            else:
+                self.assertEqual((uw["writes"], uw["objects"], uw["through_pointers_not_known"]), (1, {}, 1), v)
+
+    def test_model_extent_size(self):
+        # zc_v17..v19 (G5, design.md 5): a callee with no code in the build whose extent the model gives by a size
+        # argument (CFE_MSG_Init: extent_arg 2 in apis_fixture.json) gets member Bytes. A size within Bytes (17)
+        # and a size not known at the call (19: counted) are under the assumption; a size larger than Bytes shows
+        # the call reaching outside it (18): not applied, not bound.
+        for v in (18, 17, 19):
+            d, call, _ = self.zc_facts(v)
+            me = d["params"]["member_extent"]
+            if v == 18:
+                self.assertEqual((me["applied"], me["not_applied"]),
+                                 (0, {"the size the callee touches is larger than the member": 1}), v)
+                self.assertNotIn("bound", call, v)
+            else:
+                self.assertEqual((me["applied"], me["not_applied"]), (1, {}), v)
+                self.assert_zc_bound(call, v)
+            self.assertEqual(me["applied_with_extent_size_not_known"], int(v == 19), v)
+            self.assertEqual(me["calls"][0].get("extent_size_not_known") if me["calls"] else None,
+                             True if v == 19 else None, v)
+
+    def test_type_rule_reads_not_placed(self):
+        # zc_v20..v23 (G1, design.md 5, C11 6.5p7): a read through a pointer kept in AppData whose value is not
+        # placed, kept in another module's Stash. A 16-bit read does not read the bytes of the handlers (declared
+        # as pointers: 20) nor of Self holding the address of Count (22): bound, the read recorded. An 8-bit read
+        # may (21), and so may a 16-bit read of Bytes, which holds the address of Count but is not declared as a
+        # pointer (23): not bound.
+        for v in (20, 21, 22, 23):
+            d, call, _ = self.zc_facts(v)
+            tr = d["params"]["type_rule"]
+            if v in (20, 22):
+                self.assert_zc_bound(call, v)
+                line = self.fixture_line("zc_base.c", "Stash          = *AppData.Cursor;", {20: 0, 22: 1}[v])
+                self.assertEqual((tr["reads"], tr["sites"]), (1, [f"fixtures/zc_base.c:{line}"]), v)
+            else:
+                self.assertNotIn("bound", call, v)
+                self.assertEqual(tr["reads"], int(v == 23), v)  # 23: the handlers' cells relied on it, Bytes did not
+
+    def test_message_size(self):
+        # zc_v24..v29 (G2, design.md 5): CFE_SB_TransmitMsg of zc_sb.c copies as many bytes of the message as its
+        # header gives (copies_by_size in apis_fixture.json, the memcpy at zc_sb.c:33) and keeps the message
+        # address in a stack object of its own, from which it only prints it. With the size field of member Tlm
+        # set only by CFE_MSG_Init with sizeof(Tlm) (24): applied with the message size 28, bound. Not shown: a raw
+        # store into the size field (25), another module's function given the message (27), no size set (28); a
+        # size larger than Tlm makes the copy reach outside it (26). A callee whose stack object keeping the
+        # address has its own address kept in it hands the address on (29). None is applied or bound.
+        not_shown = "CFE_SB_TransmitMsg: a copy or fill of a length not known (the message size is not shown: "
+        line = lambda text, nth=0: self.fixture_line("zc_base.c", text, nth)
+        details = {25: not_shown + f"the size field has another writer (fixtures/zc_base.c:{line('Tlm.Hdr[5] = 0xFF')}))",
+                   27: not_shown + "the size field has another writer "
+                                   f"(fixtures/zc_base.c:{line('StampMsg(&AppData.Tlm)')} StampMsg))",
+                   28: not_shown + "no set_by call sets the size field)",
+                   29: "SendKeep: stored as a value in a stack object that is passed to TxnInitSelf, which stores "
+                       "it"}
+        for v in (24, 25, 26, 27, 28, 29):
+            d, call, path = self.zc_facts(v)
+            me = d["params"]["member_extent"]
+            if v == 24:
+                self.assert_zc_bound(call, v)
+                sent = [c for c in me["calls"] if c["callee"] == "CFE_SB_TransmitMsg"]
+                init = line("CFE_MSG_Init(&AppData.Tlm, CFE_SB_ValueToMsgId(1), sizeof(AppData.Tlm));")
+                self.assertEqual([(c["message_size"], c["message_size_set_by"]) for c in sent],
+                                 [(28, f"fixtures/zc_base.c:{init} CFE_MSG_Init")])
+                self.assertEqual(me["applied_with_message_size"], 1)
+                # the address read back from the stack object is only printed: the call relies on that conversion
+                self.assertEqual(sent[0]["print_only"],
+                                 [f"fixtures/zc_sb.c:{self.fixture_line('zc_sb.c', 'bad message')} CFE_EVS_SendEvent"])
+                continue
+            self.assertNotIn("bound", call, v)
+            if v == 26:
+                self.assertEqual(me["not_applied"], {"the callee reaches outside the member": 1})
+            elif v == 29:  # the stack object does not stay in the callee: the address is handed on, as before G2
+                self.assertEqual(me["not_applied"], {"the callee hands the address on": 1})
+                self.assertEqual([c["detail"] for c in me["not_summarised"]], [details[v]], v)
+            else:
+                self.assertEqual([c["detail"] for c in me["not_summarised"]], [details[v]], v)
+        with open(path) as f:
+            reach = json.load(f)["modules"]["zcsb"]["reach"]
+        r = reach["CFE_SB_TransmitMsg"]["0"]
+        copy = self.fixture_line("zc_sb.c", "memcpy(Out, MsgPtr, Size)")
+        self.assertEqual((r["complete"], r["complete_but_lengths"], r["lengths_not_known"], r["kept_in_locals"]),
+                         (False, True, [[f"fixtures/zc_sb.c:{copy}", 0, 0]], 1))
+
+    def test_print_into_buffer(self):
+        # zc_v30..v34 (G3, design.md 5): the callee formats the address it received as an integer with snprintf
+        # (a format function of the model) into a buffer. A stack object of the callee that is only printed with
+        # %s and read by strlen (30): applied, bound, the conversion recorded apart from the printed ones. Not
+        # applied, not bound: the text is copied out (31), the buffer is the caller's (32: not a stack object of
+        # the function that formats), the text is read (33), the integer is made a pointer again for %s (34).
+        details = {31: "ShowAddrKept: converted to an integer formatted into a buffer that is given to strncpy",
+                   32: "ShowAddrParam: converted to an integer formatted into a buffer that is not a stack object "
+                       "of the function",
+                   33: "ShowAddrRead: converted to an integer formatted into a buffer that is read otherwise",
+                   34: "ShowAddrString: converted to an integer"}
+        for v in (30, 31, 32, 33, 34):
+            d, call, path = self.zc_facts(v)
+            me = d["params"]["member_extent"]
+            if v == 30:
+                self.assert_zc_bound(call, v)
+                self.assertEqual((me["applied_with_formatted_conversions"], me["applied_with_print_only_conversions"]),
+                                 (1, 0))
+                line = self.fixture_line("zc_sb.c", 'snprintf(Buf, sizeof(Buf), "at 0x%lx", (unsigned long)C);')
+                self.assertEqual(me["calls"][0]["format_only"], [f"fixtures/zc_sb.c:{line} snprintf"])
+            else:
+                self.assertNotIn("bound", call, v)
+                self.assertEqual([c["detail"] for c in me["not_summarised"]], [details[v]], v)
+
+    def test_row_pin_callee_field_first(self):
+        # zc_fnfirst: the callee field is the first field of a row, so the cell of row 0's handler is at the
+        # start of the row; the row is read from the cell's offset and each handler is pinned to its own row
+        d = build_facts("zc_fnfirst.c", "zcf")
+        call = [c for c in d["calls"] if c["indirect"]][0]
+        self.assertEqual(call.get("bound"), ["HandA", "HandB"])
+        self.assertEqual([(x["fn"], len(x["at"])) for x in call.get("pinned", [])], [("HandA", 1), ("HandB", 1)])
+        self.assertNotIn("not_pinned", call)
 
     def test_bad_arguments_are_refused(self):
         r = subprocess.run([EXTRACT, "--module", "x"], capture_output=True)
@@ -618,6 +1459,86 @@ buffer_transforms:
                  if r.get("provider_actor") == "OWNER" and r.get("consumer_actor") == "COPY"
                  and r["level"] in ("resource_dependency", "required_candidate")}
         self.assertEqual(links, {"OWNER.One", "OWNER.Two", "OWNER.Fallback"})
+
+
+class KeyAtTests(unittest.TestCase):
+    def test_handle_of_a_pinned_row(self):
+        # v_receiver_key: each handler is pinned to its row and reads the row's handle; the handle's writer is a
+        # registration in a function that serves every row. The writer carries the key of the call that wrote
+        # that row (key_at), and passes 4-5 take the table of that row only (design.md 3.12).
+        sys.path.insert(0, os.path.join(HERE, "..", "resdep"))
+        import fixture as fx
+
+        facts = build_facts("v_receiver_key.c", "vk")
+        check_facts(facts, "vk")
+        self.assertEqual(facts["params"]["api_out_key_at"], 2)
+        handle = {c["caller"]: [a["value"] for a in c["args"] if a["index"] == 1][0]
+                  for c in facts["api_calls"] if c["api"] == "CFE_TBL_GetAddress"}
+        reg = [s for s in handle["HandA"]["from"] if "api_out" in s]
+        self.assertEqual(len(reg), 1)
+        self.assertEqual(reg[0]["key_at"][0]["index"], 1)
+        self.assertIn({"copy_from": {"k": "str", "v": "TblA"}}, [
+            {k: v for k, v in s.items() if k == "copy_from"} for s in reg[0]["key_at"][0]["value"]["from"]])
+
+        class Raw(fx.Mod):
+            def to_json(self):
+                return facts
+
+        case = fx.Case()
+        case.add(Raw("vk"))
+        case.app("vk", "Setup", "OWNER")
+        out = case.run(infer=False)
+        got = {}
+        for e in out["events"]:
+            if e.get("api") == "CFE_TBL_GetAddress" and e["effect"] == "api":
+                got.setdefault(e["loc"]["line"], set()).add(e["resource"]["key"])
+        self.assertEqual(sorted(got.values(), key=sorted), [{"OWNER.TblA"}, {"OWNER.TblB"}])
+
+
+class RunTargetTests(unittest.TestCase):
+    """What run_target.py gives the step that lists the build's symbols and what it sums from the list
+    (design.md 3.12, 5, 8); no extractor run."""
+
+    @staticmethod
+    def load():
+        spec = importlib.util.spec_from_file_location("resdep_run_target", os.path.join(HERE, "run_target.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_symbol_list_gets_the_printing_functions(self):
+        rt = self.load()
+        seen = []
+
+        class Done:
+            returncode, stderr = 0, ""
+
+        def fake(cmd, **kw):
+            seen.append(cmd)
+            return Done()
+
+        run = subprocess.run  # the same module object: restored below
+        subprocess.run = fake
+        try:
+            rt.list_one("resdep-extract", {"name": "m", "bitcode": "m.bc"}, "t", "s", "apis.json")
+            rt.list_one("resdep-extract", {"name": "m", "bitcode": "m.bc"}, "t", "s")
+        finally:
+            subprocess.run = run
+        self.assertEqual(seen[0][-2:], ["--apis", "apis.json"])
+        self.assertNotIn("--apis", seen[1])
+
+    def test_sums_over_the_summaries(self):
+        rt = self.load()
+        lim = {"values": {"pointer_type_depth": 32}}
+        merged = {"a": {"reach": {"F": {"0": {"printed": ["a.c:1 P"], "print_refused": ["a.c:2 P: %n"]},
+                                        "1": {"why": "summary limit reached"}}},
+                        "limits": dict(lim, hits={"pointer_type_depth": 1})},
+                  "b": {"reach": {"G": {"0": {"printed": ["a.c:1 P"]}}}, "limits": dict(lim, hits={"pointer_type_depth": 2})}}
+        self.assertEqual(rt.print_only_conversions(merged),
+                         {"count": 1, "sites": ["a.c:1 P"], "formatted": {"count": 0, "sites": []},
+                          "refused": {"count": 1, "sites": ["a.c:2 P: %n"]}})
+        self.assertEqual(rt.reach_limits(merged), {"values": {"pointer_type_depth": 32},
+                                                   "hits": {"pointer_type_depth": 3}, "summaries_at_a_limit": 1})
 
 
 class FactsDirTests(unittest.TestCase):

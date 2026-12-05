@@ -330,6 +330,12 @@ def run_report(outdir):
         "bound_hits": (run.get("bound_hits") or {}),
         "params": run.get("params"),
         "assumptions": run.get("assumptions"),
+        "member_extent": {k: v for k, v in (run.get("member_extent") or {}).items()
+                          if k not in ("calls", "violations", "not_summarised", "discarded_pass")},
+        "type_rule": {k: v for k, v in (run.get("type_rule") or {}).items() if not k.endswith("sites")},
+        "closed_world": dict({k: v for k, v in (run.get("closed_world") or {}).items()
+                              if k not in ("decided_by_it", "named_by_strings")},
+                             named_by_strings=len((run.get("closed_world") or {}).get("named_by_strings") or [])),
         "extractor_params": run.get("extractor_params"),
     }
     tables = activity_tables(events, relations)
@@ -586,6 +592,34 @@ def run_report(outdir):
     if data.get("assumptions"):
         md.append("## Assumptions\n")
         md.extend(f"- `{a['name']}`: {a['text']}" for a in data["assumptions"])
+        me = data.get("member_extent") or {}
+        if me:
+            md.append(f"\n`member_extent_of_calls_to_other_modules` (run.json `member_extent`, rule "
+                      f"`{me.get('unsummarised_rule')}` for callees not summarised completely): applied to "
+                      f"{me.get('applied', 0)} call arguments ({me.get('applied_callee_in_build', 0)} with the callee's "
+                      f"code in the build, {me.get('applied_over_unsummarised', 0)} over a gap in its summary, "
+                      f"{me.get('applied_with_print_only_conversions', 0)} with a callee that converts the address "
+                      f"to an integer it only prints: "
+                      f"{(me.get('print_only_conversions') or {}).get('sites', [])}), "
+                      f"violated {me.get('violated', 0)}, not applied "
+                      f"{sum((me.get('not_applied') or {}).values())} {me.get('not_applied') or {}}.")
+            dp = (run.get("member_extent") or {}).get("discarded_pass") or {}
+            if dp.get("modules"):
+                md.append(f"\nIndexes set aside when the bindings were decided again (run.json "
+                          f"`member_extent.discarded_pass`, modules {dp['modules']}): not applied "
+                          f"{dp.get('not_applied') or {}} at "
+                          f"{[c['module'] + ' ' + c['site']['file'] + ':' + str(c['site']['line']) + ' ' + c['callee'] for c in dp.get('not_summarised') or []]}.")
+        tr = run.get("type_rule") or {}
+        if tr:
+            md.append(f"\n`c_type_rule_for_reads_not_placed` (run.json `type_rule`): {tr.get('reads', 0)} reads on the "
+                      f"indexes used {tr.get('sites') or []}, {tr.get('discarded_pass_reads', 0)} on the indexes set "
+                      f"aside.")
+        cw = data.get("closed_world") or {}
+        if cw:
+            md.append(f"\nClosed world of the build (run.json `closed_world`): {cw.get('modules_known', 0)} modules "
+                      f"with the build's symbol list, {cw.get('treated_as_internal', 0)} of "
+                      f"{cw.get('external_definitions', 0)} external definitions referenced by no other module; "
+                      f"{cw.get('named_by_strings', 0)} more kept open because the build names them in a string.")
         md.append("")
 
     mdp = os.path.join(outdir, "report.md")

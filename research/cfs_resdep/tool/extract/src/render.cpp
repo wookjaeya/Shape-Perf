@@ -157,6 +157,19 @@ void Engine::putSrc(std::string &o, const Src &s) {
     o += "\"api_out\":";
     jsonStr(o, s.text);
     o += ",\"arg\":" + std::to_string(s.arg);
+    if (!s.keyAt.empty()) {
+      o += ",\"key_at\":[";
+      for (size_t i = 0; i < s.keyAt.size(); ++i) {
+        if (i)
+          o.push_back(',');
+        o += "{\"index\":" + std::to_string(s.keyAt[i].first) + ",\"value\":";
+        putAV(o, *s.keyAt[i].second);
+        o += "}";
+      }
+      o += "]";
+      if (counting)
+        ++apiOutKeyAt;
+    }
     break;
   case Src::Fmt:
     o += "\"fmt\":";
@@ -188,6 +201,8 @@ void Engine::putSrc(std::string &o, const Src &s) {
     putAV(o, *s.value);
     if (counting && s.offsetLost)
       ++copyOffsetLost;
+    if (counting && s.rowsPinned)
+      ++copyRowsPinned;
     break;
   case Src::PassedTo:
     o += "\"passed_to\":";

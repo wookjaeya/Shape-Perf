@@ -140,7 +140,10 @@ class FactsSet:
         """Parameters of the extractor runs (without the hit counts), with the modules that used each setting."""
         seen = {}
         for name, m in list(self.modules.items()) + list(self.tables.items()):
-            p = {k: v for k, v in m.params.items() if k not in ("bound_hits", "api_args_cut", "api_args")}
+            # (the closed world, the member-extent record and the type rule have run.json sections of their own)
+            p = {k: v for k, v in m.params.items()
+                 if k not in ("bound_hits", "api_args_cut", "api_args", "closed_world", "member_extent",
+                              "type_rule")}
             key = repr(sorted(p.items()))
             seen.setdefault(key, (p, []))[1].append(name)
         return [{"params": p, "modules": len(mods)} for p, mods in seen.values()]

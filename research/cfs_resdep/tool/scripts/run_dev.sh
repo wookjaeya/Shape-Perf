@@ -1,14 +1,17 @@
 #!/bin/sh
 # Reproduces the development run from the per-module bitcode: tests, model check, apis.json,
-# extractor over every module, format check of the facts it wrote, passes 4-5, report, baselines,
-# comparison, one variant run, sha256 of the outputs, the step times and what the test suites ran
-# (tests.tsv: executed, skipped).
+# the build's symbol list (build_symbols.json, design.md 3.12), extractor over every module,
+# format check of the facts it wrote, passes 4-5, report, baselines, comparison, one variant run,
+# sha256 of the outputs, the step times and what the test suites ran (tests.tsv: executed, skipped).
 #
 #   tool/scripts/run_dev.sh [--no-tests] [--records DIR] [--indirect-target-rule exact|module]
+#                           [--member-extent-unsummarised not_applied|handoff_applied|applied]
 #
 #   --records DIR   also write the small summary files (counts, sha256, times) into DIR
 #   --indirect-target-rule R   the extractor's rule for resolving the targets of indirect calls
 #                   (default exact; design.md 3.3); the facts record it in params
+#   --member-extent-unsummarised R   what the member-extent assumption does when the callee's code
+#                   is not summarised completely (default not_applied; design.md 5); recorded in params
 #
 # Environment:
 #   RESDEP_WORK    work directory outside the repository (default <repo>/../work/resdep)
@@ -28,12 +31,14 @@ BUILD=$W/build/extract
 TESTS=1
 RECORDS=
 INDIRECT_RULE=exact
+MEMBER_UNSUMMARISED=not_applied
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --no-tests) TESTS=0 ;;
         --records) RECORDS=$2; shift ;;
         --indirect-target-rule) INDIRECT_RULE=$2; shift ;;
+        --member-extent-unsummarised) MEMBER_UNSUMMARISED=$2; shift ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
     shift
@@ -90,9 +95,9 @@ step model_check resdep model check "$MODEL"
 step model_check_source python3 "$MODEL/check_model.py" "$MODEL" "$CFS_DIR"
 step apis resdep model apis "$MODEL" -o "$OUT/apis.json"
 
-rm -rf "$OUT/facts"
+rm -rf "$OUT/facts" "$OUT/symbols"
 step extract python3 "$SPACE/tool/tests/extract/run_target.py" --extract "$BUILD/resdep-extract" \
-    --target "$TARGET" --apis "$OUT/apis.json" --out "$OUT/facts" -- --indirect-target-rule "$INDIRECT_RULE" \
+    --target "$TARGET" --apis "$OUT/apis.json" --out "$OUT/facts" --startup "$STARTUP" -- --indirect-target-rule "$INDIRECT_RULE" --member-extent-unsummarised "$MEMBER_UNSUMMARISED" \
     >"$OUT/extract.txt"
 if [ "$TESTS" = 1 ]; then
     # the format check of the extractor tests, on the facts that were just written (design.md 3.3-3.5, 3.10)
@@ -120,7 +125,7 @@ step baselines python3 "$SPACE/tool/baselines/run_baselines.py" --target-dir "$T
 step compare python3 "$SPACE/tool/baselines/compare.py" --relations "$P/relations.jsonl" \
     --events "$P/events.jsonl" --baselines "$OUT/baselines" --json "$OUT/compare.json" >"$OUT/compare.txt"
 
-(cd "$OUT" && find apis.json facts pipeline variant_indirect baselines compare.json -type f | LC_ALL=C sort \
+(cd "$OUT" && find apis.json build_symbols.json facts pipeline variant_indirect baselines compare.json -type f | LC_ALL=C sort \
     | xargs sha256sum) >"$OUT/sha256.txt"
 
 if [ -n "$RECORDS" ]; then

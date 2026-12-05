@@ -26,7 +26,7 @@ python3 -m resdep report $W/out
 | `events.jsonl` | 사건(3.7 절). API 호출과 키 대안마다 한 줄. 사건마다 `activity`(3.10 절) |
 | `unresolved.json` | 풀지 못한 키와 까닭, 모델에 없는 API, 구성 문제 |
 | `contexts.json` | 앱·코어 서비스·라이브러리 표, 실행 문맥의 뿌리, 모듈별 도달 함수 수 |
-| `run.json` | 입력 경로와 sha256, 매개변수, 가정(`assumptions`. 아래 "테이블 내용"), 한계에 닿은 횟수(추출기 것과 Pass 4 것), `activity`(조건의 갈래·판정·까닭별 수, 행 대응의 수) |
+| `run.json` | 입력 경로와 sha256, 매개변수, 가정(`assumptions`. 아래 "테이블 내용", "멤버 범위", "닫힌 세계"), 멤버 범위 가정을 적용한 호출과 수(`member_extent`. 적용에 쓰인 찍기만 하는 정수 변환의 수와 위치 `print_only_conversions`, 묶음을 다시 정할 때 버린 색인에서 거절한 것 `discarded_pass` 포함), 빌드의 닫힌 세계(`closed_world`, 추출기 기록의 합), 한계에 닿은 횟수(추출기 것과 Pass 4 것), `activity`(조건의 갈래·판정·까닭별 수, 행 대응의 수) |
 | `relations.jsonl` | 관계(3.8 절). 행위자가 다른 쌍만. 관계마다 `activity` |
 | `same_actor.jsonl` | 같은 행위자 안의 쌍. 결과가 아니라 범위를 보이는 부산물 |
 | `unprovided.jsonl` | 관계로 채워지지 않는 사용 사건. 행의 `kind`: `no_provider`(만드는 사건이 없음), `providers_without_actor`(만드는 사건은 있으나 도구가 그 행위자를 찾지 못함. 실행되지 않는다는 말이 아니다), `providers_off`(제공자가 모두 행위자가 있고 기본 구성에서 꺼짐), `providers_off_or_without_actor`(행위자가 있는 제공자는 모두 꺼졌고 행위자 없는 제공 사건이 더 있음) |
@@ -45,6 +45,9 @@ python3 -m resdep report $W/out
   - 가정: 테이블의 내용은 기본 이미지다. 그 파일의 적재는 성공하고, 뒤에 다시 적재되지 않는다고 본다(다른 파일, 주소, 명령). 모든 앱에 같이 쓰는 가정이고 `run.json` 의 `assumptions` 에 적는다(`docs/design.md` 5 절).
   - 기본 이미지가 없는 테이블에서 읽은 위치에 프로그램의 쓰기(`store`, `copy_from`, `fmt`, `bounded_string`)가 있으면 그 쓰기가 내용이다. 이미지가 없다는 것은 까닭이 아니라 수(`table_without_default_image_filled_by_program`)로 남는다. 쓰기가 없으면 전과 같이 `no default table image named <이름>` 이다.
   - 키를 읽은 테이블을 같은 모듈의 적재 호출이 주소에서도 적재하면(모델에서 `what` 이 `load_source_type_whats` 인 인자의 값이 그 인자의 `values.address`) 사건의 `resource.other_load_paths` 에 그 호출(`call`, `api`, `loc`, `source: address`, `table`)을 적는다. 근거일 뿐 키 대안이 아니다. 그런 사건의 수는 `run.json` 의 `stats.events_with_other_load_paths`.
+- 멤버 범위: 다른 모듈의 함수가 변수의 멤버 주소를 받으면 그 멤버에만 닿는다고 본다(추출기가 적용한다, `docs/design.md` 5 절). 피호출 함수의 코드를 다 요약하지 못하면 기본 규칙에서는 쓰지 않는다(`member_extent.unsummarised_rule`). 모든 앱에 같이 쓰는 가정이고 `run.json` 의 `assumptions`(`member_extent_of_calls_to_other_modules`)에 적는다. 적용한 호출 목록과 까닭별 수는 모듈마다 facts 의 `params.member_extent` 에 있고 `run.json` 의 `member_extent` 가 그 합이다. 가정은 피호출 함수가 멤버에서 읽은 것(포인터, 정수로 읽은 주소)으로 하는 일은 덮지 않는다. 피호출 함수가 받은 주소를 모델의 찍기 함수로 정수 변환만 해 찍는 것은 메모리에 닿지 않는 것으로 보고, 그것이 쓰인 적용은 `applied_with_print_only_conversions` 와 `print_only_conversions`(위치)로 센다. 묶음을 다시 정한 모듈은 버린 색인에서 거절한 것을 `member_extent.discarded_pass` 에 모듈과 함께 모은다.
+- 닫힌 세계: 빌드의 다른 모듈이 정의·참조하지 않고 빌드의 문자열도 이름을 적지 않은 외부 기호는 그 모듈 안의 것으로 본다. 실행 중에 빌드 밖의 자료(지상 명령)에서 온 이름으로 찾는 것은 보지 못한다. 분석은 그런 일이 없다고 보고, 이것을 `run.json` 의 `assumptions`(`closed_world_does_not_see_names_looked_up_at_run_time`)에 적는다(`docs/design.md` 5 절).
+- 쓴 호출의 키: `api_out` 쓰기에 `key_at` 이 있으면(추출기, `docs/design.md` 3.12 절) 그 호출의 키(핸들의 생산자, 테이블 주소가 가리키는 테이블)를 `key_at` 의 인자로 다시 푼다. 쓰인 수는 `run.json` 의 `stats.api_out_key_at_used`.
 - 추출기가 `cell: "may"` 로 적은 쓰기(포인터를 읽은 칸이 읽기의 칸일 수 있는 쓰기)의 값은 `may` 대안이다. 길이 제한 문자열 복사(`bounded_string`)에도 쓴다. 수는 `cell_may_writers`.
 - 포인터의 `phi` 안에서 널(정수 0) 대안은 아무것도 가리키지 않으므로 그 대안으로는 읽지 않고 센다(`null_pointer_alternatives_dropped`).
 - `snprintf` 류는 풀린 인자를 형식에 넣는다. `strcat` 류와 상수가 아닌 형식은 풀지 않는다.

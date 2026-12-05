@@ -71,7 +71,147 @@ ASSUMPTIONS = [
      "evidence_fields": ["resource.source", "resource.key_rows", "resource.source_images",
                          "resource.other_load_paths"],
      "counts": ["stats.events_with_other_load_paths", "stats.tables_without_default_image_filled_by_program"]},
+    {"name": "member_extent_of_calls_to_other_modules",
+     "text": "A call to a function of another module (cFE and OSAL APIs included) that receives the address of a "
+             "member X of a variable is taken to reach only X, not the whole variable: for the extent of the "
+             "writes the call may make through that address and for judging whether a function's address leaves "
+             "the module. X is the member, at the top level of the innermost object (the variable or an element "
+             "of one of its arrays), that contains the address; when the address is the start of the variable, "
+             "the type the callee's parameter points to (from the build's debug information) must be the type of "
+             "a member found at offset 0. Calls to functions of the same module are followed through their code. "
+             "When the build has the callee's code and that code is seen to access, through the parameter, "
+             "bytes outside X, the assumption is not applied and the call is counted as a violation. When the "
+             "callee's code is in the build but cannot be summarised completely (a use of the pointer that "
+             "cannot be placed, a length not known at the call, the pointer handed on), the rule "
+             "member_extent.unsummarised_rule decides: not_applied (the default) does not apply the assumption. "
+             "For the extent of writes, members of the variable whose addresses are kept in memory keep the "
+             "writer of unknown extent (writes through such addresses are not indexed under the variable); when "
+             "such an address cannot be placed in a member the assumption is not applied to the writes. "
+             "The assumption covers what the callee does through the address it receives, not through what "
+             "it reads from X: the summary follows a pointer read from the received bytes, and any use of it "
+             "other than a comparison, printing as an integer, or passing it to a function of the callee's module "
+             "whose summary shows nothing done with it makes the summary incomplete; a callee with no code in the "
+             "build, one that copies the received bytes out, or one that hands on a value read from them that is "
+             "not a pointer (stored, passed, returned: it may be an address held as an integer) is not applied to "
+             "when X may hold a pointer (its C type, or a pointer into the object kept in X). An address converted "
+             "to an integer that is used only as a formatted argument of a printing function of the model "
+             "(print_functions), formatted by an integer conversion of a constant format, touches no memory; "
+             "those conversions are counted with their sites. When the bindings of indirect calls are decided "
+             "again, the refusals made on the index set aside are kept in member_extent.discarded_pass.",
+     "evidence_fields": ["member_extent.calls", "member_extent.violations", "member_extent.not_summarised",
+                         "member_extent.calls[].print_only", "member_extent.print_only_conversions.sites",
+                         "member_extent.discarded_pass"],
+     "counts": ["member_extent.applied", "member_extent.applied_callee_in_build",
+                "member_extent.applied_over_unsummarised", "member_extent.applied_with_print_only_conversions",
+                "member_extent.print_only_conversions.count", "member_extent.violated",
+                "member_extent.not_applied", "member_extent.kept_unplaced_by_pointer_distance"]},
+    {"name": "c_type_rule_for_reads_not_placed",
+     "text": "C's type rule (C11 6.5p7): the stored value of an object is read only through an lvalue of a "
+             "compatible type or of a character type. So the bytes of a cell declared as a pointer (no union on "
+             "the way) are read as an address only by a read of a pointer or of a character (8-bit integer) "
+             "type. When the escape judgment of a function's address (design.md 3.12) meets a read at an address "
+             "it cannot place, a read whose every element is an integer of 16 bits or more or a floating value is "
+             "taken not to read an address held in such a cell; a read of a pointer, of a character, or of an "
+             "aggregate or vector with such an element is still taken to read it, and so is any read of a cell "
+             "that holds the address in another form (an integer it was stored as, a cell not declared as a "
+             "pointer, a union, a place not known). Byte copies (memcpy, memmove, strncpy, loops of 8-bit reads "
+             "and writes, aggregate copies) still carry addresses. The build is compiled without "
+             "-fno-strict-aliasing or another aliasing option (no such option in the cFS build files of the "
+             "bundle), so the compiler relies on the same rule. The reads that relied on it are listed with "
+             "their sites.",
+     "evidence_fields": ["type_rule.sites", "type_rule.discarded_pass_sites"],
+     "counts": ["type_rule.reads", "type_rule.discarded_pass_reads"]},
+    {"name": "closed_world_does_not_see_names_looked_up_at_run_time",
+     "text": "The build's closed world treats an external symbol that no other module of the build defines or "
+             "references, and that no string of the build or start-up script names, as internal to its module. "
+             "Names a program looks up at run time from data that is not part of the build (for example symbol "
+             "names given by ground commands and looked up with OS_SymbolLookup) are not seen: any external "
+             "global or function could be reached that way. The analysis assumes it is not. The resolver's "
+             "closed world for parameters rests on the same assumption.",
+     "evidence_fields": ["closed_world.decided_by_it", "closed_world.named_by_strings"],
+     "counts": ["closed_world.treated_as_internal", "closed_world.modules_known"]},
 ]
+
+
+def member_extent_record(facts):
+    """The member-extent assumption over the facts of every module (design.md 5): how often it was applied and
+    refused, and the calls it was applied to (module, site, callee, argument, use, member)."""
+    out = {"unit": "(call, argument, use, address alternative)", "unsummarised_rule": None, "applied": 0,
+           "applied_callee_in_build": 0, "applied_over_unsummarised": 0, "applied_with_print_only_conversions": 0,
+           "applied_with_extent_size_not_known": 0, "applied_with_message_size": 0,
+           "applied_with_formatted_conversions": 0, "formatted_conversions": {"count": 0, "sites": []},
+           "print_only_conversions": {"count": 0, "sites": []}, "violated": 0, "not_applied": {},
+           "kept_unplaced_by_pointer_distance": 0, "calls": [], "violations": [], "not_summarised": [],
+           # the index set aside when a module's bindings were decided again (design.md 3.12)
+           "discarded_pass": {"modules": [], "address_escapes": {}, "not_applied": {}, "violations": [],
+                              "not_summarised": []}}
+    printed, formatted = set(), set()
+    rules = set()
+    for name, m in sorted(facts.modules.items()):
+        me = m.params.get("member_extent") or {}
+        if me.get("unsummarised_rule"):
+            rules.add(me["unsummarised_rule"])
+        for k in ("applied", "applied_callee_in_build", "applied_over_unsummarised",
+                  "applied_with_print_only_conversions", "applied_with_extent_size_not_known",
+                  "applied_with_message_size", "applied_with_formatted_conversions", "violated",
+                  "kept_unplaced_by_pointer_distance"):
+            out[k] += me.get(k, 0)
+        # conversions of the address to an integer that the callee only prints (design.md 5), relied on by the
+        # applications
+        for c in me.get("calls") or []:
+            printed.update(c.get("print_only") or [])
+            formatted.update(c.get("format_only") or [])
+        for k, v in (me.get("not_applied") or {}).items():
+            out["not_applied"][k] = out["not_applied"].get(k, 0) + v
+        out["calls"] += [dict(c, module=name) for c in me.get("calls") or []]
+        out["violations"] += [dict(c, module=name) for c in me.get("violations") or []]
+        out["not_summarised"] += [dict(c, module=name) for c in me.get("not_summarised") or []]
+        dp = me.get("discarded_pass")
+        if dp is not None:
+            od = out["discarded_pass"]
+            od["modules"].append(name)
+            od["address_escapes"].update({f"{name}:{f}": w for f, w in (dp.get("address_escapes") or {}).items()})
+            for k, v in (dp.get("not_applied") or {}).items():
+                od["not_applied"][k] = od["not_applied"].get(k, 0) + v
+            od["violations"] += [dict(c, module=name) for c in dp.get("violations") or []]
+            od["not_summarised"] += [dict(c, module=name) for c in dp.get("not_summarised") or []]
+    out["discarded_pass"]["not_applied"] = dict(sorted(out["discarded_pass"]["not_applied"].items()))
+    out["print_only_conversions"] = {"count": len(printed), "sites": sorted(printed)}
+    out["formatted_conversions"] = {"count": len(formatted), "sites": sorted(formatted)}
+    out["unsummarised_rule"] = ",".join(sorted(rules)) or None
+    out["not_applied"] = dict(sorted(out["not_applied"].items()))
+    return out
+
+
+def type_rule_record(facts):
+    """C's type rule for reads the escape judgment cannot place (design.md 5): the reads that relied on it, per
+    module, in the decision on the index that is used and in the one on the index set aside."""
+    out = {"reads": 0, "sites": [], "discarded_pass_reads": 0, "discarded_pass_sites": []}
+    for name, m in sorted(facts.modules.items()):
+        tr = m.params.get("type_rule") or {}
+        out["reads"] += tr.get("reads", 0)
+        out["sites"] += [f"{name}:{s}" for s in tr.get("sites") or []]
+        out["discarded_pass_reads"] += tr.get("discarded_pass_reads", 0)
+        out["discarded_pass_sites"] += [f"{name}:{s}" for s in tr.get("discarded_pass_sites") or []]
+    return out
+
+
+def closed_world_record(facts):
+    """The build's closed world as the extractor used it (design.md 3.12): modules that had the build's symbol
+    list, external definitions treated as internal, and the names for which that decided something."""
+    out = {"modules_known": 0, "modules_not_known": 0, "external_definitions": 0, "treated_as_internal": 0,
+           "decided_by_it": [], "named_by_strings": []}
+    for name, m in sorted(list(facts.modules.items()) + list(facts.tables.items())):
+        cw = m.params.get("closed_world") or {}
+        if not cw.get("known"):
+            out["modules_not_known"] += 1
+            continue
+        out["modules_known"] += 1
+        out["external_definitions"] += cw.get("external_definitions", 0)
+        out["treated_as_internal"] += cw.get("treated_as_internal", 0)
+        out["decided_by_it"] += [f"{name}:{n}" for n in cw.get("decided_by_it") or []]
+        out["named_by_strings"] += [f"{name}:{n}" for n in cw.get("named_by_strings") or []]
+    return out
 
 # name of a loop counter in the facts (design.md 3.10): <function>:iv<header block>:<start>:<step>
 LOOP_COUNTER = re.compile(r"^(.+):iv(\d+):(-?\d+):(-?\d+)$")
@@ -459,6 +599,9 @@ def run_resolve(model_dir, facts_dir, modules_path, startup_path, outdir, params
         },
         "params": params,
         "assumptions": ASSUMPTIONS,
+        "member_extent": member_extent_record(facts),
+        "closed_world": closed_world_record(facts),
+        "type_rule": type_rule_record(facts),
         "bound_hits": {"pass4": p4.ev.stats["pass4_bound_hits"], "extractor_total": total,
                        "extractor_per_module": per_module},
         "extractor_params": facts.extractor_params(),

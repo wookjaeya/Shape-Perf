@@ -947,7 +947,7 @@ class Evaluator:
         entry = self.model.api(call["api"]) or {}
         if spec.get("what") in self.params["content_out_whats"]:
             effect = self.model.effects(call["api"])[0]
-            keys = self.effect_keys(env.module, call, effect, env.actor, env.depth + 1)
+            keys = self.effect_keys(env.module, call, effect, env.actor, env.depth + 1, key_at=src.get("key_at"))
             if env.guard and keys.reasons:
                 # the table is not known: it may be one with a default image
                 v.count(CONFIG_READ + "a table whose name is not resolved")
@@ -1084,7 +1084,7 @@ class Evaluator:
                     if call is None:
                         v.why(CAT_UNSUPPORTED, f"api_out {s['api_out']} not in the facts")
                     else:
-                        out.append((env.module, call, s.get("arg")))
+                        out.append((env.module, call, s.get("arg"), s.get("key_at")))
                 elif "store" in s or "copy_from" in s:
                     inner = s.get("store", s.get("copy_from"))
                     if is_zero(inner):
@@ -1118,17 +1118,18 @@ class Evaluator:
         prods = self.handle_producers(av, env, v)
         seen = set()
         uniq = []
-        for pm, pc, arg in prods:
-            if (pm.name, pc["id"]) not in seen:
-                seen.add((pm.name, pc["id"]))
-                uniq.append((pm, pc, arg))
-        for pm, pc, arg in uniq:
+        for pm, pc, arg, key_at in prods:
+            ident = (pm.name, pc["id"], canon(key_at) if key_at else None)
+            if ident not in seen:
+                seen.add(ident)
+                uniq.append((pm, pc, arg, key_at))
+        for pm, pc, arg, key_at in uniq:
             effects = [e for e in self.model.effects(pc["api"]) if e.resource == rtype]
             if not effects:
                 types = sorted({e.resource for e in self.model.effects(pc["api"])})
                 v.why(CAT_UNSUPPORTED, f"handle from {pc['api']} ({pc['id']}) refers to {types}, not {rtype}")
                 continue
-            keys = self.effect_keys(pm, pc, effects[0], env.actor, env.depth + 1)
+            keys = self.effect_keys(pm, pc, effects[0], env.actor, env.depth + 1, key_at=key_at)
             v.merge(keys, may=len(uniq) > 1, source=f"handle from {pc['id']} ({pc['api']})")
         return v
 
@@ -1337,9 +1338,30 @@ class Evaluator:
                 v.add(Alt(k, True if (len(linked) > 1 or p.may) else False, src))
         return v
 
-    def effect_keys(self, module, call, effect, actor, depth=0, rows=None):
+    def effect_keys(self, module, call, effect, actor, depth=0, rows=None, key_at=None):
         """Keys of one effect of a call. With `rows` ({index variable of the caller: row}) the key is the one
-        of those rows; such a request is not cached."""
+        of those rows; such a request is not cached. With `key_at` (the extractor's arguments of the call that
+        wrote a location that is read, design.md 3.12) those arguments replace the call's own; not cached."""
+        if key_at:
+            over = {a.get("index"): a.get("value") for a in key_at if isinstance(a, dict)}
+            call = dict(call, args=[dict(a, value=over[a.get("index")]) if a.get("index") in over else a
+                                    for a in call.get("args") or []])
+            self.stats["api_out_key_at_used"] = self.stats.get("api_out_key_at_used", 0) + 1
+            ck = (module.name, call["id"], effect.name, effect.index, actor, canon(key_at))
+            if ck in self.key_cache:
+                cached = self.key_cache[ck]
+                if cached is None:
+                    v = Vals()
+                    v.why(CAT_UNSUPPORTED, f"cyclic key resolution at {call['id']}")
+                    return v
+                return cached
+            self.key_cache[ck] = None
+            v = self._arg_keys(module, call, effect, actor, Env(module, call["caller"], actor, depth))
+            if depth and any(c == CAT_BOUND and d.startswith("pass 4 max_depth") for c, d in v.reasons):
+                del self.key_cache[ck]
+            else:
+                self.key_cache[ck] = v
+            return v
         if rows is not None:
             env = Env(module, call["caller"], actor, depth, None, rows)
             kf = effect.key
@@ -1362,7 +1384,15 @@ class Evaluator:
                 return v
             return cached
         self.key_cache[ck] = None
-        env = Env(module, call["caller"], actor, depth)
+        v = self._arg_keys(module, call, effect, actor, Env(module, call["caller"], actor, depth))
+        if depth and any(c == CAT_BOUND and d.startswith("pass 4 max_depth") for c, d in v.reasons):
+            del self.key_cache[ck]  # cut by the depth of this request; resolve again from a shallower one
+        else:
+            self.key_cache[ck] = v
+        return v
+
+    def _arg_keys(self, module, call, effect, actor, env):
+        depth = env.depth
         kf = effect.key
         v = Vals()
         if kf["kind"] == "arg":
@@ -1386,8 +1416,4 @@ class Evaluator:
             v = self.link_keys(module, call, kf, actor, depth)
         else:
             v.why(CAT_UNSUPPORTED, f"key form {kf['kind']} is not machine-readable")
-        if depth and any(c == CAT_BOUND and d.startswith("pass 4 max_depth") for c, d in v.reasons):
-            del self.key_cache[ck]  # cut by the depth of this request; resolve again from a shallower one
-        else:
-            self.key_cache[ck] = v
         return v

@@ -1,0 +1,33 @@
+{
+ "fixture": "v_receiver_pin.c",
+ "module": "v",
+ "checks": [
+  {"note": "the call reads its callee from the row its argument points to: every handler is bound, each with the argument pinned to the rows that hold it",
+   "section": "calls", "where": {"caller": "Dispatch", "indirect": true},
+   "match": {"bound": ["HandA", "HandB", "HandD"],
+             "pinned": [{"fn": "HandA", "arg": 0, "at": [{"k": "addr", "loc": {"base": "@TBL", "path": []}}]},
+                        {"fn": "HandB", "arg": 0, "at": [{"k": "addr", "loc": {"base": "@TBL", "path": [{"index": 1}]}}]},
+                        {"fn": "HandD", "arg": 0, "at": [{"k": "addr", "loc": {"base": "@TBL", "path": [{"index": 2}]}},
+                                                          {"k": "addr", "loc": {"base": "@TBL", "path": [{"index": 3}]}}]}],
+             "not_pinned": {"$absent": true}}},
+  {"note": "the handler of row 0 reads the name of row 0 only: the copy's source row is the row that is read",
+   "section": "api_calls", "where": {"caller": "HandA"},
+   "match": {"args": {"$contains": [{"index": 1, "value": {"k": "addr", "from": [{"fmt": "%s", "args": [
+       {"k": "load", "loc": {"base": "@TBL", "path": []},
+        "from": {"$contains": [{"copy_from": {"k": "str", "v": "OWNER.A"}, "fn": "memcpy"}]}}]}]}}]}}},
+  {"section": "api_calls", "where": {"caller": "HandB"},
+   "match": {"args": {"$contains": [{"index": 1, "value": {"k": "addr", "from": [{"fmt": "%s", "args": [
+       {"k": "load", "loc": {"base": "@TBL", "path": [{"index": 1}]},
+        "from": {"$contains": [{"copy_from": {"k": "str", "v": "OWNER.B"}, "fn": "memcpy"}]}}]}]}}]}}},
+  {"note": "two rows hold the same handler: both rows, each with its own name",
+   "section": "api_calls", "where": {"caller": "HandD"},
+   "match": {"args": {"$contains": [{"index": 1, "value": {"k": "addr", "from": [{"fmt": "%s", "args": [
+       {"k": "phi", "alts": [
+         {"k": "load", "loc": {"base": "@TBL", "path": [{"index": 2}]},
+          "from": {"$contains": [{"copy_from": {"k": "str", "v": "OWNER.D1"}, "fn": "memcpy"}]}},
+         {"k": "load", "loc": {"base": "@TBL", "path": [{"index": 3}]},
+          "from": {"$contains": [{"copy_from": {"k": "str", "v": "OWNER.D2"}, "fn": "memcpy"}]}}]}]}]}}]}}},
+  {"top": {"params": {"indirect_calls": {"sites": 1, "indirect_sites_bound": 1, "receiver_selected": 1,
+                                         "receiver_pinned": 3, "receiver_not_pinned": 0}}}}
+ ]
+}

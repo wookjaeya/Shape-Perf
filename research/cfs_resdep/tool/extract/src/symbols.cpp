@@ -7,6 +7,7 @@
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/IR/Constants.h"
+#include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/IR/GlobalAlias.h"
 #include "llvm/IR/InstIterator.h"
@@ -554,7 +555,7 @@ static bool bufferOnlyPrinted(const ReachCtx &cx, const AllocaInst *A, std::stri
             bool memoryArgs = false;
             for (unsigned k = fixed; k < CB->arg_size(); ++k)
               memoryArgs |= CB->paramHasAttr(k, Attribute::ByVal) || CB->paramHasAttr(k, Attribute::ByRef) ||
-                            CB->paramHasAttr(k, Attribute::InAlloca);
+                            CB->paramHasAttr(k, Attribute::InAlloca) || CB->paramHasAttr(k, Attribute::Preallocated);
             bool match = !memoryArgs && fa.size() <= CB->arg_size() - fixed;
             for (unsigned k = 0; match && k < fa.size(); ++k)
               match = kindOf(*CB->getModule(), CB->getArgOperand(fixed + k)->getType(), fa[k].kind);
@@ -722,9 +723,15 @@ static void typeCarries(Type *T, unsigned ptrBits, TypeCarries &tc, int depth = 
 //   branched on or only printed as an integer, it reaches no memory; made a pointer, it
 //   is followed as one; handed on in any other way (stored, passed to a call, returned,
 //   put into an aggregate, used as an index) it makes the summary incomplete, as a
-//   pointer read does. Narrowed below a pointer's width, it carries no address.
+//   pointer read does. Narrowed below a pointer's width by a conversion of C, it carries
+//   no address; cut into pieces by the passes (a union or a variable read back as
+//   another type: `derived`), the pieces are its bytes ('b') or a vector of them ('v':
+//   an element is a piece; handed on whole, as wide as a pointer, it is incomplete). Its
+//   bits kept in a floating value at least as wide as a pointer stay 'w'.
 // - 'b' a byte (an 8-bit integer read, and values computed from one): the bytes of a
-//   pointer read one at a time (C lets a character type read any object's bytes).
+//   pointer read one at a time (C lets a character type read any object's bytes). A load
+//   that is not a read of C (cRead: one the passes made from a memcpy or a structure
+//   copy) is bytes too, whatever its width below a pointer's.
 //   Handed on, it leaves the summary's sight like copied bytes: `carried` is set, and
 //   the call decides by whether the member may hold pointers (as for `copies`).
 // - 'n' a narrower integer or a floating value: by C's type rule it reads no bytes of a
@@ -740,14 +747,18 @@ std::string loadedPointerUse(ReachCtx &cx, const Value *L, std::vector<std::stri
                              std::string &carried, std::set<std::string> &follows, std::string &narrow,
                              std::vector<std::string> &formatted) {
   const unsigned ptrBits = cx.DL.getPointerSizeInBits();
+  // a load that is not a read of C (cRead, engine.h: the passes made it from a memcpy or a
+  // structure copy, or clang made it to pass a structure in registers) moves bytes: a value
+  // narrower than a pointer read that way is bytes of what it copied ('b'), not 'n'
+  const bool copied = isa<LoadInst>(L) && !cRead(cast<LoadInst>(L));
   auto kindOfType = [&](Type *T) -> char {
     if (T->isPointerTy())
       return 'p';
     if (T->isStructTy() || T->isArrayTy() || T->isVectorTy())
       return 'a';
     if (T->isIntegerTy())
-      return T->getIntegerBitWidth() >= ptrBits ? 'w' : T->getIntegerBitWidth() <= 8 ? 'b' : 'n';
-    return 'n';
+      return T->getIntegerBitWidth() >= ptrBits ? 'w' : T->getIntegerBitWidth() <= 8 || copied ? 'b' : 'n';
+    return copied ? 'b' : 'n';
   };
   std::vector<std::pair<const Value *, char>> work{{L, kindOfType(L->getType())}};
   std::string where;
@@ -765,13 +776,28 @@ std::string loadedPointerUse(ReachCtx &cx, const Value *L, std::vector<std::stri
     if (narrow.empty())
       narrow = "hands on a value narrower than a pointer read from what it received";
   };
-  // the kind of a value computed from one of kind k (a cast, arithmetic, a phi or select)
-  auto derived = [&](char k, Type *T) -> char {
+  // The kind of a value U computed from one of kind k (a cast, arithmetic, a phi or select).
+  // A byte stays a byte; a narrow value carries no pointer's bytes. From an integer as wide
+  // as a pointer ('w') or a vector holding one's bits ('v'): a move (phi, select), a cast
+  // that keeps the bits (bitcast) and any operation the passes made (not cOp: SROA reads a
+  // union member or part of a variable stored as another type by casts, shifts and
+  // truncations of what was stored) keep what they hold of its bits: as wide as a pointer,
+  // 'w'; a vector, 'v'; narrower, bytes of it ('b'). A conversion or arithmetic of C keeps an
+  // address in a result at least as wide as a pointer, an integer or a floating value ('w');
+  // narrowed below a pointer's width by C, it carries no address (G4).
+  auto derived = [&](char k, const Value *U) -> char {
     if (k == 'b' || k == 'n')
-      return k; // a byte stays a byte; a narrow value carries no pointer's bytes
-    if (T->isIntegerTy() && T->getIntegerBitWidth() >= ptrBits)
+      return k;
+    Type *T = U->getType();
+    uint64_t bits = T->isSized() ? cx.DL.getTypeSizeInBits(T).getFixedValue() : 0;
+    if (T->isVectorTy())
+      return 'v';
+    bool keepsBits = isa<BitCastInst>(U) || isa<PHINode>(U) || isa<SelectInst>(U) || isa<FreezeInst>(U) || !cOp(U);
+    if (keepsBits)
+      return bits >= ptrBits ? 'w' : 'b';
+    if ((T->isIntegerTy() || T->isFloatingPointTy()) && bits >= ptrBits)
       return 'w';
-    return 'x'; // narrowed below a pointer's width: no address (G4)
+    return 'x';
   };
   while (!work.empty()) {
     auto [V, kind] = work.back();
@@ -781,6 +807,28 @@ std::string loadedPointerUse(ReachCtx &cx, const Value *L, std::vector<std::stri
     if (seen.size() > kReachValues)
       return "summary limit reached";
     Type *T = V->getType();
+    if (kind == 'v') {
+      // a vector holding bits of an address (derived): an element is a piece of it (all of it when as wide
+      // as a pointer); handed on whole, it hands on what it holds
+      for (const User *U : V->users()) {
+        if (isa<ExtractElementInst>(U)) {
+          uint64_t eb = cx.DL.getTypeSizeInBits(U->getType()).getFixedValue();
+          work.push_back({U, eb >= ptrBits ? 'w' : 'b'});
+        } else if (isa<CastInst>(U) || isa<BinaryOperator>(U) || isa<UnaryOperator>(U) || isa<PHINode>(U) ||
+                   isa<FreezeInst>(U) || isa<ShuffleVectorInst>(U) || isa<InsertElementInst>(U) ||
+                   (isa<SelectInst>(U) && cast<SelectInst>(U)->getCondition() != V)) {
+          work.push_back({U, derived('v', U)});
+        } else if (isa<CmpInst>(U) || isa<SelectInst>(U) || isa<BranchInst>(U) || isa<SwitchInst>(U) ||
+                   isa<DbgInfoIntrinsic>(U)) {
+          continue;
+        } else if (cx.DL.getTypeSizeInBits(T).getFixedValue() >= ptrBits) {
+          return wideBase + "handed on";
+        } else {
+          carry();
+        }
+      }
+      continue;
+    }
     if (kind == 'a') {
       TypeCarries tc;
       typeCarries(T, ptrBits, tc);
@@ -800,7 +848,7 @@ std::string loadedPointerUse(ReachCtx &cx, const Value *L, std::vector<std::stri
           return base + "handed on";
         else if (tc.wide)
           return wideBase + "handed on";
-        else if (tc.byte)
+        else if (tc.byte || (tc.narrow && copied))
           carry();
         else if (tc.narrow)
           narrowed();
@@ -819,7 +867,7 @@ std::string loadedPointerUse(ReachCtx &cx, const Value *L, std::vector<std::stri
             work.push_back({U, kind});
         } else if (isa<CastInst>(U) || isa<BinaryOperator>(U) || isa<UnaryOperator>(U) || isa<PHINode>(U) ||
                    isa<FreezeInst>(U) || (isa<SelectInst>(U) && cast<SelectInst>(U)->getCondition() != V)) {
-          work.push_back({U, derived(kind, U->getType())});
+          work.push_back({U, derived(kind, U)});
         } else if (isa<CmpInst>(U) || isa<SelectInst>(U) || isa<BranchInst>(U) || isa<SwitchInst>(U) ||
                    isa<DbgInfoIntrinsic>(U)) {
           continue; // a condition: no memory is reached
@@ -909,6 +957,60 @@ static const Value *constBaseIn(const DataLayout &DL, const Function &F, const V
   if (const auto *A = dyn_cast<Argument>(B); A && A->getParent() == &F)
     return A;
   return nullptr;
+}
+
+// Whether a stack object may hold a pointer in a union (G2, design.md 5): its debug type
+// has a union anywhere (without a debug type: its IR type has a union, or a structure
+// type without a name). A function given the object that hands on a value narrower than a
+// pointer read from it may then hand on bytes of the pointer the object keeps (C11
+// 6.5.2.3: a union member read after another was stored reinterprets its bytes).
+static bool localHasUnion(const AllocaInst *AI) {
+  auto decls = findDbgDeclares(const_cast<AllocaInst *>(AI));
+  const DIType *t =
+      decls.size() == 1 && decls.front()->getVariable() ? decls.front()->getVariable()->getType() : nullptr;
+  std::function<bool(const DIType *, int)> di = [&](const DIType *x, int depth) -> bool {
+    diNames(x); // below typedefs and qualifiers
+    if (!x || depth > Engine::kPointerTypeDepth)
+      return true;
+    if (isa<DIBasicType>(x) || isa<DIDerivedType>(x))
+      return false; // a scalar or a pointer
+    const auto *C = dyn_cast<DICompositeType>(x);
+    if (!C)
+      return true;
+    switch (C->getTag()) {
+    case dwarf::DW_TAG_enumeration_type:
+      return false;
+    case dwarf::DW_TAG_array_type:
+      return di(C->getBaseType(), depth + 1);
+    case dwarf::DW_TAG_structure_type:
+    case dwarf::DW_TAG_class_type:
+      for (const DINode *e : C->getElements())
+        if (const auto *D = dyn_cast<DIDerivedType>(e);
+            D && D->getTag() == dwarf::DW_TAG_member && di(D->getBaseType(), depth + 1))
+          return true;
+      return false;
+    default:
+      return true; // a union, or a form not followed
+    }
+  };
+  if (t)
+    return di(t, 0);
+  std::function<bool(Type *, int)> ir = [&](Type *T, int depth) -> bool {
+    if (depth > Engine::kPointerTypeDepth)
+      return true;
+    if (auto *ST = dyn_cast<StructType>(T)) {
+      if (!ST->hasName() || ST->getName().starts_with("union."))
+        return true;
+      for (Type *E : ST->elements())
+        if (ir(E, depth + 1))
+          return true;
+      return false;
+    }
+    if (auto *AT = dyn_cast<ArrayType>(T))
+      return ir(AT->getElementType(), depth + 1);
+    return false;
+  };
+  return ir(AI->getAllocatedType(), 0);
 }
 
 Reach reachOf(ReachCtx &cx, const Function &F, unsigned idx) {
@@ -1250,14 +1352,18 @@ Reach reachOf(ReachCtx &cx, const Function &F, unsigned idx) {
               continue;
             }
             Reach c = reachOf(cx, *G, i);
+            // a value narrower than a pointer read from the object and handed on: bytes of the pointer
+            // it keeps when the object holds it in a union (C's type rule does not keep them apart there)
+            bool narrowInUnion = !c.narrow.empty() && localHasUnion(AI);
             if (!c.complete || !c.handoff.empty() || !c.stores.empty() || !c.copies.empty() ||
-                !c.calls.empty() || !c.lengths.empty()) {
+                !c.calls.empty() || !c.lengths.empty() || narrowInUnion) {
               fail("is passed to " + G->getName().str() + ", which " +
                    (!c.complete ? c.why : !c.handoff.empty() ? c.handoff
                                       : !c.stores.empty()   ? std::string("stores it")
                                       : !c.copies.empty()   ? c.copies
                                       : !c.calls.empty()    ? std::string("gives it to another module")
-                                                            : std::string("copies a length not known from it")));
+                                      : !c.lengths.empty()  ? std::string("copies a length not known from it")
+                                                            : c.narrow + ", and the object may hold it in a union"));
               continue;
             }
             for (const std::string &p : c.printed) // the pointer read back may be printed there

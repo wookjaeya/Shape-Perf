@@ -33,10 +33,10 @@ void Show(uint32 **P)
     CFE_EVS_SendEvent(1, 2, "counter at 0x%lx", (unsigned long)*P); /* only printed */
 }
 
-/* values read from the member that are not pointers, kept (design.md 5) */
-typedef unsigned long uintptr;
+typedef unsigned long uintptr; /* values read from the member that are not pointers, kept (design.md 5) */
 uintptr               Stash;
-uint8 StashB[8]; /* bytes kept (a byte read is a pointer's byte by C's type rule, design.md 5) */ void StashInt(uint32 **P)
+uint8                 StashB[8]; /* bytes kept one by one (a byte may be a pointer's byte, design.md 5) */
+void                  StashInt(uint32 **P)
 {
     Stash = *(uintptr *)P; /* Self's value read as an integer and kept */
 }

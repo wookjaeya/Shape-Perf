@@ -29,6 +29,26 @@ inline bool replaceableDefinition(const llvm::Function &F) {
          F.hasExternalWeakLinkage() || F.hasCommonLinkage() || F.isInterposable();
 }
 
+// The reads of C (design.md 5, C's type rule). Before its own passes run, the extractor
+// tags every load clang emitted (the bitcode is built at -O0: a load is a read of an
+// lvalue of the load's type), except a load whose value is passed to a call without
+// `noundef` (clang passes a structure in registers that way: an aggregate read, not a
+// scalar one). Loads the passes make carry no tag: SROA and mem2reg turn a memcpy or a
+// structure copy into loads of the copied bytes, and those are byte copies (they carry
+// the bytes of a pointer whatever their width).
+inline constexpr const char *kCReadTag = "resdep.c_read";
+inline bool cRead(const llvm::LoadInst *LI) { return LI && LI->getMetadata(kCReadTag) != nullptr; }
+// The conversions and arithmetic of C (G4, design.md 5), tagged the same way: every cast,
+// binary and unary operation clang emitted. Those the passes make carry no tag: SROA turns
+// a read of a union member or of part of a variable after a store of another type into a
+// cast, a shift and a truncation of the stored value (the bytes of what was stored, not a
+// conversion of C).
+inline constexpr const char *kCOpTag = "resdep.c_op";
+inline bool cOp(const llvm::Value *V) {
+  const auto *I = llvm::dyn_cast<llvm::Instruction>(V);
+  return I && I->getMetadata(kCOpTag) != nullptr;
+}
+
 // A pointer converted to an integer only to subtract another converted pointer:
 // the result is a distance. The pointer on the other side of each subtraction is
 // added to `others`. A distance carries no address only when the other pointer
@@ -174,6 +194,7 @@ public:
     uint64_t selfNotBound = 0;       // ... whose own argument is the written object and not every target is bound
     uint64_t noTargetBound = 0;      // ... resolved, but no target can be bound
     uint64_t writesNotPlaced = 0;    // ... reading the target from an object that has a write the analysis does not place
+    uint64_t readOutside = 0;        // ... reading the target at a constant index outside its array
     uint64_t arity = 0;              // (site, target) pairs with another number of arguments
     uint64_t escapes = 0;            // (site, target) pairs whose target's address escapes elsewhere
     uint64_t unboundReach = 0;       // (site, target) pairs whose target a call that is not bound can reach
@@ -280,6 +301,14 @@ public:
     std::map<unsigned, ReachSum> reach;
   };
   std::map<std::string, BuildFn> buildFns; // the external functions of the build
+  // an external function of the module that another module of the build defines too: which definition a
+  // call of the module reaches is not shown (as for a replaceable definition), so its code is not followed
+  bool definedElsewhereToo(const llvm::Function &F) const {
+    if (F.hasLocalLinkage())
+      return false;
+    auto it = buildFns.find(F.getName().str());
+    return it != buildFns.end() && it->second.ambiguous;
+  }
   // What the member-extent assumption does when the callee's code in the build is
   // not summarised completely (design.md 5): "not_applied" (nothing is shown: the
   // assumption is not applied), "handoff_applied" (a callee that only hands the
@@ -302,7 +331,6 @@ public:
     std::string use;      // "writes" or "escape"
     int64_t bytes = 0;    // size of the member
     std::vector<std::string> printed; // the callee's conversions to an integer that is only printed
-    bool sizeNotKnown = false; // no code in the build; the model's size argument of the extent is not a constant
     std::vector<std::string> formatted; // the callee's conversions to an integer formatted into a buffer only printed
     int64_t messageSize = -1;  // the message size shown at the call for the copies of copies_by_size (G2)
     std::string messageSizeBy; // the set_by calls that set it
@@ -321,9 +349,15 @@ public:
   // not to read the bytes of an address held as a pointer, in the last decision ("file:line"), and in the
   // decision on the index set aside when the bindings were decided again
   std::set<std::string> typeRuleSites_, discardedTypeRule;
-  // whether the cell `size` bytes at byte `off` of an object of type `root` is declared as a pointer, with
-  // no union on the way (C's type rule then lets only a pointer or a character read its bytes)
-  bool pointerCell(llvm::Type *root, int64_t off, int64_t size) const;
+  // loads of such a type at an address not placed that the rule does not cover because they are not reads of C
+  // (cRead: bytes a copy moved, a structure passed in registers), on the index used and on the one set aside
+  std::set<std::string> typeRuleCopies_, discardedTypeRuleCopies;
+  // whether the cell `size` bytes at byte `off` of the object obj is declared as a pointer, with no union on
+  // the way (C's type rule then lets only a pointer or a character read its bytes)
+  bool pointerCell(const llvm::Value *obj, int64_t off, int64_t size);
+  // whether a union may be on the way to the `size` bytes at byte `off` of the variable obj (a global or a stack
+  // object), by its debug type; true when the debug type is not there or cannot be followed (member.cpp)
+  bool unionOnTheWay(const llvm::Value *obj, int64_t off, int64_t size);
   std::string lastEscapeWhy_; // the reason of the last addressEscapes that returned true
   void keepDiscarded();
   bool memberOf(const Addr &P, const llvm::CallBase *CB, unsigned arg, const char *use, Addr &X, int64_t &xsize,
@@ -368,6 +402,7 @@ public:
   static std::vector<Step> canonPath(const std::vector<Step> &p);
   static bool staysInElements(const Addr &W, int64_t wsize);
   static bool constPath(const Addr &A);
+  static bool indexOutside(const Addr &A);
   static int64_t pathOff(const Addr &A);
   std::string addrKey(const Addr &A) const;
   PBaseP globalBase(const llvm::GlobalVariable *GV);
@@ -501,18 +536,40 @@ private:
   void scanTarget(const AV &a, const llvm::CallBase *site, TargetScan &ts, int depth);
   // Writes whose place the analysis does not determine (design.md 3.12, item 4 of the known gaps in
   // 3.10): their destination is pointer arithmetic not read, a pointer made from an integer, the result
-  // of a call through a pointer, or a parameter or call alternative cut at the depth bound. Pass 4 does
-  // not see them under the object; a call that reads its target from an object such a write may hit is
-  // not bound (unresolved_by_reason.writes_not_placed). `objects`: objects the destination is derived
-  // from; `anywhere`: writes through pointers whose object is not known (made from an integer, the
-  // result of a call, ...), which may hit an object whose address is kept in memory or converted to an
-  // integer.
+  // of a call through a pointer, a parameter or call alternative cut at the depth bound, or a step by a
+  // byte index over an object that is not an array of bytes. Pass 4 does not see them where they may
+  // land; a call that reads its target from an object such a write may hit is not bound
+  // (unresolved_by_reason.writes_not_placed). `objects`: objects the destination is derived from
+  // (pointerObjects); `anywhere`: writes through pointers whose object is not known (read from memory,
+  // made from an integer, the result of a call, other modules' pointers), which may hit an object whose
+  // address is kept in memory or converted to an integer.
   struct UnplacedWrites {
     std::map<const llvm::Value *, std::vector<std::string>> objects; // object -> write sites
     std::vector<std::string> anywhere;                               // write sites
     uint64_t writes = 0;
+    uint64_t byCalls = 0;   // ... made by a call given the address (a function with no code here, a model API)
+    uint64_t byteSteps = 0; // ... by a byte index over an object that is not an array of bytes
+    uint64_t throughLoaded = 0; // ... through a pointer read from memory (indexed under the cell it was read from)
+    uint64_t pastMember = 0;    // ... of a known size running past the member or element its address designates
+    uint64_t lengthNotKnown = 0; // ... copies, fills and strings of a length not known into less than a whole object
+    uint64_t outsideArray = 0;   // ... at an address with a constant index outside its array (indexOutside)
   } unplaced;
+  // every write of the index (addWrite): the instruction, its destination pointer, and whether it is made by a
+  // call given the address (a model API's out argument, a function with no code in the module)
+  struct WriteDst {
+    const llvm::Instruction *inst;
+    const llvm::Value *ptr;
+    bool call;
+  };
+  std::vector<WriteDst> writeDsts_;
   void collectUnplacedWrites();
+  void pointerObjects(const llvm::Value *P, std::set<const llvm::Value *> &objs, bool &anywhere);
+  void byteStepObjects(const llvm::Value *D, std::set<const llvm::Value *> &over);
+  bool pastMember(const Addr &A, int64_t size) const;
+  // the module's calls through a pointer (memoized; pointerObjects, byteStepObjects)
+  const std::vector<const llvm::CallBase *> &callsThroughPointers();
+  std::vector<const llvm::CallBase *> viaPointerCalls_;
+  bool viaPointerListed_ = false;
   bool unplacedMayHit(const llvm::Value *O, int64_t field);
   Bindings decideIndirect(bool count);
   bool addressEscapes(const llvm::Function *F);
@@ -533,6 +590,7 @@ private:
     std::set<unsigned> fields; // top-level members of the variable
   };
   const Kept &keptMembers(const llvm::GlobalVariable *GV);
+  bool topMembers(const Addr &A, std::set<unsigned> &out) const;
   std::map<const llvm::GlobalVariable *, Kept> keptMemo_;
   // The other side of a pointer distance (addressEscapes, keptMembers): whether
   // every value it can take is shown to point into an object `holder` accepts.

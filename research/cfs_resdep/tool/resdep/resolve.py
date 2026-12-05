@@ -90,19 +90,38 @@ ASSUMPTIONS = [
              "The assumption covers what the callee does through the address it receives, not through what "
              "it reads from X: the summary follows a pointer read from the received bytes, and any use of it "
              "other than a comparison, printing as an integer, or passing it to a function of the callee's module "
-             "whose summary shows nothing done with it makes the summary incomplete; a callee with no code in the "
-             "build, one that copies the received bytes out, or one that hands on a value read from them that is "
-             "not a pointer (stored, passed, returned: it may be an address held as an integer) is not applied to "
-             "when X may hold a pointer (its C type, or a pointer into the object kept in X). An address converted "
+             "whose summary shows nothing done with it makes the summary incomplete; so does an integer at least "
+             "as wide as a pointer read from them that is handed on (stored, passed, returned: it may be an "
+             "address held as an integer). A callee with no code in the build, one that copies the received "
+             "bytes out, or one that hands on bytes (8-bit values) read from them is not applied to when X may "
+             "hold a pointer (its C type, or a pointer into the object kept in X); one that hands on a narrower "
+             "integer or a floating value is not applied to when X may hold a pointer in a union (C's type rule "
+             "lets such a value hold a pointer's bytes only there). A callee with no code in the build may keep "
+             "the address for later use by its module: the assumption covers that use too (X only); when the "
+             "model gives the bytes it touches through a size argument (extent_arg) and the call's size (an unsigned "
+             "value) is larger than what X has from the last place the address may have, or is not known at the "
+             "call, the assumption is not used. A pointer the callee keeps in a stack object of its own that "
+             "stays in it (its address goes only to functions of the module whose summaries are complete and keep "
+             "nothing) is followed through the reads that give it back. An address converted "
              "to an integer that is used only as a formatted argument of a printing function of the model "
              "(print_functions), formatted by an integer conversion of a constant format, touches no memory; "
-             "those conversions are counted with their sites. When the bindings of indirect calls are decided "
+             "so does one formatted that way by a format function of the model (format_functions, snprintf) into "
+             "a stack object of the function that formats, when that buffer is only printed with %s or read by "
+             "read_only_functions. Those conversions are counted with their sites, apart. A copy out of the "
+             "received bytes of a length not known is taken as a copy of [0, message size) only when the model "
+             "says so (message_size.copies_by_size) and the size field of the message is shown at the call to be "
+             "set only by message_size.set_by calls with constant sizes (applied_with_message_size). When the "
+             "bindings of indirect calls are decided "
              "again, the refusals made on the index set aside are kept in member_extent.discarded_pass.",
      "evidence_fields": ["member_extent.calls", "member_extent.violations", "member_extent.not_summarised",
                          "member_extent.calls[].print_only", "member_extent.print_only_conversions.sites",
+                         "member_extent.calls[].format_only", "member_extent.formatted_conversions.sites",
+                         "member_extent.calls[].message_size",
                          "member_extent.discarded_pass"],
      "counts": ["member_extent.applied", "member_extent.applied_callee_in_build",
                 "member_extent.applied_over_unsummarised", "member_extent.applied_with_print_only_conversions",
+                "member_extent.applied_with_formatted_conversions", "member_extent.formatted_conversions.count",
+                "member_extent.applied_with_message_size",
                 "member_extent.print_only_conversions.count", "member_extent.violated",
                 "member_extent.not_applied", "member_extent.kept_unplaced_by_pointer_distance"]},
     {"name": "c_type_rule_for_reads_not_placed",
@@ -110,17 +129,28 @@ ASSUMPTIONS = [
              "compatible type or of a character type. So the bytes of a cell declared as a pointer (no union on "
              "the way) are read as an address only by a read of a pointer or of a character (8-bit integer) "
              "type. When the escape judgment of a function's address (design.md 3.12) meets a read at an address "
-             "it cannot place, a read whose every element is an integer of 16 bits or more or a floating value is "
+             "it cannot place (a read that steps by a byte index over a whole object is not placed within that "
+             "object), a read whose every element is an integer of 16 bits or more or a floating value is "
              "taken not to read an address held in such a cell; a read of a pointer, of a character, or of an "
              "aggregate or vector with such an element is still taken to read it, and so is any read of a cell "
              "that holds the address in another form (an integer it was stored as, a cell not declared as a "
              "pointer, a union, a place not known). Byte copies (memcpy, memmove, strncpy, loops of 8-bit reads "
-             "and writes, aggregate copies) still carry addresses. The build is compiled without "
+             "and writes, aggregate copies) still carry addresses: a read is a load the compiler emitted for the "
+             "source (the bitcode is built at -O0); the loads the extractor's own passes make from a memcpy or a "
+             "structure copy, and a load that passes a structure in registers, are copies, not reads, and are "
+             "counted apart (copies). Whether a cell is in a union is read from the variable's debug type. The "
+             "rule is applied to reads the analysis does not place, also when a more precise analysis could "
+             "place them (a pointer read from memory whose stored values are known addresses); a read it places "
+             "on the cell is still taken to read it. The width of a read is the width of the load the compiler "
+             "emitted: a bit-field of a character type read through a wider storage unit counts as a wide read, "
+             "although C reads it with a character type. The build is compiled without "
              "-fno-strict-aliasing or another aliasing option (no such option in the cFS build files of the "
              "bundle), so the compiler relies on the same rule. The reads that relied on it are listed with "
              "their sites.",
-     "evidence_fields": ["type_rule.sites", "type_rule.discarded_pass_sites"],
-     "counts": ["type_rule.reads", "type_rule.discarded_pass_reads"]},
+     "evidence_fields": ["type_rule.sites", "type_rule.discarded_pass_sites", "type_rule.copy_sites",
+                         "type_rule.discarded_pass_copy_sites"],
+     "counts": ["type_rule.reads", "type_rule.discarded_pass_reads", "type_rule.copies",
+                "type_rule.discarded_pass_copies"]},
     {"name": "closed_world_does_not_see_names_looked_up_at_run_time",
      "text": "The build's closed world treats an external symbol that no other module of the build defines or "
              "references, and that no string of the build or start-up script names, as internal to its module. "
@@ -138,7 +168,7 @@ def member_extent_record(facts):
     refused, and the calls it was applied to (module, site, callee, argument, use, member)."""
     out = {"unit": "(call, argument, use, address alternative)", "unsummarised_rule": None, "applied": 0,
            "applied_callee_in_build": 0, "applied_over_unsummarised": 0, "applied_with_print_only_conversions": 0,
-           "applied_with_extent_size_not_known": 0, "applied_with_message_size": 0,
+           "applied_with_message_size": 0,
            "applied_with_formatted_conversions": 0, "formatted_conversions": {"count": 0, "sites": []},
            "print_only_conversions": {"count": 0, "sites": []}, "violated": 0, "not_applied": {},
            "kept_unplaced_by_pointer_distance": 0, "calls": [], "violations": [], "not_summarised": [],
@@ -152,8 +182,7 @@ def member_extent_record(facts):
         if me.get("unsummarised_rule"):
             rules.add(me["unsummarised_rule"])
         for k in ("applied", "applied_callee_in_build", "applied_over_unsummarised",
-                  "applied_with_print_only_conversions", "applied_with_extent_size_not_known",
-                  "applied_with_message_size", "applied_with_formatted_conversions", "violated",
+                  "applied_with_print_only_conversions", "applied_with_message_size", "applied_with_formatted_conversions", "violated",
                   "kept_unplaced_by_pointer_distance"):
             out[k] += me.get(k, 0)
         # conversions of the address to an integer that the callee only prints (design.md 5), relied on by the
@@ -185,14 +214,16 @@ def member_extent_record(facts):
 
 def type_rule_record(facts):
     """C's type rule for reads the escape judgment cannot place (design.md 5): the reads that relied on it, per
-    module, in the decision on the index that is used and in the one on the index set aside."""
-    out = {"reads": 0, "sites": [], "discarded_pass_reads": 0, "discarded_pass_sites": []}
+    module, in the decision on the index that is used and in the one on the index set aside; and the loads of
+    such a type it did not cover because they are copies (copies, copy_sites)."""
+    out = {"reads": 0, "sites": [], "copies": 0, "copy_sites": [], "discarded_pass_reads": 0,
+           "discarded_pass_sites": [], "discarded_pass_copies": 0, "discarded_pass_copy_sites": []}
     for name, m in sorted(facts.modules.items()):
         tr = m.params.get("type_rule") or {}
-        out["reads"] += tr.get("reads", 0)
-        out["sites"] += [f"{name}:{s}" for s in tr.get("sites") or []]
-        out["discarded_pass_reads"] += tr.get("discarded_pass_reads", 0)
-        out["discarded_pass_sites"] += [f"{name}:{s}" for s in tr.get("discarded_pass_sites") or []]
+        for k in ("reads", "copies", "discarded_pass_reads", "discarded_pass_copies"):
+            out[k] += tr.get(k, 0)
+        for k in ("sites", "copy_sites", "discarded_pass_sites", "discarded_pass_copy_sites"):
+            out[k] += [f"{name}:{s}" for s in tr.get(k) or []]
     return out
 
 

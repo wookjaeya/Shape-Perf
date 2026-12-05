@@ -327,6 +327,85 @@ bool Engine::memberPointerWalk(const Addr &X, bool inUnionOnly) {
   return irMayHoldPointer(xt, cut);
 }
 
+// Whether a union may lie on the way from the variable obj to its `size` bytes at
+// byte `off` (C's type rule, design.md 5): the debug type of the variable is followed
+// by byte offset (struct members, array elements) to the cell. A union on the way, a
+// debug type that is not there, a member found by no offset or a type that cannot be
+// followed counts as a union (the cell is then not taken as declared as a pointer).
+// The debug type is used because the IR type of a variable shows one member of a union
+// only, and has no name when an initializer sets the union through another member.
+bool Engine::unionOnTheWay(const Value *obj, int64_t off, int64_t size) {
+  const DIType *t = nullptr;
+  if (const auto *GV = dyn_cast<GlobalVariable>(obj)) {
+    SmallVector<DIGlobalVariableExpression *, 1> gves;
+    GV->getDebugInfo(gves);
+    if (gves.size() == 1 && !gves.front()->getExpression()->getFragmentInfo())
+      t = gves.front()->getVariable()->getType();
+  } else if (const auto *AI = dyn_cast<AllocaInst>(obj)) {
+    auto decls = findDbgDeclares(const_cast<AllocaInst *>(AI));
+    if (decls.size() == 1 && decls.front()->getVariable() && !decls.front()->getExpression()->getFragmentInfo())
+      t = decls.front()->getVariable()->getType();
+  }
+  // the size of a debug type in bytes, below typedefs and qualifiers (0: not known)
+  auto bytes = [](const DIType *x) -> int64_t {
+    diNames(x);
+    return x ? (int64_t)(x->getSizeInBits() / 8) : 0;
+  };
+  for (int depth = 0; t; ++depth) {
+    if (depth > kPointerTypeDepth) {
+      ++limitHits["pointer_type_depth"];
+      return true;
+    }
+    diNames(t); // below typedefs and qualifiers
+    if (!t || off < 0)
+      return true;
+    if (isa<DIBasicType>(t))
+      return false; // the cell is a scalar member: no union on the way
+    if (const auto *D = dyn_cast<DIDerivedType>(t)) {
+      unsigned tag = D->getTag();
+      return !(tag == dwarf::DW_TAG_pointer_type && off == 0);
+    }
+    const auto *C = dyn_cast<DICompositeType>(t);
+    if (!C)
+      return true;
+    switch (C->getTag()) {
+    case dwarf::DW_TAG_enumeration_type:
+      return false;
+    case dwarf::DW_TAG_array_type: {
+      const DIType *e = C->getBaseType();
+      int64_t es = bytes(e);
+      if (es <= 0)
+        return true;
+      off %= es;
+      t = e;
+      continue;
+    }
+    case dwarf::DW_TAG_structure_type:
+    case dwarf::DW_TAG_class_type: {
+      const DIType *next = nullptr;
+      for (const DINode *n : C->getElements())
+        if (const auto *D = dyn_cast<DIDerivedType>(n); D && D->getTag() == dwarf::DW_TAG_member && !D->isBitField()) {
+          int64_t mo = (int64_t)(D->getOffsetInBits() / 8), ms = (int64_t)(D->getSizeInBits() / 8);
+          if (ms <= 0)
+            ms = bytes(D->getBaseType());
+          if (mo <= off && off + size <= mo + ms) {
+            next = D->getBaseType();
+            off -= mo;
+            break;
+          }
+        }
+      if (!next)
+        return true;
+      t = next;
+      continue;
+    }
+    default:
+      return true; // a union, or a form not followed
+    }
+  }
+  return true;
+}
+
 // The member X of an object that the address P (an argument `arg` of a call to
 // a function of another module) designates, and its size. The objects are the
 // variable and the elements of its arrays; X is the member, at the top level of
@@ -367,6 +446,9 @@ bool Engine::memberOf(const Addr &P0, const CallBase *CB, unsigned arg, const ch
     if (!cellAt(P0.base, pathOff(P0), P))
       return refuse("address outside its variable");
     P.path = canonPath(P.path);
+  } else if (indexOutside(P0)) {
+    // a constant index outside its array next to a variable one: the member is not shown
+    return refuse("address with a constant index outside its array");
   }
   for (const Step &st : P.path)
     if (st.kind == Step::Offset)
@@ -449,6 +531,23 @@ bool Engine::memberOf(const Addr &P0, const CallBase *CB, unsigned arg, const ch
   }
   // (a pointer computed from the address of X by pointer arithmetic lies somewhere in X)
   int64_t lo = exact && !inside ? -into : -xsize, hi = exact && !inside ? xsize - into : xsize;
+  // the fewest bytes of X from the address to X's end: the address at the last place it may have (a variable
+  // index at its last element; anywhere in X when that is not known, or for a pointer computed from it)
+  int64_t after = 0;
+  {
+    int64_t far = 0;
+    bool known = !inside;
+    for (size_t i = X.path.size(); i < p.size() && known; ++i) {
+      if (p[i].kind != Step::Any) {
+        far += p[i].delta;
+        continue;
+      }
+      known = p[i].count > 0 && p[i].stride > 0;
+      if (known)
+        far += ((int64_t)p[i].count - 1) * p[i].stride;
+    }
+    after = known ? xsize - far : 1;
+  }
   const Function *G = CB ? calleeOf(CB) : nullptr;
   // Whether X may hold pointers: its C type, or a pointer into the object that the
   // module keeps in X (the escape judgment says). Pointers the callee could read
@@ -524,19 +623,19 @@ bool Engine::memberOf(const Addr &P0, const CallBase *CB, unsigned arg, const ch
     u.unsummarised = !other.empty() ? other : handoff;
   } else if (CB) {
     // no code in the build. The model may give the bytes it touches through the argument by a size
-    // argument (extent_arg, design.md 5): a size larger than what X has from the address shows the call
-    // reaching outside X, and the assumption is not used; a size not known at the call is counted.
+    // argument (extent_arg, design.md 5): a size larger than what X has from the address (from the last
+    // place the address may have) shows the call reaching outside X, and the assumption is not used. A size
+    // not known at the call does not show the call staying in X: not used either (a question for the PI).
     if (auto spec = G ? apis.find(G->getName().str()) : apis.end(); spec != apis.end())
       for (const ApiArg &a : spec->second.args) {
         if (a.index != arg || a.extentArg < 0)
           continue;
         const auto *S = (unsigned)a.extentArg < CB->arg_size() ? dyn_cast<ConstantInt>(CB->getArgOperand(a.extentArg))
                                                               : nullptr;
-        if (!S) {
-          u.sizeNotKnown = true;
-          continue;
-        }
-        if (S->getSExtValue() > hi)
+        if (!S)
+          return refuse("the size the callee touches is not known at the call");
+        // compared as an unsigned size (a size_t argument)
+        if (S->getValue().getActiveBits() > 63 || (int64_t)S->getZExtValue() > after)
           return refuse("the size the callee touches is larger than the member");
       }
     // nothing shows what it does with pointers X holds

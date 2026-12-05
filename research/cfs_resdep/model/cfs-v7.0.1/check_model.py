@@ -22,7 +22,9 @@ Checks (standard library + PyYAML only):
   - `message_size`: every function of set_by and copies_by_size has a cited .c range that contains its
     definition; every site of copies_by_size is a line with a memcpy or memmove inside a cited range of that
     function; a function marked reads_only has a cited header line whose prototype passes the message argument
-    as a pointer to const
+    as a pointer to const; `field.offset` and `field.bytes` are the place of `field.member` in the structure of
+    the cited header range (members before it: arrays of uint8), `size_offset` is the value of the macro
+    `size_offset_macro` defined in a cited line, and a cited line refuses a size above (field_max + that macro)
 With --fix-codes the `codes:` block (the last top-level section of each file) is rewritten from the headers.
 """
 import os
@@ -422,6 +424,38 @@ def main():
                         a, b = int(m.group(2)), int(m.group(3) or m.group(2))
                         if b <= len(lines):
                             yield m.group(1), a, b, lines
+            # the size field and its constants, read from the cited header and source lines
+            texts = [(p, "\n".join(lines[a - 1:b])) for p, a, b, lines in cited(ms)]
+            fld = ms.get("field") or {}
+            member, off_found = fld.get("member"), None
+            for p, text in texts:
+                if not p.endswith(".h") or not member:
+                    continue
+                for sm in re.finditer(r"struct\s*\w*\s*\{(.*?)\}", text, re.S):
+                    body = re.sub(r"/\*.*?\*/", "", sm.group(1), flags=re.S)
+                    off = 0
+                    for decl in [d.strip() for d in body.split(";") if d.strip()]:
+                        dm = re.fullmatch(r"uint8\s+(\w+)\s*\[\s*(\d+)\s*\]", decl)
+                        if not dm:
+                            break
+                        if dm.group(1) == member:
+                            off_found = (off, int(dm.group(2)))
+                            break
+                        off += int(dm.group(2))
+            if off_found != (fld.get("offset"), fld.get("bytes")):
+                errors.append("%s/message_size: field %s is not at offset %r with %r bytes in a cited header structure "
+                              "(found %r)" % (f, member, fld.get("offset"), fld.get("bytes"), off_found))
+            macro, so = ms.get("size_offset_macro"), ms.get("size_offset")
+            defined = bool(macro) and isinstance(so, int) and any(
+                re.search(r"#define\s+%s\s+\(?\s*%d\b" % (re.escape(str(macro)), so), t) for _, t in texts)
+            if not defined:
+                errors.append("%s/message_size: no cited line defines %s as size_offset %r" % (f, macro, so))
+            refuses = False
+            for _, t in texts:
+                for rm in re.finditer(r"Size\s*>\s*\(\s*(0[xX][0-9A-Fa-f]+|\d+)\s*\+\s*%s\s*\)" % re.escape(str(macro)), t):
+                    refuses |= int(rm.group(1), 0) == ms.get("field_max")
+            if not refuses:
+                errors.append("%s/message_size: no cited line refuses a size above (%r + %s)" % (f, ms.get("field_max"), macro))
             for section in ("set_by", "copies_by_size"):
                 for name, spec in (ms.get(section) or {}).items():
                     where = "%s/message_size/%s/%s" % (f, section, name)

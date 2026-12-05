@@ -564,13 +564,20 @@ static int ptrIndex(Engine &E, Addr &A, int64_t stride, const ConstantInt *C0,
                     const VarSpec *vs = nullptr) {
   const DataLayout &DL = E.DL;
   int64_t c = C0 ? C0->getSExtValue() : 0;
-  // (a) another element of the array the last step already indexes
+  // (a) another element of the array the last step already indexes. A constant
+  // element outside the array (before it, or at or past its end) is not one of its
+  // elements: the distance is taken in bytes from the object (d).
+  bool outside = false;
   if (!A.path.empty()) {
     Step &L = A.path.back();
     if ((L.kind == Step::Index || L.kind == Step::Any) && L.stride == stride && stride > 0) {
-      if (C0 && L.kind == Step::Index) {
+      if (C0 && L.kind == Step::Index && L.count > 0 &&
+          (L.n + c < 0 || (uint64_t)(L.n + c) >= L.count)) {
+        outside = true;
+      } else if (C0 && L.kind == Step::Index) {
         L.n += c;
         L.delta += c * stride;
+        return 1;
       } else {
         bool wasIndex = L.kind == Step::Index;
         int64_t start = L.n;
@@ -579,18 +586,24 @@ static int ptrIndex(Engine &E, Addr &A, int64_t stride, const ConstantInt *C0,
         L.delta = 0;
         // element start + variable; a variable added to a variable is no variable
         setVar(L, C0 ? nullptr : vs, start, wasIndex);
+        return 1;
       }
-      return 1;
     }
   }
-  // (b) the designated object is, or starts with, an array of such elements
-  if (A.curTy && stride > 0) {
+  // (b) the designated object is, or starts with, an array of such elements. A
+  // constant element outside that array is a distance in bytes from the object (d):
+  // a pointer to a character type may step over every byte of the object it points
+  // into (C11 6.3.2.3p7), `((uint8 *)&G)[72]` is the byte 72 of G, not the element 72
+  // of the first array of bytes G starts with.
+  if (A.curTy && stride > 0 && !outside) {
     std::vector<Step> saved = A.path;
     Type *t = A.curTy;
     for (int i = 0; i < 32 && t; ++i) {
       if (auto *AT = dyn_cast<ArrayType>(t)) {
         int64_t es = DL.getTypeAllocSize(AT->getElementType());
         if (es == stride) {
+          if (C0 && (c < 0 || (uint64_t)c >= AT->getNumElements()))
+            break; // outside the array: a distance in bytes (d)
           A.path.push_back(C0 ? indexStep(c, es, AT->getNumElements())
                               : anyStep(es, AT->getNumElements()));
           if (!C0)
@@ -653,6 +666,7 @@ bool Engine::applyGEP(Addr &A, const GEPOperator *G) {
   Type *t = A.curTy;
   if (more)
     t = srcTy;
+  bool outside = false; // a constant subscript outside its array
   for (; idx != G->idx_end(); ++idx) {
     const auto *CI = dyn_cast<ConstantInt>(idx->get());
     if (auto *ST = dyn_cast<StructType>(t)) {
@@ -671,13 +685,41 @@ bool Engine::applyGEP(Addr &A, const GEPOperator *G) {
         VarSpec vs = indexVar(idx->get());
         setVar(A.path.back(), &vs, 0, true);
       }
+      outside |= CI && AT->getNumElements() > 0 &&
+                 (CI->getSExtValue() < 0 || (uint64_t)CI->getSExtValue() >= AT->getNumElements());
       t = AT->getElementType();
     } else {
       return false;
     }
   }
   A.curTy = t;
+  // A constant subscript outside its array (one past its end, for one) designates the
+  // byte its distance from the object gives: the path is redone from the object by
+  // that distance when it is constant and inside the object. Otherwise the index stays
+  // outside its array, and the judgments that compare places take it as not placed
+  // (indexOutside).
+  if (outside && constPath(A) && (A.base->kind == PBase::Global || A.base->kind == PBase::Local)) {
+    Type *root = A.base->kind == PBase::Global ? A.base->gv->getValueType() : A.base->ai->getAllocatedType();
+    int64_t total = pathOff(A);
+    if (root->isSized() && total >= 0 && total < (int64_t)DL.getTypeAllocSize(root)) {
+      A.path.clear();
+      A.curTy = root;
+      if (total)
+        descend(DL, A, total);
+    }
+  }
   return true;
+}
+
+// Whether a constant index of A lies outside its array (before it, or at or past its
+// end; an array whose number of elements is known). Such a step does not designate an
+// element of the array, and a comparison of paths step by step (relation) does not match
+// its bytes with the cells they are in.
+bool Engine::indexOutside(const Addr &A) {
+  for (const Step &st : A.path)
+    if (st.kind == Step::Index && st.count > 0 && (st.n < 0 || (uint64_t)st.n >= st.count))
+      return true;
+  return false;
 }
 
 // ---------------------------------------------------------------- evaluation

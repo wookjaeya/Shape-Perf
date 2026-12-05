@@ -3,6 +3,8 @@
 #include "engine.h"
 
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/IR/InstIterator.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/IR/Verifier.h"
@@ -167,8 +169,14 @@ static bool loadApis(const std::string &path, std::map<std::string, ApiSpec> &ap
         arg.role = role->str();
         if (auto via = a->getString("via"))
           arg.via = via->str();
-        if (auto ext = a->getInteger("extent_arg"); ext && *ext >= 0 && *ext < 64)
+        if (const json::Value *ev = a->get("extent_arg")) {
+          auto ext = ev->getAsInteger();
+          if (!ext || *ext < 0 || *ext > INT32_MAX || *ext == *idx) {
+            errs() << path << ": " << kv.first.str() << ": extent_arg must name another argument\n";
+            return false;
+          }
           arg.extentArg = static_cast<int>(*ext);
+        }
         s.args.push_back(arg);
       }
     }
@@ -278,6 +286,30 @@ int main(int argc, char **argv) {
     return 1;
   }
 
+  // The reads, conversions and arithmetic of C, tagged before the passes (engine.h, cRead,
+  // cOp): the loads the passes make from copies, and the casts and shifts they make from
+  // stores read back as another type, are left without the tag.
+  {
+    MDNode *tag = MDNode::get(Ctx, {});
+    for (Function &F : *M)
+      for (Instruction &I : instructions(F)) {
+        if (isa<CastInst>(I) || isa<BinaryOperator>(I) || isa<UnaryOperator>(I)) {
+          I.setMetadata(kCOpTag, tag);
+          continue;
+        }
+        auto *LI = dyn_cast<LoadInst>(&I);
+        if (!LI || LI->getType()->isAggregateType())
+          continue;
+        bool inRegisters = false; // passed without noundef: a structure clang passes in registers
+        for (const Use &U : LI->uses())
+          if (const auto *CB = dyn_cast<CallBase>(U.getUser());
+              CB && !isa<IntrinsicInst>(CB) && CB->isArgOperand(&U) &&
+              !CB->paramHasAttr(CB->getArgOperandNo(&U), Attribute::NoUndef))
+            inRegisters = true;
+        if (!inRegisters)
+          LI->setMetadata(kCReadTag, tag);
+      }
+  }
   // Scalar locals into SSA form; debug locations are kept by both passes.
   std::vector<std::string> passes{"mem2reg", "sroa"};
   {

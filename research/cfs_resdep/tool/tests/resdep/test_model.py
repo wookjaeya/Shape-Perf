@@ -146,5 +146,99 @@ class PrintFunctionsTest(unittest.TestCase):
         self.assertIn("no cited header range has the prototype with OS_PRINTF(2, 3)", out)
 
 
+SIZE_YAML = """
+format_functions:
+  snprintf: {destination: 0, size: 1, format: 2, standard: ["C11 7.21.6.5"]}
+read_only_functions:
+  strlen: {args: [0], standard: ["C11 7.24.6.3"]}
+message_size:
+  field: {offset: 4, bytes: 2}
+  size_offset: 7
+  field_max: 65535
+  evidence: ["msg.c:1"]
+  set_by:
+    CFE_MSG_Init: {message_arg: 0, size_arg: 2, evidence: ["msg.c:1"]}
+  copies_by_size:
+    Send: {message_arg: 0, reads_only: true, sites: ["sb.c:9"], evidence: ["sb.c:1-9"]}
+"""
+
+
+class SizesAndFormatsTest(unittest.TestCase):
+    """The model's extents by a size argument (extent_arg), message sizes (message_size), format functions and
+    functions that only read strings (design.md 3.6, 5): exported to the extractor and checked in the model and
+    against the source (check_model.py)."""
+
+    def model_with(self, extra, extent="extent_arg: 2"):
+        text = fixture.MODEL_YAML.replace("{index: 0, role: out, what: message}",
+                                          "{index: 0, role: out, what: message, %s}" % extent, 1)
+        text = text.replace("{index: 1, role: key, what: msgid, normalize: \"{value}\"}",
+                            "{index: 1, role: key, what: msgid, normalize: \"{value}\"}\n"
+                            "      - {index: 2, role: val, what: size}", 1)
+        return text + extra
+
+    def test_exported(self):
+        d = write_model(self.model_with(SIZE_YAML))
+        out = os.path.join(tempfile.mkdtemp(), "apis.json")
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["model", "apis", d, "-o", out]), 0)
+        with open(out) as f:
+            apis = json.load(f)
+        self.assertEqual(apis["CFE_MSG_Init"]["args"][0], {"index": 0, "role": "out", "extent_arg": 2})
+        self.assertEqual(apis["format_functions"], {"snprintf": {"destination": 0, "size": 1, "format": 2}})
+        self.assertEqual(apis["read_only_functions"], {"strlen": {"args": [0]}})
+        self.assertEqual(apis["message_size"]["copies_by_size"],
+                         {"Send": {"message_arg": 0, "reads_only": True, "sites": ["sb.c:9"]}})
+        self.assertEqual((apis["message_size"]["field_offset"], apis["message_size"]["size_offset"]), (4, 7))
+
+    def test_checked(self):
+        self.assertEqual(check(self.model_with(SIZE_YAML)).errors, [])
+        m = check(self.model_with(SIZE_YAML, extent="extent_arg: 1"))  # argument 1 is not a size
+        self.assertIn("extent_arg must be the index of another argument whose 'what' is a size", "\n".join(m.errors))
+        m = check(self.model_with(SIZE_YAML.replace('sites: ["sb.c:9"]', "sites: [9]")))
+        self.assertIn("copies_by_size.Send: needs message_arg and sites", "\n".join(m.errors))
+        m = check(self.model_with(SIZE_YAML.replace('standard: ["C11 7.24.6.3"]', "standard: []")))
+        self.assertIn("read_only_functions.strlen: needs 'standard'", "\n".join(m.errors))
+
+    def test_sites_checked_against_the_source(self):
+        root, mdir = tempfile.mkdtemp(), tempfile.mkdtemp()
+        with open(os.path.join(root, "sb.h"), "w") as f:
+            f.write("int Send(const void *Msg);\n")
+        with open(os.path.join(root, "sb.c"), "w") as f:
+            f.write("int Send(const void *Msg)\n{\n    unsigned n = 7;\n    char b[8];\n\n\n\n\n"
+                    "    memcpy(b, Msg, n);\n}\n")
+        with open(os.path.join(root, "msg.c"), "w") as f:
+            f.write("int CFE_MSG_Init(void *Msg, int Id, unsigned Size)\n{\n    return 0;\n}\n"
+                    "#define SIZE_OFFSET 7\n"
+                    "int SetSize(void *Msg, unsigned Size) { if (Size > (0xFFFF + SIZE_OFFSET)) return 1; return 0; }\n")
+        with open(os.path.join(root, "hdr.h"), "w") as f:
+            f.write("typedef struct Hdr\n{\n    uint8 Id[2]; /* id */\n    uint8 Seq[2];\n    uint8 Len[2];\n} Hdr_t;\n")
+        def run(site, header=True, field="{offset: 4, bytes: 2, member: Len}", size_offset=7, field_max=65535):
+            with open(os.path.join(mdir, "m.yaml"), "w") as f:
+                f.write("meta: {cfe: x, osal: x, bundle: x}\nmessage_size:\n  field: %s\n"
+                        "  size_offset: %d\n  size_offset_macro: SIZE_OFFSET\n  field_max: %d\n"
+                        "  evidence: [\"msg.c:1-6\", \"hdr.h:1-6\"]\n  set_by:\n"
+                        "    CFE_MSG_Init: {message_arg: 0, size_arg: 2, evidence: [\"msg.c:1-4\"]}\n"
+                        "  copies_by_size:\n    Send: {message_arg: 0, reads_only: true, sites: [\"%s\"], "
+                        "evidence: [%s\"sb.c:1-10\"]}\ncodes: {}\n"
+                        % (field, size_offset, field_max, site, "\"sb.h:1\", " if header else ""))
+            r = subprocess.run([sys.executable, CHECK_MODEL, mdir, root], capture_output=True, text=True)
+            return r.returncode, r.stdout
+        self.assertEqual(run("sb.c:9"), (0, run("sb.c:9")[1]))
+        # the size field and its constants are read from the cited header and source lines
+        rc, out = run("sb.c:9", field="{offset: 2, bytes: 2, member: Len}")
+        self.assertEqual(rc, 1)
+        self.assertIn("field Len is not at offset 2 with 2 bytes in a cited header structure (found (4, 2))", out)
+        rc, out = run("sb.c:9", size_offset=8)
+        self.assertIn("no cited line defines SIZE_OFFSET as size_offset 8", out)
+        rc, out = run("sb.c:9", field_max=65534)
+        self.assertIn("no cited line refuses a size above (65534 + SIZE_OFFSET)", out)
+        rc, out = run("sb.c:3")  # not a memcpy line
+        self.assertEqual(rc, 1)
+        self.assertIn("site sb.c:3 is not a memcpy or memmove line inside a cited range", out)
+        rc, out = run("sb.c:9", header=False)  # reads_only needs the prototype with a pointer to const
+        self.assertEqual(rc, 1)
+        self.assertIn("reads_only needs a cited prototype", out)
+
+
 if __name__ == "__main__":
     unittest.main()

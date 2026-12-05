@@ -51,3 +51,26 @@ void           ShowAddrRead(uint32 *C);
 void           ShowAddrString(uint32 *C);
 extern uint16 *Somewhere16;
 extern uint8  *Somewhere8;
+/* byte copies, a union kept in a stack object, writes through what is given (stage 2c repairs) */
+typedef struct
+{
+    uint8 c[8];
+} Chars8_t; /* a structure of characters: clang passes it by value in a register */
+typedef struct
+{
+    uint32 a, b;
+} TwoWords_t;
+void         KeepChars(Chars8_t s);
+void         CopyHalves(uint32 **P);
+void         CopyPair(uint32 **P);
+void         KeepInUnion(uint32 *C);
+void         FillOut(void *p);
+CFE_Status_t SendKeepDirect(const void *MsgPtr);
+CFE_Status_t SendCopyOut(const void *MsgPtr);
+/* a pointer-wide integer read back as another type through a union, and C's own conversions (stage 2c, second
+ * repair) */
+void PunDouble(uint32 **P);
+void PunHalves(uint32 **P);
+void PunBytes(uint32 **P);
+void ShiftHalves(uint32 **P);
+void ToDouble(uint32 **P);

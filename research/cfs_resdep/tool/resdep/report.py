@@ -613,7 +613,8 @@ def run_report(outdir):
         if tr:
             md.append(f"\n`c_type_rule_for_reads_not_placed` (run.json `type_rule`): {tr.get('reads', 0)} reads on the "
                       f"indexes used {tr.get('sites') or []}, {tr.get('discarded_pass_reads', 0)} on the indexes set "
-                      f"aside.")
+                      f"aside; copies the rule does not cover: {tr.get('copies', 0)} on the indexes used, "
+                      f"{tr.get('discarded_pass_copies', 0)} on the indexes set aside.")
         cw = data.get("closed_world") or {}
         if cw:
             md.append(f"\nClosed world of the build (run.json `closed_world`): {cw.get('modules_known', 0)} modules "

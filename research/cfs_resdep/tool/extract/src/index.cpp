@@ -116,6 +116,8 @@ void Engine::collectLocals(const Function &F) {
 }
 
 void Engine::addWrite(WEvent E, const Value *ptr) {
+  // every write of the index, for the writes the analysis does not place (collectUnplacedWrites)
+  writeDsts_.push_back({E.inst, ptr, E.kind == WEvent::ApiOut || E.kind == WEvent::Escape});
   PVs dsts = evalPtr(ptr, nullptr, B.maxDepth);
   // A call to a function of another module that writes through the start of a
   // global variable whose extent is not known (the address of the variable or
@@ -246,6 +248,40 @@ bool Engine::distanceSideInside(const Value *V, const std::function<bool(const V
   return true;
 }
 
+// The top-level members of the object of A (a global or a local of structure type) that
+// the address A may lie in, added to `out`. A constant path: the member its byte distance
+// from the object is in (its steps may say otherwise: an index outside its array), and the
+// member its first step names (an address one past the end of an array is also an address
+// in the next member). A path with a variable index: the member its first step names, when
+// every step stays in it (no constant index outside its array, no byte distance step, no
+// variable index over a sequence of unknown length). false: not shown to be in one member
+// (the start of the object, an object that is not a structure, a distance outside it).
+bool Engine::topMembers(const Addr &A, std::set<unsigned> &out) const {
+  const PBase &b = *A.base;
+  Type *root = b.kind == PBase::Global ? b.gv->getValueType() : b.kind == PBase::Local ? b.ai->getAllocatedType() : nullptr;
+  auto *ST = dyn_cast_or_null<StructType>(root);
+  std::vector<Step> path = canonPath(A.path);
+  if (!ST || ST->isOpaque() || ST->getNumElements() == 0 || path.empty())
+    return false;
+  if (constPath(A)) {
+    int64_t off = pathOff(A);
+    const StructLayout *SL = DL.getStructLayout(ST);
+    if (off < 0 || off >= (int64_t)SL->getSizeInBytes())
+      return false;
+    out.insert(SL->getElementContainingOffset(off));
+    if (path[0].kind == Step::Field)
+      out.insert((unsigned)path[0].n);
+    return true;
+  }
+  if (path[0].kind != Step::Field || indexOutside(A))
+    return false;
+  for (const Step &st : path)
+    if (st.kind == Step::Offset || (st.kind == Step::Any && st.count == 0))
+      return false;
+  out.insert((unsigned)path[0].n);
+  return true;
+}
+
 const Engine::Kept &Engine::keptMembers(const GlobalVariable *GV) {
   auto memo = keptMemo_.find(GV);
   if (memo != keptMemo_.end())
@@ -255,16 +291,20 @@ const Engine::Kept &Engine::keptMembers(const GlobalVariable *GV) {
   std::set<const Value *> seen;
   std::vector<const Value *> distanceFrom; // the other sides of distances taken from GV's addresses
   auto place = [&](const Value *V) {
+    // a step by a byte index over GV (`(uint8 *)&GV + i`): the kept address may be in any member
+    std::set<const Value *> over;
+    byteStepObjects(V, over);
+    if (over.count(GV)) {
+      k.whole = true;
+      return;
+    }
     bool found = false;
     for (const PV &p : evalPtr(V, nullptr, B.maxDepth)) {
       if (!p.isAddr || p.a.base->kind != PBase::Global || p.a.base->gv != GV)
         continue;
       found = true;
-      std::vector<Step> path = canonPath(p.a.path);
-      if (path.empty() || path[0].kind != Step::Field)
+      if (!topMembers(p.a, k.fields))
         k.whole = true;
-      else
-        k.fields.insert((unsigned)path[0].n);
     }
     if (!found)
       k.whole = true;
@@ -322,8 +362,9 @@ const Engine::Kept &Engine::keptMembers(const GlobalVariable *GV) {
           continue; // another module's function: its own reach (design.md 5)
         for (unsigned i = 0; i < CB->arg_size(); ++i)
           if (CB->getArgOperand(i) == V) {
-            // (a definition the linker may replace is not followed: what it does is not shown)
-            if (i < G->arg_size() && !replaceableDefinition(*G))
+            // (a definition the linker may replace, or one another module defines too, is not followed:
+            // what it does is not shown)
+            if (i < G->arg_size() && !replaceableDefinition(*G) && !definedElsewhereToo(*G))
               work.push_back(G->getArg(i));
             else
               place(V);
@@ -505,6 +546,7 @@ void Engine::buildIndex(const Bindings &bound) {
   open.clear();
   windex.clear();
   windexStar.clear();
+  writeDsts_.clear();
   boundTargets = bound.targets;
   boundAll = bound.complete;
   pins = bound.pins;
@@ -552,6 +594,7 @@ void Engine::buildIndex(const Bindings &bound) {
 // (params.member_extent.discarded_pass, design.md 3.12).
 void Engine::keepDiscarded() {
   discardedTypeRule = typeRuleSites_;
+  discardedTypeRuleCopies = typeRuleCopies_;
   discardedUses.clear();
   for (const auto &kv : memberUses)
     if (!kv.second.applied)
@@ -679,6 +722,7 @@ struct Engine::TargetScan {
   unsigned extent = 0;  // writers of unknown extent
   unsigned self = 0;    // the call passes the object that holds the pointer to its own target
   unsigned closed = 0;  // alternatives through a parameter of a function no other module references
+  unsigned readOutside = 0; // reads of the target at a constant index outside its array
 };
 
 // The functions an indirect call can reach, from the value of its callee pointer.
@@ -740,10 +784,18 @@ void Engine::scanTarget(const AV &a, const CallBase *site, TargetScan &ts, int d
     // A global that is only declared here is written by other modules.
     const PBase *b = a.addr ? a.addr->base.get() : nullptr;
     if (b && (b->kind == PBase::Global || b->kind == PBase::Local)) {
-      std::vector<Step> p = canonPath(a.addr->path);
-      ts.objs.insert({b->kind == PBase::Global ? (const Value *)b->gv : (const Value *)b->ai,
-                      !p.empty() && p[0].kind == Step::Field ? p[0].n : -1});
+      const Value *O = b->kind == PBase::Global ? (const Value *)b->gv : (const Value *)b->ai;
+      std::set<unsigned> tops;
+      if (!topMembers(*a.addr, tops))
+        ts.objs.insert({O, -1});
+      for (unsigned m : tops)
+        ts.objs.insert({O, (int64_t)m});
     }
+    // A read at a constant index outside its array is not matched with the writers of the
+    // cells its bytes are in (relation compares a path with a variable index step by step):
+    // its writers are not all known.
+    if (a.addr && indexOutside(*a.addr))
+      ++ts.readOutside;
     if (b && b->kind == PBase::Global && b->gv->isDeclaration()) {
       ts.notAFunction = true;
       return;
@@ -927,8 +979,21 @@ static bool globalPtrOffsets(const DataLayout &DL, const Constant *C, int64_t ba
 // copying it into memory other modules see. The
 // refinements for the closed world, the member-extent assumption and pointers
 // kept in memory are described in design.md 3.12.
-bool Engine::pointerCell(Type *T, int64_t off, int64_t size) const {
-  for (int depth = 0; T && depth < kPointerTypeDepth; ++depth) {
+bool Engine::pointerCell(const Value *O, int64_t off, int64_t size) {
+  // a union on the way, by the debug type of the variable (its IR type shows one member of a union only,
+  // and an initializer through another member gives the variable a type without a name)
+  if (unionOnTheWay(O, off, size))
+    return false;
+  Type *T = nullptr;
+  if (const auto *GV = dyn_cast<GlobalVariable>(O))
+    T = GV->getValueType();
+  else if (const auto *AI = dyn_cast<AllocaInst>(O))
+    T = AI->getAllocatedType();
+  for (int depth = 0; T; ++depth) {
+    if (depth > kPointerTypeDepth) {
+      ++limitHits["pointer_type_depth"]; // taken as a cell that may not be a pointer
+      return false;
+    }
     if (!T->isSized() || off < 0 || off + size > (int64_t)DL.getTypeAllocSize(T))
       return false;
     if (off == 0 && T->isPointerTy())
@@ -1004,7 +1069,8 @@ bool Engine::addressEscapes(const Function *F) {
         placed = false;
         continue;
       }
-      if (size < 0 && !offs) {
+      // a cell at a constant index outside its array: its bytes are not where its path says
+      if ((size < 0 && !offs) || indexOutside(p.a)) {
         holdWhole.insert(O);
         continue;
       }
@@ -1014,7 +1080,7 @@ bool Engine::addressEscapes(const Function *F) {
       }
       for (int64_t d : *offs) {
         Addr A = p.a;
-        if (!addOffset(A, d)) {
+        if (!addOffset(A, d) || indexOutside(A)) {
           holdWhole.insert(O);
           break;
         }
@@ -1139,28 +1205,42 @@ bool Engine::addressEscapes(const Function *F) {
   };
   // C's type rule (C11 6.5p7; G1, design.md 5): the bytes of a cell declared as a
   // pointer are read as an address only by a read of a pointer or of a character
-  // type. A read whose every element is a scalar that is neither (an integer of 16
-  // bits or more, a floating value) at an address the analysis does not place is
-  // taken not to read them. It may still read a cell that holds the address in
-  // another form: one not declared as a pointer (an integer it was stored as, bytes
-  // copied into it), one in a union, or one whose place is not known (holdWhole).
-  // Reads relying on the rule are recorded (typeRuleSites_).
-  auto scalarRead = [&](const LoadInst *LI) {
-    std::vector<Type *> work{LI->getType()};
-    for (size_t n = 0; !work.empty() && n < 4096; ++n) {
-      Type *T = work.back();
-      work.pop_back();
-      if (auto *ST = dyn_cast<StructType>(T))
-        work.insert(work.end(), ST->element_begin(), ST->element_end());
-      else if (auto *AT = dyn_cast<ArrayType>(T))
-        work.push_back(AT->getElementType());
-      else if (auto *VT = dyn_cast<VectorType>(T))
-        work.push_back(VT->getElementType());
-      else if (T->isPointerTy() || (T->isIntegerTy() && T->getIntegerBitWidth() <= 8) ||
-               !(T->isIntegerTy() || T->isFloatingPointTy()))
+  // type. A read of C (cRead: a load clang emitted, not one the passes made from a
+  // copy, nor a structure passed in registers) whose every element is a scalar that is
+  // neither (an integer of 16 bits or more, a floating value) at an address the
+  // analysis does not place is taken not to read them. It may still read a cell that
+  // holds the address in another form: one not declared as a pointer (an integer it
+  // was stored as, bytes copied into it), one in a union, or one whose place is not
+  // known (holdWhole). Reads relying on the rule are recorded (typeRuleSites_); loads
+  // of such a type the rule does not cover because they are copies, too (typeRuleCopies_).
+  // 1: such a read; 2: a load of such a type that is not a read of C; 0: otherwise.
+  auto scalarRead = [&](const LoadInst *LI) -> int {
+    std::function<bool(Type *, int)> scalar = [&](Type *T, int depth) {
+      if (depth > kPointerTypeDepth) {
+        ++limitHits["pointer_type_depth"]; // taken as a type that may hold a pointer
         return false;
-    }
-    return work.empty();
+      }
+      if (auto *ST = dyn_cast<StructType>(T)) {
+        for (Type *E : ST->elements())
+          if (!scalar(E, depth + 1))
+            return false;
+        return true;
+      }
+      if (auto *AT = dyn_cast<ArrayType>(T))
+        return scalar(AT->getElementType(), depth + 1);
+      if (auto *VT = dyn_cast<VectorType>(T))
+        return scalar(VT->getElementType(), depth + 1);
+      return (T->isIntegerTy() && T->getIntegerBitWidth() > 8) || T->isFloatingPointTy();
+    };
+    if (!scalar(LI->getType(), 0))
+      return 0;
+    return cRead(LI) ? 1 : 2;
+  };
+  auto siteText = [](const Instruction *I) {
+    std::string s = I->getFunction()->getName().str();
+    if (const DebugLoc &L = I->getDebugLoc())
+      s = cleanFile(L->getFilename()) + ":" + std::to_string(L.getLine());
+    return s;
   };
   auto rootOf = [](const Value *O) -> Type * {
     if (const auto *GV = dyn_cast<GlobalVariable>(O))
@@ -1184,17 +1264,93 @@ bool Engine::addressEscapes(const Function *F) {
     for (const auto &kv : holds)
       for (const auto &c : kv.second) {
         int64_t off;
-        Type *R = rootOf(kv.first);
-        if (!R || !cellOffset(c.first, off) || !pointerCell(R, off, c.second))
+        if (!rootOf(kv.first) || !cellOffset(c.first, off) || !pointerCell(kv.first, off, c.second))
           return false;
       }
     return true;
   };
-  auto ruleUsed = [&](const LoadInst *LI) {
-    std::string s = LI->getFunction()->getName().str();
-    if (const DebugLoc &L = LI->getDebugLoc())
-      s = cleanFile(L->getFilename()) + ":" + std::to_string(L.getLine());
-    typeRuleSites_.insert(s);
+  auto ruleUsed = [&](const LoadInst *LI) { typeRuleSites_.insert(siteText(LI)); };
+  auto copyMet = [&](const LoadInst *LI) { typeRuleCopies_.insert(siteText(LI)); };
+  // The objects a load may read anywhere in: a step by a byte index over an object that is
+  // not an array of bytes (byteStepObjects), which the places above put in the object's
+  // first array of bytes. Such a read is not placed in the object: it may read any of its
+  // cells (C11 6.3.2.3p7), and, for C's type rule, it is a read at an address not placed.
+  std::map<const LoadInst *, std::set<const Value *>> overMemo, pastMemo;
+  auto overOf = [&](const LoadInst *LI) -> const std::set<const Value *> & {
+    auto it = overMemo.find(LI);
+    if (it != overMemo.end())
+      return it->second;
+    std::set<const Value *> &o = overMemo[LI];
+    byteStepObjects(LI->getPointerOperand(), o);
+    return o;
+  };
+  // The places of a load that reads past the member or element its address designates
+  // (pastMember): the comparison of paths does not match its bytes there with the cells
+  // they read, so its bytes are compared as a range of the object instead (every place a
+  // variable index can give: [lowest start, highest start + size)). Its address is placed,
+  // so C's type rule is not used.
+  auto spanOf = [](const Addr &A, int64_t size) {
+    int64_t lo = 0, hi = 0;
+    bool hiKnown = true;
+    for (const Step &st : A.path) {
+      if (st.kind == Step::Any) {
+        if (st.count == 0)
+          hiKnown = false;
+        else
+          hi += (int64_t)(st.count - 1) * st.stride;
+      } else {
+        lo += st.delta;
+        hi += st.delta;
+      }
+    }
+    return std::make_pair(lo, hiKnown && size >= 0 ? hi + size : INT64_MAX);
+  };
+  auto spansMeet = [&](const Addr &A, int64_t asize, const Addr &C, int64_t csize) {
+    auto a = spanOf(A, asize), c = spanOf(C, csize);
+    return a.first < c.second && c.first < a.second;
+  };
+  std::map<const LoadInst *, std::vector<Addr>> pastPlaces;
+  auto pastOf = [&](const LoadInst *LI) -> const std::set<const Value *> & {
+    auto it = pastMemo.find(LI);
+    if (it != pastMemo.end())
+      return it->second;
+    std::set<const Value *> &o = pastMemo[LI];
+    std::vector<Addr> &at = pastPlaces[LI];
+    int64_t lsize = DL.getTypeStoreSize(LI->getType());
+    for (const PV &q : evalPtr(LI->getPointerOperand(), nullptr, B.maxDepth))
+      if (q.isAddr && objOf(q.a) && pastMember(q.a, lsize)) {
+        o.insert(objOf(q.a));
+        at.push_back(q.a);
+      }
+    return o;
+  };
+  // whether a load past its member may read `size` bytes at C in object O
+  auto pastReads = [&](const LoadInst *LI, const Value *O, const Addr &C, int64_t size) {
+    if (!pastOf(LI).count(O))
+      return false;
+    int64_t lsize = DL.getTypeStoreSize(LI->getType());
+    for (const Addr &A : pastPlaces[LI])
+      if (objOf(A) == O && spansMeet(A, lsize, C, size))
+        return true;
+    return false;
+  };
+  // whether a load past its member may read the address of F where O holds it
+  auto pastReadsFn = [&](const LoadInst *LI, const Value *O) {
+    if (!pastOf(LI).count(O))
+      return false;
+    if (holdWhole.count(O))
+      return true;
+    auto h = holds.find(O);
+    if (h != holds.end())
+      for (const auto &c : h->second)
+        if (pastReads(LI, O, c.first, c.second))
+          return true;
+    return false;
+  };
+  // whether O holds the address of F somewhere
+  auto holdsFn = [&](const Value *O) {
+    auto h = holds.find(O);
+    return holdWhole.count(O) || (h != holds.end() && !h->second.empty());
   };
   // Whether a load that is not a pointer may read bytes of a cell that holds the
   // address of F (`holds`, `holdWhole`; a load not placed may read any, but for the
@@ -1203,12 +1359,15 @@ bool Engine::addressEscapes(const Function *F) {
   auto fnBytesRead = [&](const LoadInst *LI) {
     int64_t lsize = DL.getTypeStoreSize(LI->getType());
     bool viaRule = false;
+    int sr = scalarRead(LI);
     for (const PV &q : placesOf(LI)) {
       const Value *O = q.isAddr ? objOf(q.a) : nullptr;
-      if (!O && scalarRead(LI) && fnCellsArePointers()) {
+      if (!O && sr == 1 && fnCellsArePointers()) {
         viaRule = true;
         continue;
       }
+      if (!O && sr == 2 && fnCellsArePointers())
+        copyMet(LI); // the rule would cover a read of C of this type; a copy carries the bytes
       if (!O || holdWhole.count(O))
         return true;
       auto h = holds.find(O);
@@ -1222,6 +1381,22 @@ bool Engine::addressEscapes(const Function *F) {
           return true;
       }
     }
+    // a read past its member over a cell that holds the address
+    for (const Value *O : pastOf(LI))
+      if (pastReadsFn(LI, O))
+        return true;
+    // a byte step over an object that holds the address: any of its cells (as a read not placed)
+    for (const Value *O : overOf(LI)) {
+      if (!holdsFn(O))
+        continue;
+      if (sr == 1 && fnCellsArePointers()) {
+        viaRule = true;
+        continue;
+      }
+      if (sr == 2 && fnCellsArePointers())
+        copyMet(LI);
+      return true;
+    }
     if (viaRule)
       ruleUsed(LI);
     return false;
@@ -1233,7 +1408,8 @@ bool Engine::addressEscapes(const Function *F) {
     std::vector<const Value *> origins;
     PVs at = placesOf(LI);
     int64_t lsize = DL.getTypeStoreSize(LI->getType());
-    bool scalar = scalarRead(LI), viaRule = false;
+    int sr = scalarRead(LI);
+    bool scalar = sr == 1, viaRule = false, copied = false;
     // whether the cells that keep kp are all declared as pointers (C's type rule, above)
     auto keptAsPointer = [&](const KeptPtr &kp) {
       if (const auto *KG = kp.copied ? nullptr : dyn_cast<GlobalVariable>(kp.second)) {
@@ -1244,7 +1420,7 @@ bool Engine::addressEscapes(const Function *F) {
         for (const auto &g : gp)
           if (g.second == kp.first) {
             any = true;
-            if (!pointerCell(KG->getValueType(), g.first, psize))
+            if (!pointerCell(KG, g.first, psize))
               return false;
           }
         return any;
@@ -1252,20 +1428,34 @@ bool Engine::addressEscapes(const Function *F) {
       for (const PV &c : evalPtr(kp.second, nullptr, B.maxDepth)) {
         Addr A = c.a;
         int64_t off;
-        Type *R = c.isAddr && objOf(c.a) ? rootOf(objOf(c.a)) : nullptr;
+        const Value *R = c.isAddr && objOf(c.a) && rootOf(objOf(c.a)) ? objOf(c.a) : nullptr;
         if (!R || (kp.copied && !addOffset(A, kp.off)) || !cellOffset(A, off) ||
             !pointerCell(R, off, kp.copied ? kp.size : psize))
           return false;
       }
       return true;
     };
+    const std::set<const Value *> &over = overOf(LI);
     for (const KeptPtr &kp : kept) {
       if (!keptInto(kp))
         continue;
       bool hit = false;
       // a read not placed: under C's type rule a scalar read that is neither a pointer nor a character
       // does not read a pointer kept in cells declared as pointers
-      bool ruleSkips = scalar && keptAsPointer(kp);
+      bool asPointer = sr != 0 && keptAsPointer(kp);
+      bool ruleSkips = scalar && asPointer;
+      bool copySkipped = sr == 2 && asPointer; // a copy of a type the rule would cover
+      // a byte step over an object that keeps the pointer: any of its cells (as a read not placed)
+      auto overHit = [&](const Value *O) {
+        if (!over.count(O))
+          return false;
+        if (ruleSkips) {
+          viaRule = true;
+          return false;
+        }
+        copied |= copySkipped;
+        return true;
+      };
       if (const auto *KG = kp.copied ? nullptr : dyn_cast<GlobalVariable>(kp.second)) {
         // in the initializer: the places of the pointer there (all of it when not found)
         std::vector<std::pair<int64_t, const Constant *>> gp, mine;
@@ -1273,12 +1463,25 @@ bool Engine::addressEscapes(const Function *F) {
           for (const auto &g : gp)
             if (g.second == kp.first)
               mine.push_back(g);
+        hit |= overHit(KG);
+        // a read past its member over the pointer's place in the initializer (anywhere when not found)
+        if (!hit && pastOf(LI).count(KG)) {
+          if (mine.empty())
+            hit = true;
+          for (const auto &g : mine) {
+            Addr A;
+            hit |= !cellAt(globalBase(KG), g.first, A) || pastReads(LI, KG, A, psize);
+          }
+        }
         for (const PV &q : at) {
+          if (hit)
+            break;
           if (!q.isAddr || !objOf(q.a)) {
             if (ruleSkips) {
               viaRule = true;
               continue;
             }
+            copied |= copySkipped;
             hit = true;
             break;
           }
@@ -1304,12 +1507,17 @@ bool Engine::addressEscapes(const Function *F) {
             hit = true;
             break;
           }
+          if (overHit(objOf(c.a)) || pastReads(LI, objOf(c.a), A, size)) {
+            hit = true;
+            break;
+          }
           for (const PV &q : at) {
             if (!q.isAddr || !objOf(q.a)) {
               if (ruleSkips) {
                 viaRule = true;
                 continue;
               }
+              copied |= copySkipped;
               hit = true;
               break;
             }
@@ -1329,6 +1537,8 @@ bool Engine::addressEscapes(const Function *F) {
     }
     if (viaRule && origins.empty())
       ruleUsed(LI);
+    if (copied)
+      copyMet(LI);
     return origins;
   };
   auto mentionsHolder = [&](const AV &a, auto &self, int depth) -> bool {
@@ -1571,6 +1781,10 @@ bool Engine::addressEscapes(const Function *F) {
             escape("a pointer into a holding object is passed to a function whose definition can be replaced at link time");
             break;
           }
+          if (definedElsewhereToo(*G)) {
+            escape("a pointer into a holding object is passed to a function that another module of the build defines too");
+            break;
+          }
           for (unsigned i = 0; i < CB->arg_size(); ++i)
             if (CB->getArgOperand(i) == P) {
               if (i < G->arg_size())
@@ -1584,12 +1798,56 @@ bool Engine::addressEscapes(const Function *F) {
       }
     }
   }
-  for (const LoadInst *LI : loads)
-    if (!esc && !loadsTaken.count(LI) && mentionsHolder(*eval(LI, nullptr, B.maxDepth), mentionsHolder, 0)) {
+  // A pointer read by a byte step over an object (overOf), or past its member (pastOf), is
+  // placed in neither of the ways above: it may read the address where the object holds it,
+  // or a kept pointer where the object keeps one.
+  auto overKeeps = [&](const LoadInst *LI) {
+    const std::set<const Value *> &over = overOf(LI), &past = pastOf(LI);
+    if (over.empty() && past.empty())
+      return false;
+    for (const KeptPtr &kp : kept) {
+      if (!keptInto(kp))
+        continue;
+      if (const auto *KG = kp.copied ? nullptr : dyn_cast<GlobalVariable>(kp.second)) {
+        if (over.count(KG) || past.count(KG))
+          return true; // (anywhere in the initializer)
+        continue;
+      }
+      for (const PV &c : evalPtr(kp.second, nullptr, B.maxDepth)) {
+        Addr A = c.a;
+        if (!c.isAddr || !objOf(c.a) || over.count(objOf(c.a)) || (kp.copied && !addOffset(A, kp.off)) ||
+            pastReads(LI, objOf(c.a), A, kp.copied ? kp.size : psize))
+          return true;
+      }
+    }
+    return false;
+  };
+  // A pointer read from an object that may hold the address anywhere (holdWhole: a cell not placed) may
+  // read it: Pass 4 does not index that cell where the read is, so the read's value does not show it.
+  auto readsHeldWhole = [&](const LoadInst *LI) {
+    if (holdWhole.empty())
+      return false;
+    for (const PV &q : placesOf(LI))
+      if (q.isAddr && objOf(q.a) && holdWhole.count(objOf(q.a)))
+        return true;
+    return false;
+  };
+  for (const LoadInst *LI : loads) {
+    if (!esc && !fnTaken.count(LI) &&
+        (std::any_of(overOf(LI).begin(), overOf(LI).end(), [&](const Value *O) { return holdsFn(O); }) ||
+         std::any_of(pastOf(LI).begin(), pastOf(LI).end(), [&](const Value *O) { return pastReadsFn(LI, O); }) ||
+         readsHeldWhole(LI))) {
+      fnTaken.insert(LI);
+      carrier(LI);
+      again = true;
+    }
+    if (!esc && !loadsTaken.count(LI) &&
+        (mentionsHolder(*eval(LI, nullptr, B.maxDepth), mentionsHolder, 0) || overKeeps(LI))) {
       loadsTaken.insert(LI);
       pointer(LI);
       again = true;
     }
+  }
   // The address (or some of its bytes) read as an integer, a byte, a floating value
   // or a vector from a cell that holds it is a carrier like a pointer read from there
   // (a byte-wise copy of the address, for one). Checked again when the worklists are
@@ -1847,17 +2105,304 @@ bool Engine::addressEscapes(const Function *F) {
   return esc;
 }
 
+// The objects of the module a pointer may point into (collectUnplacedWrites), followed
+// back through offsets, casts, phis and selects; from a parameter to the arguments of
+// the module's calls of its function (and of every call through a pointer with as many
+// arguments, when its address is taken); from a call of a function of the module to
+// the pointers it returns. A pointer read from memory, made from an integer, returned
+// by a function with no code in the module or by a call through a pointer, and a
+// parameter of a function other modules may call (their pointers) may point into an
+// object whose address is kept in memory, converted to an integer or given to another
+// module: `anywhere`. Nothing is cut: each value is met once, so a chain of calls of
+// any length is followed (a parameter cut at the depth bound stands for the module's
+// own callers, which are followed here).
+const std::vector<const CallBase *> &Engine::callsThroughPointers() {
+  if (!viaPointerListed_) {
+    viaPointerListed_ = true;
+    for (const Function &G : M)
+      if (!G.isDeclaration())
+        for (const Instruction &I : instructions(G))
+          if (const auto *CB = dyn_cast<CallBase>(&I); CB && !isa<IntrinsicInst>(CB) && !calleeOf(CB) && !CB->isInlineAsm())
+            viaPointerCalls_.push_back(CB);
+  }
+  return viaPointerCalls_;
+}
+
+void Engine::pointerObjects(const Value *P, std::set<const Value *> &objs, bool &anywhere) {
+  std::vector<const Value *> work{P};
+  std::set<const Value *> seen;
+  while (!work.empty()) {
+    const Value *V = work.back();
+    work.pop_back();
+    if (!seen.insert(V).second)
+      continue;
+    if (isa<GlobalVariable>(V) || isa<AllocaInst>(V)) {
+      objs.insert(V);
+    } else if (isa<ConstantPointerNull>(V) || isa<UndefValue>(V) || isa<Function>(V)) {
+      continue;
+    } else if (const auto *GA = dyn_cast<GlobalAlias>(V)) {
+      work.push_back(GA->getAliasee());
+    } else if (const auto *G = dyn_cast<GEPOperator>(V)) {
+      work.push_back(G->getPointerOperand());
+    } else if (isa<BitCastOperator>(V) || isa<AddrSpaceCastOperator>(V) || isa<FreezeInst>(V)) {
+      work.push_back(cast<User>(V)->getOperand(0));
+    } else if (const auto *PN = dyn_cast<PHINode>(V)) {
+      for (const Value *In : PN->incoming_values())
+        work.push_back(In);
+    } else if (const auto *SL = dyn_cast<SelectInst>(V)) {
+      work.push_back(SL->getTrueValue());
+      work.push_back(SL->getFalseValue());
+    } else if (const auto *A = dyn_cast<Argument>(V)) {
+      const Function *F = A->getParent();
+      unsigned i = A->getArgNo();
+      for (const Use &U : F->uses())
+        if (const auto *CB = dyn_cast<CallBase>(U.getUser()); CB && CB->isCallee(&U) && i < CB->arg_size())
+          work.push_back(CB->getArgOperand(i));
+      if (F->hasAddressTaken())
+        for (const CallBase *CB : callsThroughPointers())
+          if (i < CB->arg_size() && (CB->arg_size() == F->arg_size() || F->isVarArg()))
+            work.push_back(CB->getArgOperand(i));
+      if (open.count(F))
+        anywhere = true; // other modules' callers
+    } else if (const auto *CB = dyn_cast<CallBase>(V)) {
+      const Function *G = calleeOf(CB);
+      if (G && !G->isDeclaration()) {
+        for (const BasicBlock &BB : *G)
+          if (const auto *RI = dyn_cast<ReturnInst>(BB.getTerminator()); RI && RI->getReturnValue())
+            work.push_back(RI->getReturnValue());
+      } else {
+        anywhere = true;
+      }
+    } else {
+      anywhere = true; // read from memory, made from an integer, ...
+    }
+  }
+}
+
+// Byte arithmetic over an object that is not an array of bytes (collectUnplacedWrites,
+// and the reads of the escape judgment): the objects the pointer D may step over by a
+// byte index not constant. A pointer to a character type may step over every byte of
+// the object it designates (C11 6.3.2.3p7), but Pass 4 places such a step in the first
+// array of bytes the object starts with, or does not place it (`(uint8 *)&G + i` is
+// indexed as G's first byte array, element i). Found on D's way back through offsets,
+// casts, phis and selects, from a parameter to the arguments of the module's calls of
+// its function (and of every call through a pointer with as many arguments, when its
+// address is taken), and from a call of a function of the module to the pointers it
+// returns (as pointerObjects): each step by one byte with an index not constant, and
+// each pointer a loop advances by bytes (a phi that comes back to itself through a step by
+// one byte: the constant step repeated), whose start (before steps by a constant number of
+// bytes) is an address in an object designating something other than a byte of an array of
+// bytes. A pointer read from memory is not followed (a write through it is not placed
+// anyway: collectUnplacedWrites).
+void Engine::byteStepObjects(const Value *D, std::set<const Value *> &over) {
+  auto byteStep = [&](const GEPOperator *G) {
+    Type *st = G->getSourceElementType();
+    return G->getNumIndices() == 1 && st->isSized() && DL.getTypeAllocSize(st) == 1;
+  };
+  // the objects a step starting at R may walk over: R (before steps by a constant number of
+  // bytes) designates something other than a byte of an array of bytes
+  auto startOver = [&](const Value *R) {
+    for (std::set<const Value *> back; back.insert(R).second;) { // (an operand may refer to itself in dead code)
+      const auto *C = dyn_cast<GEPOperator>(R);
+      if (C && byteStep(C) && isa<ConstantInt>(C->idx_begin()->get()))
+        R = C->getPointerOperand();
+      else if (isa<BitCastOperator>(R) || isa<AddrSpaceCastOperator>(R))
+        R = cast<User>(R)->getOperand(0);
+      else
+        break;
+    }
+    for (const PV &p : evalPtr(R, nullptr, B.maxDepth)) {
+      if (!p.isAddr)
+        continue;
+      const PBase &b = *p.a.base;
+      const Value *O = b.kind == PBase::Global ? (const Value *)b.gv : b.kind == PBase::Local ? (const Value *)b.ai : nullptr;
+      if (!O || (isa<GlobalVariable>(O) && cast<GlobalVariable>(O)->isConstant()))
+        continue;
+      Type *t = p.a.curTy;
+      bool byteArray = t && ((t->isArrayTy() && DL.getTypeAllocSize(t->getArrayElementType()) == 1) ||
+                             (t->isSized() && DL.getTypeAllocSize(t) == 1 && !p.a.path.empty() &&
+                              (p.a.path.back().kind == Step::Index || p.a.path.back().kind == Step::Any) &&
+                              p.a.path.back().stride == 1));
+      if (!byteArray)
+        over.insert(O);
+    }
+  };
+  // Whether V comes back to the phi PN through offsets, casts, selects and phis with a step
+  // by one byte on the way (a pointer a loop advances by bytes: `*q++`, `q += n`; a constant
+  // step repeated by the loop is a step by an index not constant).
+  auto loopsBack = [&](const Value *V, const PHINode *PN) {
+    std::vector<std::pair<const Value *, bool>> w{{V, false}};
+    std::set<std::pair<const Value *, bool>> met;
+    while (!w.empty()) {
+      auto [X, stepped] = w.back();
+      w.pop_back();
+      if (X == PN) {
+        if (stepped)
+          return true;
+        continue;
+      }
+      if (!met.insert({X, stepped}).second)
+        continue;
+      if (const auto *G = dyn_cast<GEPOperator>(X))
+        w.push_back({G->getPointerOperand(), stepped || byteStep(G)});
+      else if (isa<BitCastOperator>(X) || isa<AddrSpaceCastOperator>(X) || isa<FreezeInst>(X))
+        w.push_back({cast<User>(X)->getOperand(0), stepped});
+      else if (const auto *SL = dyn_cast<SelectInst>(X)) {
+        w.push_back({SL->getTrueValue(), stepped});
+        w.push_back({SL->getFalseValue(), stepped});
+      } else if (const auto *P2 = dyn_cast<PHINode>(X)) {
+        for (const Value *In : P2->incoming_values())
+          w.push_back({In, stepped});
+      }
+    }
+    return false;
+  };
+  std::vector<const Value *> work{D};
+  std::set<const Value *> seen;
+  while (!work.empty()) {
+    const Value *V = work.back();
+    work.pop_back();
+    if (!seen.insert(V).second)
+      continue;
+    if (const auto *PN = dyn_cast<PHINode>(V)) {
+      // a pointer a loop advances by bytes: it steps from each start (an incoming value that
+      // does not come back to the phi) by an index not constant
+      std::vector<const Value *> starts;
+      bool loop = false;
+      for (const Value *In : PN->incoming_values()) {
+        if (loopsBack(In, PN))
+          loop = true;
+        else
+          starts.push_back(In);
+        work.push_back(In);
+      }
+      if (loop)
+        for (const Value *S : starts)
+          startOver(S);
+      continue;
+    }
+    if (const auto *SL = dyn_cast<SelectInst>(V)) {
+      work.push_back(SL->getTrueValue());
+      work.push_back(SL->getFalseValue());
+      continue;
+    }
+    if (isa<BitCastOperator>(V) || isa<AddrSpaceCastOperator>(V) || isa<FreezeInst>(V)) {
+      work.push_back(cast<User>(V)->getOperand(0));
+      continue;
+    }
+    if (const auto *GA = dyn_cast<GlobalAlias>(V)) {
+      work.push_back(GA->getAliasee());
+      continue;
+    }
+    if (const auto *A = dyn_cast<Argument>(V)) {
+      const Function *F = A->getParent();
+      unsigned i = A->getArgNo();
+      for (const Use &U : F->uses())
+        if (const auto *CB = dyn_cast<CallBase>(U.getUser()); CB && CB->isCallee(&U) && i < CB->arg_size())
+          work.push_back(CB->getArgOperand(i));
+      if (F->hasAddressTaken())
+        for (const CallBase *CB : callsThroughPointers())
+          if (i < CB->arg_size() && (CB->arg_size() == F->arg_size() || F->isVarArg()))
+            work.push_back(CB->getArgOperand(i));
+      continue;
+    }
+    if (const auto *CB = dyn_cast<CallBase>(V)) {
+      if (const Function *G = calleeOf(CB); G && !G->isDeclaration())
+        for (const BasicBlock &BB : *G)
+          if (const auto *RI = dyn_cast<ReturnInst>(BB.getTerminator()); RI && RI->getReturnValue())
+            work.push_back(RI->getReturnValue());
+      continue;
+    }
+    const auto *G = dyn_cast<GEPOperator>(V);
+    if (!G)
+      continue;
+    work.push_back(G->getPointerOperand());
+    if (!byteStep(G) || isa<ConstantInt>(G->idx_begin()->get()))
+      continue;
+    startOver(G->getPointerOperand());
+  }
+}
+
+// Whether `size` bytes at A run past the member or array element its path designates
+// (collectUnplacedWrites, and the reads of the escape judgment). Pass 4 compares a write's
+// path with a read's step by step when either has a variable index (relation): at the
+// first step where they differ, two members or two elements do not overlap. So the bytes
+// of a write of known size beyond the member it starts in (`memset(&G.Count, c, 64)`), or
+// beyond the element (a copy of two rows into row 1), are not matched with the reads of
+// the cells they reach. The innermost member or element is followed on the object's type;
+// a member's room runs to the next member (its padding included). A trailing first element
+// is not a step of its own (an array and its first element have the same address: a copy
+// of the whole array through it stays in the array). A path the type does not follow (a
+// byte offset step) is left to relation, which takes a difference there as overlapping.
+// A negative size (a copy, fill or string of a length not known) may run past whatever A
+// designates short of the whole object.
+bool Engine::pastMember(const Addr &A, int64_t size) const {
+  if (size == 0 || !A.base)
+    return false;
+  const PBase &b = *A.base;
+  Type *T = b.kind == PBase::Global ? b.gv->getValueType() : b.kind == PBase::Local ? b.ai->getAllocatedType() : nullptr;
+  if (!T || !T->isSized())
+    return false;
+  if (indexOutside(A))
+    return true; // a constant index outside its array: its bytes are elsewhere in the object
+  size_t n = A.path.size();
+  while (n > 0 && A.path[n - 1].kind == Step::Index && A.path[n - 1].n == 0)
+    --n;
+  if (n == 0)
+    return false; // the whole object
+  if (size < 0)
+    return true; // a length not known: it may run past what the address designates
+  int64_t lo = 0, end = (int64_t)DL.getTypeAllocSize(T);
+  for (size_t i = 0; i < n; ++i) {
+    const Step &st = A.path[i];
+    if (st.kind == Step::Field) {
+      auto *ST = dyn_cast<StructType>(T);
+      if (!ST || st.n < 0 || (uint64_t)st.n >= ST->getNumElements())
+        return false;
+      const StructLayout *SL = DL.getStructLayout(ST);
+      int64_t base = lo;
+      lo = base + (int64_t)SL->getElementOffset(st.n);
+      end = base + (int64_t)((uint64_t)st.n + 1 < ST->getNumElements() ? SL->getElementOffset(st.n + 1)
+                                                                        : SL->getSizeInBytes());
+      if (end < lo + (int64_t)DL.getTypeAllocSize(ST->getElementType(st.n)))
+        end = lo + (int64_t)DL.getTypeAllocSize(ST->getElementType(st.n)); // (a union: members at one place)
+      T = ST->getElementType(st.n);
+    } else if (st.kind == Step::Index || st.kind == Step::Any) {
+      auto *AT = dyn_cast<ArrayType>(T);
+      if (!AT)
+        return false;
+      int64_t es = (int64_t)DL.getTypeAllocSize(AT->getElementType());
+      int64_t k = st.kind == Step::Index ? st.n : (int64_t)AT->getNumElements() - 1; // a variable index: the last element
+      lo += k * es;
+      end = lo + es;
+      T = AT->getElementType();
+    } else {
+      return false;
+    }
+    if (!T->isSized())
+      return false;
+  }
+  return lo + size > end;
+}
+
 // Writes the analysis does not place (UnplacedWrites, engine.h; item 4 of the known
-// gaps in design.md 3.10). A destination alternative is placed when it is an
-// address in an object of the module (indexed under it), null, a parameter
-// alternative that stands for other modules' callers (their pointers do not point
-// into the module's objects but through members given to them, under the
-// member-extent assumption), a pointer another module returns, or a pointer read
-// from memory (indexed under the cell it was read from: a gap of its own, design.md
-// 3.10, not this one). Any other alternative (pointer arithmetic not read, a
-// pointer made from an integer, the result of a call through a pointer: the
-// alternatives Pass 4 does not index; a parameter or call cut at the depth bound:
-// indexed under the parameter or call, not under the object) is not placed.
+// gaps in design.md 3.10): every write of the index (writeDsts_: stores, copies and
+// fills, library and model writes, and the writes of calls to functions with no code
+// in the module or through a pointer not bound, through their pointer arguments). A
+// destination alternative is placed when it is an address in an object of the module
+// (indexed under it), null, a parameter alternative that stands for other modules'
+// callers (their pointers do not point into the module's objects but through members
+// given to them, under the member-extent assumption), or a pointer another module
+// returns. Any other alternative (pointer arithmetic not read, a pointer made from an
+// integer, the result of a call through a pointer: the alternatives Pass 4 does not
+// index; a parameter or call cut at the depth bound: indexed under the parameter or
+// call, not under the object; a pointer read from memory: indexed under the cell it was
+// read from, not under the object it points into, counted in throughLoaded) is not
+// placed; the objects it may hit are found by pointerObjects (a pointer read from memory
+// may point into any object whose address is kept in memory: `anywhere`). A step by a
+// byte index over an object that is not an array of bytes is not placed in that object
+// either (byteStepObjects), nor are the bytes of a write of known size past the member or
+// element its address designates (pastMember: Pass 4 does not match them).
 void Engine::collectUnplacedWrites() {
   unplaced = UnplacedWrites();
   auto siteText = [](const Instruction *I) {
@@ -1866,15 +2411,48 @@ void Engine::collectUnplacedWrites() {
       s = cleanFile(L->getFilename()) + ":" + std::to_string(L.getLine());
     return s;
   };
-  auto check = [&](const Instruction *I, const Value *D) {
-    bool notPlaced = false;
-    for (const PV &p : evalPtr(D, nullptr, B.maxDepth)) {
+  // writes of a known size past the member or element they start in (pastMember), and copies,
+  // fills and strings of a length not known into less than a whole object, by instruction
+  std::map<const Instruction *, std::set<const Value *>> past;
+  std::set<const Instruction *> lengthUnknown, outsideIdx;
+  for (const auto &kv : windex)
+    for (const WEvent &E : kv.second) {
+      const PBase &b = *E.dst.base;
+      const Value *O = b.kind == PBase::Global ? (const Value *)b.gv : b.kind == PBase::Local ? (const Value *)b.ai : nullptr;
+      if (!E.inst || !O || !E.only.empty() || (isa<GlobalVariable>(O) && cast<GlobalVariable>(O)->isConstant()))
+        continue;
+      bool lengthWrite = E.kind == WEvent::Copy || E.kind == WEvent::Memset || E.kind == WEvent::Fmt ||
+                         E.kind == WEvent::BoundedString;
+      // an address at a constant index outside its array (indexOutside): its bytes are not where its path
+      // says, whatever writes there
+      bool outside = indexOutside(E.dst);
+      if (E.size < 0 && !lengthWrite && !outside)
+        continue; // a store, a model API's out argument or a call given the address: its own extent
+      if (outside || pastMember(E.dst, E.size)) {
+        past[E.inst].insert(O);
+        if (outside)
+          outsideIdx.insert(E.inst);
+        else if (E.size < 0)
+          lengthUnknown.insert(E.inst);
+      }
+    }
+  std::set<std::pair<const Instruction *, const Value *>> done;
+  for (const WriteDst &w : writeDsts_) {
+    if (!w.inst || !done.insert({w.inst, w.ptr}).second)
+      continue;
+    bool notPlaced = false, loaded = false;
+    for (const PV &p : evalPtr(w.ptr, nullptr, B.maxDepth)) {
       if (!p.isAddr) {
-        notPlaced |= !(p.other && p.other->k == AV::Int && p.other->v == 0);
+        // null writes nothing; a function's address designates code, not an object of the module
+        notPlaced |= !(p.other && ((p.other->k == AV::Int && p.other->v == 0) || p.other->k == AV::Fn));
         continue;
       }
       const PBase &b = *p.a.base;
-      if (b.kind == PBase::Global || b.kind == PBase::Local || b.kind == PBase::Deref)
+      if (b.kind == PBase::Deref) {
+        loaded = notPlaced = true; // indexed under the cell the pointer was read from
+        continue;
+      }
+      if (b.kind == PBase::Global || b.kind == PBase::Local)
         continue;
       if (b.kind == PBase::Param && b.cut.empty())
         continue;
@@ -1883,34 +2461,35 @@ void Engine::collectUnplacedWrites() {
         continue;
       notPlaced = true;
     }
-    if (!notPlaced)
-      return;
+    std::set<const Value *> objs;
+    byteStepObjects(w.ptr, objs);
+    bool overObject = !objs.empty(), anywhere = false, pastOne = false;
+    if (auto pm = past.find(w.inst); pm != past.end() && done.count({w.inst, nullptr}) == 0) {
+      done.insert({w.inst, nullptr}); // (counted once per instruction)
+      objs.insert(pm->second.begin(), pm->second.end());
+      pastOne = true;
+    }
+    if (!notPlaced && !overObject && !pastOne)
+      continue;
     ++unplaced.writes;
-    SmallVector<const Value *, 4> objs;
-    getUnderlyingObjects(D, objs);
+    unplaced.byCalls += w.call;
+    unplaced.byteSteps += overObject;
+    unplaced.throughLoaded += loaded;
+    unplaced.pastMember += pastOne && !lengthUnknown.count(w.inst) && !outsideIdx.count(w.inst);
+    unplaced.lengthNotKnown += pastOne && lengthUnknown.count(w.inst) && !outsideIdx.count(w.inst);
+    unplaced.outsideArray += pastOne && outsideIdx.count(w.inst);
+    if (notPlaced)
+      pointerObjects(w.ptr, objs, anywhere);
+    anywhere |= loaded; // a pointer read from memory: into any object whose address is kept there
+    std::string site = siteText(w.inst);
     for (const Value *O : objs) {
       const auto *GV = dyn_cast<GlobalVariable>(O);
       if (GV && GV->isConstant())
         continue; // nothing writes a constant
-      if (GV || isa<AllocaInst>(O))
-        unplaced.objects[O].push_back(siteText(I));
-      else if (!isa<ConstantPointerNull>(O))
-        unplaced.anywhere.push_back(siteText(I));
+      unplaced.objects[O].push_back(site);
     }
-  };
-  for (const Function &F : M) {
-    if (F.isDeclaration())
-      continue;
-    for (const Instruction &I : instructions(F)) {
-      if (const auto *SI = dyn_cast<StoreInst>(&I))
-        check(SI, SI->getPointerOperand());
-      else if (const auto *MI = dyn_cast<MemIntrinsic>(&I))
-        check(MI, MI->getRawDest());
-      else if (const auto *CB = dyn_cast<CallBase>(&I))
-        if (const Function *G = calleeOf(CB); G && G->isDeclaration())
-          if (const LibFn *L = findLibFn(G->getName()); L && L->dst >= 0 && (unsigned)L->dst < CB->arg_size())
-            check(CB, CB->getArgOperand(L->dst));
-    }
+    if (anywhere)
+      unplaced.anywhere.push_back(site);
   }
 }
 
@@ -1943,11 +2522,12 @@ bool Engine::messageSizeShown(const CallBase *CB, const Addr &H, int64_t &size, 
     why = "the size field is outside the object";
     return false;
   }
-  std::vector<Step> hp = canonPath(H.path);
-  int64_t top = !hp.empty() && hp[0].kind == Step::Field ? hp[0].n : -1;
+  // the top-level member that holds the message (by its byte distance from the object)
+  std::set<unsigned> tops;
+  bool one = topMembers(H, tops);
   if (b.kind == PBase::Global) {
     const Kept &k = keptMembers(b.gv);
-    if (k.whole || top < 0 || k.fields.count((unsigned)top)) {
+    if (k.whole || !one || std::any_of(tops.begin(), tops.end(), [&](unsigned m) { return k.fields.count(m) > 0; })) {
       why = "addresses into the message's member are kept in memory (writes through them are not placed)";
       return false;
     }
@@ -1955,7 +2535,8 @@ bool Engine::messageSizeShown(const CallBase *CB, const Addr &H, int64_t &size, 
     why = "the address of the message's object is kept in memory (writes through it are not placed)";
     return false;
   }
-  if (unplacedMayHit(O, top)) {
+  if (!one ? unplacedMayHit(O, -1)
+           : std::any_of(tops.begin(), tops.end(), [&](unsigned m) { return unplacedMayHit(O, (int64_t)m); })) {
     why = "a write the analysis does not place may hit the size field";
     return false;
   }
@@ -2098,7 +2679,8 @@ Engine::Bindings Engine::decideIndirect(bool count) {
       AVp t = eval(CB->getCalledOperand(), nullptr, B.maxDepth);
       scanTarget(*t, CB, st.ts, 0);
       bool setAside = st.ts.outside || st.ts.extent;
-      st.resolved = !st.ts.notAFunction && !st.ts.fns.empty() && (indirectRule == "module" || !setAside);
+      st.resolved = !st.ts.notAFunction && !st.ts.fns.empty() && (indirectRule == "module" || !setAside) &&
+                    !st.ts.readOutside;
       // a write the analysis does not place may change the cells the target is read from
       for (const auto &o : st.ts.objs)
         if (unplacedMayHit(o.first, o.second)) {
@@ -2117,6 +2699,7 @@ Engine::Bindings Engine::decideIndirect(bool count) {
   knownTargets_.clear();
   lastEscaped_.clear();
   typeRuleSites_.clear();
+  typeRuleCopies_.clear();
   distanceEscapes.clear(); // counted for the index the decision is made on (the last one is the one used)
   for (const Site &st : sites) {
     if (!st.resolved || st.ts.outside || st.ts.extent)
@@ -2188,6 +2771,8 @@ Engine::Bindings Engine::decideIndirect(bool count) {
         ++ind.unknownExtent;
       if (st.notPlaced)
         ++ind.writesNotPlaced;
+      if (st.ts.readOutside)
+        ++ind.readOutside;
     }
     if (!st.resolved) {
       if (count)

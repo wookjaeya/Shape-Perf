@@ -96,3 +96,27 @@ void ShowAddrString(uint32 *C)
     snprintf(Buf, sizeof(Buf), "%s", (const char *)(unsigned long)C); /* read through by %s */
     CFE_EVS_SendEvent(1, 2, "%s", Buf);
 }
+
+/* the function stores the address of its stack object itself (the object leaves the function's sight) */
+Txn_t       *LastTxn;
+CFE_Status_t SendKeepDirect(const void *MsgPtr)
+{
+    Txn_t Txn;
+    TxnInit(&Txn, MsgPtr);
+    LastTxn = &Txn;
+    TxnReport(&Txn);
+    return 0;
+}
+/* the stack object is given to a helper that copies its bytes out */
+Txn_t       TxnCopy;
+static void CopyTxn(const Txn_t *T)
+{
+    memcpy(&TxnCopy, T, sizeof(*T));
+}
+CFE_Status_t SendCopyOut(const void *MsgPtr)
+{
+    Txn_t Txn;
+    TxnInit(&Txn, MsgPtr);
+    CopyTxn(&Txn);
+    return 0;
+}

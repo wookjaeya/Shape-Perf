@@ -962,24 +962,38 @@ void Engine::emitParams(std::string &o, const std::vector<std::string> &passes) 
   o += ",\"writers_of_unknown_extent\":" + std::to_string(ind.unknownExtent);
   o += ",\"own_argument_written_and_not_every_target_bound\":" + std::to_string(ind.selfNotBound);
   o += ",\"no_target_can_be_bound\":" + std::to_string(ind.noTargetBound);
-  o += ",\"writes_not_placed\":" + std::to_string(ind.writesNotPlaced) + "}";
+  o += ",\"writes_not_placed\":" + std::to_string(ind.writesNotPlaced);
+  o += ",\"target_read_outside_array\":" + std::to_string(ind.readOutside) + "}";
   // writes the analysis does not place (design.md 3.12): their number, the objects they are derived from
-  // (with the sites) and the sites of those through pointers whose object is not known
+  // (with the sites), the sites of those through pointers whose object is not known, how many are made by
+  // calls given the address, how many step by a byte index over an object, how many go through a pointer
+  // read from memory and how many run past the member or element their address designates
   o += ",\"unplaced_writes\":{\"writes\":" + std::to_string(unplaced.writes) + ",\"objects\":{";
   {
-    bool f = true;
+    // by name (the map is keyed by the object's address, whose order differs from run to run)
+    std::map<std::string, uint64_t> byName;
     for (const auto &kv : unplaced.objects) {
-      if (!f)
-        o += ",";
-      f = false;
       std::string name = kv.first->hasName() ? kv.first->getName().str() : std::string("?");
       if (const auto *AI = dyn_cast<AllocaInst>(kv.first))
         if (auto it = locals.find(AI); it != locals.end())
           name = it->second.text;
-      jsonStr(o, name);
-      o += ":" + std::to_string(kv.second.size());
+      byName[name] += kv.second.size();
     }
-    o += "},\"through_pointers_not_known\":" + std::to_string(unplaced.anywhere.size()) + "}";
+    bool f = true;
+    for (const auto &[name, n] : byName) {
+      if (!f)
+        o += ",";
+      f = false;
+      jsonStr(o, name);
+      o += ":" + std::to_string(n);
+    }
+    o += "},\"through_pointers_not_known\":" + std::to_string(unplaced.anywhere.size());
+    o += ",\"by_calls\":" + std::to_string(unplaced.byCalls);
+    o += ",\"byte_steps_over_objects\":" + std::to_string(unplaced.byteSteps);
+    o += ",\"through_loaded_pointers\":" + std::to_string(unplaced.throughLoaded);
+    o += ",\"past_member\":" + std::to_string(unplaced.pastMember);
+    o += ",\"length_not_known\":" + std::to_string(unplaced.lengthNotKnown);
+    o += ",\"index_outside_array\":" + std::to_string(unplaced.outsideArray) + "}";
   }
   o += ",\"alternatives_set_aside\":" + std::to_string(ind.setAside);
   o += ",\"arity_mismatch\":" + std::to_string(ind.arity);
@@ -1027,8 +1041,7 @@ void Engine::emitParams(std::string &o, const std::vector<std::string> &passes) 
   // that receive the address of a member, for write extents and for the escape judgment
   {
     std::map<std::string, uint64_t> whyNot;
-    uint64_t applied = 0, visible = 0, violated = 0, handoffs = 0, printOnly = 0, sizeNotKnown = 0, msgSized = 0,
-             formatOnly = 0;
+    uint64_t applied = 0, visible = 0, violated = 0, handoffs = 0, printOnly = 0, msgSized = 0, formatOnly = 0;
     std::string list, vlist, nlist;
     auto entry = [&](std::string &l, const MemberUse &u) {
       if (!l.empty())
@@ -1064,8 +1077,6 @@ void Engine::emitParams(std::string &o, const std::vector<std::string> &passes) 
           l += ",\"member_offset\":" + std::to_string(pathOff(u.member));
         l += ",\"member_bytes\":" + std::to_string(u.bytes);
         l += std::string(",\"callee_in_build\":") + (u.visible ? "true" : "false");
-        if (u.sizeNotKnown)
-          l += ",\"extent_size_not_known\":true";
         if (u.messageSize >= 0) {
           // the callee copies as many bytes of the message as its header gives; the size shown (G2)
           l += ",\"message_size\":" + std::to_string(u.messageSize) + ",\"message_size_set_by\":";
@@ -1127,7 +1138,6 @@ void Engine::emitParams(std::string &o, const std::vector<std::string> &passes) 
         visible += u.visible;
         handoffs += !u.unsummarised.empty();
         printOnly += !u.printed.empty();
-        sizeNotKnown += u.sizeNotKnown;
         msgSized += u.messageSize >= 0;
         formatOnly += !u.formatted.empty();
         entry(list, u);
@@ -1149,9 +1159,6 @@ void Engine::emitParams(std::string &o, const std::vector<std::string> &passes) 
     o += ",\"violated\":" + std::to_string(violated);
     // applied with a callee that converts the address to an integer it only prints
     o += ",\"applied_with_print_only_conversions\":" + std::to_string(printOnly);
-    // applied to a callee with no code in the build whose extent the model gives by a size argument that is
-    // not a constant at the call (design.md 5)
-    o += ",\"applied_with_extent_size_not_known\":" + std::to_string(sizeNotKnown);
     // applied with the copies of copies_by_size taken as [0, the message size shown at the call) (G2)
     o += ",\"applied_with_message_size\":" + std::to_string(msgSized);
     // applied with a callee that formats the address as an integer into a buffer it only prints (G3)
@@ -1248,9 +1255,13 @@ void Engine::emitParams(std::string &o, const std::vector<std::string> &passes) 
       return l + "]";
     };
     o += ",\"type_rule\":{\"reads\":" + std::to_string(typeRuleSites_.size()) + ",\"sites\":" + list(typeRuleSites_);
+    // loads of such a type the rule does not cover: bytes a copy moved, a structure passed in registers
+    o += ",\"copies\":" + std::to_string(typeRuleCopies_.size()) + ",\"copy_sites\":" + list(typeRuleCopies_);
     if (distanceRerun)
       o += ",\"discarded_pass_reads\":" + std::to_string(discardedTypeRule.size()) +
-           ",\"discarded_pass_sites\":" + list(discardedTypeRule);
+           ",\"discarded_pass_sites\":" + list(discardedTypeRule) +
+           ",\"discarded_pass_copies\":" + std::to_string(discardedTypeRuleCopies.size()) +
+           ",\"discarded_pass_copy_sites\":" + list(discardedTypeRuleCopies);
     o += "}";
   }
   // the build's closed world (design.md 3.12)

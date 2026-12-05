@@ -248,8 +248,11 @@ def main() -> int:
     hits = collections.Counter()
     args_cut = collections.Counter()
     rules = collections.Counter()
-    type_rule = {"reads": 0, "sites": [], "discarded_pass_reads": 0, "discarded_pass_sites": []}
-    unplaced = {"writes": 0, "objects": [], "through_pointers_not_known": 0}
+    type_rule = {"reads": 0, "sites": [], "copies": 0, "copy_sites": [], "discarded_pass_reads": 0,
+                 "discarded_pass_sites": [], "discarded_pass_copies": 0, "discarded_pass_copy_sites": []}
+    unplaced = {"writes": 0, "objects": [], "through_pointers_not_known": 0, "by_calls": 0,
+                "byte_steps_over_objects": 0, "through_loaded_pointers": 0, "past_member": 0,
+                "length_not_known": 0, "index_outside_array": 0}
     n_args = 0
     params = None
     closed = {"modules_known": 0, "external_definitions": 0, "treated_as_internal": 0, "decided_by_it": [],
@@ -271,8 +274,9 @@ def main() -> int:
         for k, v in d["params"].get("indirect_calls", {}).items():
             if k == "unplaced_writes":
                 # writes the analysis does not place (design.md 3.12): summed apart, with the objects they hit
-                unplaced["writes"] += v.get("writes", 0)
-                unplaced["through_pointers_not_known"] += v.get("through_pointers_not_known", 0)
+                for k2 in ("writes", "through_pointers_not_known", "by_calls", "byte_steps_over_objects",
+                           "through_loaded_pointers", "past_member", "length_not_known", "index_outside_array"):
+                    unplaced[k2] += v.get(k2, 0)
                 unplaced["objects"] += [f"{m['name']}:{o}" for o in sorted(v.get("objects") or {})]
                 continue
             if isinstance(v, dict) and all(isinstance(v2, int) for v2 in v.values()):
@@ -283,10 +287,10 @@ def main() -> int:
             elif k != "index_passes":
                 rules[f"indirect_calls.{k}"] += v
         tr = d["params"].get("type_rule") or {}
-        type_rule["reads"] += tr.get("reads", 0)
-        type_rule["sites"] += [f"{m['name']}:{s}" for s in tr.get("sites") or []]
-        type_rule["discarded_pass_reads"] += tr.get("discarded_pass_reads", 0)
-        type_rule["discarded_pass_sites"] += [f"{m['name']}:{s}" for s in tr.get("discarded_pass_sites") or []]
+        for k2 in ("reads", "copies", "discarded_pass_reads", "discarded_pass_copies"):
+            type_rule[k2] += tr.get(k2, 0)
+        for k2 in ("sites", "copy_sites", "discarded_pass_sites", "discarded_pass_copy_sites"):
+            type_rule[k2] += [f"{m['name']}:{s}" for s in tr.get(k2) or []]
         cw = d["params"].get("closed_world") or {}
         if cw.get("known"):
             closed["modules_known"] += 1

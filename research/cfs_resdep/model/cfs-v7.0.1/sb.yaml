@@ -1062,15 +1062,17 @@ apis:
 # The extractor uses an entry of copies_by_size at a call only when the size field of the message passed is shown
 # to be set by set_by calls of the module with a constant size and written by nothing else.
 message_size:
-  field: {offset: 4, bytes: 2}
+  field: {offset: 4, bytes: 2, member: Length}
   size_offset: 7
+  size_offset_macro: CFE_MSG_SIZE_OFFSET
   field_max: 65535
   notes: >-
     The size of a message is the big-endian value of Length[2] in the CCSDS primary header (bytes 4-5 after
     StreamId[2] and Sequence[2]) plus 7. CFE_MSG_SetSize stores size - 7 there and refuses a size below 7 or above
-    65535 + 7 (CFE_MSG_BAD_ARGUMENT, nothing stored).
+    65535 + 7 (CFE_MSG_BAD_ARGUMENT, nothing stored). check_model.py reads the offset and length of `member` from
+    the cited header, and size_offset and field_max from the cited lines of CFE_MSG_SetSize and its macro.
   evidence:
-    - "cfe/modules/msg/fsw/inc/ccsds_hdr.h:51-67"
+    - "cfe/modules/msg/fsw/inc/ccsds_hdr.h:51-68"
     - "cfe/modules/msg/fsw/src/cfe_msg_ccsdspri.c:30"
     - "cfe/modules/msg/fsw/src/cfe_msg_ccsdspri.c:372-404"
   set_by:
@@ -1078,8 +1080,9 @@ message_size:
       message_arg: 0
       size_arg: 2
       notes: >-
-        Clears `size` bytes of the message, writes the default header and, when the message ID is valid, sets the
-        size field from argument 2 with CFE_MSG_SetSize.
+        Clears `size` bytes of the message, writes the default header and sets the size field from argument 2 with
+        CFE_MSG_SetSize, unless CFE_MSG_SetMsgId fails (a message ID equal to CFE_SB_INVALID_MSG_ID is not set and
+        does not stop it). When the size field is not set it holds what the clearing left.
       evidence:
         - "cfe/modules/msg/fsw/src/cfe_msg_init.c:35-66"
         - "cfe/modules/msg/fsw/src/cfe_msg_ccsdspri.c:390-404"

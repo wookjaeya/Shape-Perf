@@ -78,3 +78,108 @@ void KeepUnionWord(uint32 *W)
 {
     KeptWord = *W; /* narrower, but a union member over a pointer may give a pointer's bytes */
 }
+
+/* byte copies of the received bytes (G1, G4): a memcpy or a structure copy moves bytes whatever their width,
+ * so the halves of a pointer copied that way are bytes of it, not narrower integers */
+void  *memcpy(void *dst, const void *src, unsigned long n);
+uint32 KeptLo, KeptHi;
+void   CopyHalves(uint32 **P)
+{
+    uint32 lo, hi;
+    memcpy(&lo, (const uint8 *)P, 4);
+    memcpy(&hi, (const uint8 *)P + 4, 4);
+    KeptLo = lo;
+    KeptHi = hi;
+}
+void CopyPair(uint32 **P)
+{
+    TwoWords_t t = *(const TwoWords_t *)P; /* a structure copy */
+    KeptLo       = t.a;
+    KeptHi       = t.b;
+}
+Chars8_t KeptChars;
+void     KeepChars(Chars8_t s)
+{
+    KeptChars = s;
+}
+/* the received address kept in a stack object that is a union; a helper hands on its 32-bit halves (a union
+ * member read after another was stored gives the stored bytes, C11 6.5.2.3) */
+typedef union
+{
+    uint32 *P;
+    uint32  W[2];
+} PunU_t;
+static void Halves(const PunU_t *u)
+{
+    KeptLo = u->W[0];
+    KeptHi = u->W[1];
+}
+void KeepInUnion(uint32 *C)
+{
+    PunU_t u;
+    u.P = C;
+    Halves(&u);
+}
+/* writes 16 bytes through what it is given */
+void FillOut(void *p)
+{
+    int i;
+    for (i = 0; i < 16; ++i)
+        ((uint8 *)p)[i] = 0;
+}
+/* a pointer-wide integer read from what it received and read back as another type through a union (G4): the
+ * passes turn the union into a cast, shifts and truncations of the stored integer, which keep its bits (a
+ * double as wide as a pointer, a vector of its halves, its bytes) */
+typedef uint32 V2u32_t __attribute__((vector_size(8)));
+double KeptD;
+uint8  Kept8[8];
+void   PunDouble(uint32 **P)
+{
+    union
+    {
+        uintptr w;
+        double  d;
+    } u;
+    u.w   = *(const uintptr *)P;
+    KeptD = u.d;
+}
+void PunHalves(uint32 **P)
+{
+    union
+    {
+        uintptr w;
+        V2u32_t v;
+    } u;
+    u.w    = *(const uintptr *)P;
+    KeptLo = u.v[0];
+    KeptHi = u.v[1];
+}
+void PunBytes(uint32 **P)
+{
+    union
+    {
+        uintptr w;
+        uint8   b[8];
+    } u;
+    u.w      = *(const uintptr *)P;
+    Kept8[0] = u.b[0];
+    Kept8[1] = u.b[1];
+    Kept8[2] = u.b[2];
+    Kept8[3] = u.b[3];
+    Kept8[4] = u.b[4];
+    Kept8[5] = u.b[5];
+    Kept8[6] = u.b[6];
+    Kept8[7] = u.b[7];
+}
+/* C's conversions: narrowed below a pointer's width, no address (G4); converted to a double as wide as a
+ * pointer, the value may still be the address (kept as a pointer-wide integer) */
+void ShiftHalves(uint32 **P)
+{
+    uintptr w = *(const uintptr *)P;
+    KeptLo    = (uint32)w;
+    KeptHi    = (uint32)(w >> 32);
+}
+void ToDouble(uint32 **P)
+{
+    KeptD = (double)*(const uintptr *)P;
+}

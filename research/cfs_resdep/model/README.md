@@ -26,6 +26,7 @@ cFE 와 OSAL 의 공개 API 가 자원에 무엇을 하는지 적은 자료다. 
 | `osal.yaml` | 이름으로 찾는 OSAL 객체 | `osal_queue`, `osal_binsem`, `osal_countsem`, `osal_mutex`, `osal_task`, `osal_timebase`, `osal_timer` | 34 |
 | `es.yaml` | Executive Services | `es_app`, `es_lib`, `es_system_state`, `cds` | 20 |
 | `evs.yaml` | Event Services 의 메시지 찍기 함수만(`print_functions`) | | 0 |
+| `libc.yaml` | C 라이브러리의 서식 함수(`format_functions`: `snprintf`)와 읽기만 하는 함수(`read_only_functions`: `strlen`). 근거는 C 표준의 절(`standard`) | | 0 |
 | `check_model.py` | 모델을 대상 소스와 대조하는 검사 | | |
 
 ## 읽는 법
@@ -39,6 +40,9 @@ cFE 와 OSAL 의 공개 API 가 자원에 무엇을 하는지 적은 자료다. 
 - `side_effects`: 호출이 일으키는 송신, 콜백, 이벤트다. 콜백과 함수 인자는 어느 문맥에서 도는지(`runs_in`)를 적는다.
 - `non_api_ops`: 앱의 API 호출이 아닌 동작이다. 코어 기동, 시작 스크립트의 항목, 지상 명령, 앱을 지울 때의 정리가 여기에 든다. 앱 기록(`es_app`)을 만드는 것은 시작 스크립트의 항목이다.
 - `print_functions`: 메시지와 기록을 찍는 함수다(`evs.yaml` 의 셋, `es.yaml` 의 `CFE_ES_WriteToSysLog`, `osal.yaml` 의 `OS_printf`). `format` 은 서식 인자의 번호(원형의 `OS_PRINTF` 속성)이고, 그 뒤의 가변 인자는 메시지 글로 서식화된다(`vsnprintf` 로 지역 버퍼나 메시지의 글 칸에 쓴다). `vsnprintf` 가 인자를 포인터로 따라가는 것은 `%s`(읽음)와 `%n`(씀)뿐이고, 정수 변환으로 찍는 인자는 서식화될 뿐이다. 근거는 원형과 구현이다. 추출기의 요약은 주소를 정수로 바꾸어 이 함수로 찍기만 하고 상수 서식이 그 인자를 정수 변환으로 찍는 것을 메모리에 닿지 않는 것으로 본다(`docs/design.md` 5 절). 인자와 변환의 짝은 순서로 정하므로, 서식의 변환이 모두 C 의 변환이고 인자마다 그 변환이 받는 종류일 때만이다(3.12 절). `check_model.py` 는 인용한 헤더 범위에서 그 함수 이름의 원형(이름이 한 낱말로 맞고 `;` 까지)에 `OS_PRINTF(format + 1, format + 2)` 가 붙었는지 본다.
+- `extent_arg`(인자): 그 함수가 그 포인터 인자로 닿는 바이트가 [0, 그 번호의 인자) 이다(`CFE_MSG_Init` 0 번, `OS_QueuePut`·`OS_QueueGet` 1 번. 근거는 `memset`·`mq_timedsend`·`mq_receive` 줄). 코드가 빌드에 없는 피호출 함수에 멤버 범위 가정을 쓸 때 호출의 크기가 멤버보다 크면 쓰지 않는다(design.md 5).
+- `message_size`(sb.yaml): 메시지 머리말의 크기 칸(바이트 4–5, 크기 = 값 + 7. `check_model.py` 가 칸의 자리를 `field.member` 로 인용한 머리 파일의 구조체에서, `size_offset` 을 `size_offset_macro` 의 정의에서, `field_max` 를 `CFE_MSG_SetSize` 가 거절하는 크기에서 읽어 견준다), 그것을 정하는 함수(`set_by`: `CFE_MSG_Init`), 머리말이 주는 만큼 복사하는 함수(`copies_by_size`: `CFE_SB_TransmitMsg`, 복사 줄 `cfe_sb_api.c:1628`, 메시지를 쓰지 않음 `reads_only`). 호출 지점에서 크기 칸이 보일 때만 쓴다(design.md 5). `check_model.py` 가 정의 범위, 복사 줄, `const` 원형을 본다.
+- `format_functions`, `read_only_functions`(libc.yaml): C 라이브러리 함수다. 근거는 번들 줄이 아니라 `standard`(C 표준의 절)이고 `check_model.py` 는 꼴만 본다.
 - `codes`: 파일에 나온 상태 코드의 값이다. 헤더에서 기계적으로 뽑는다.
 
 ## 검사

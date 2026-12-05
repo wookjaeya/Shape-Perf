@@ -178,7 +178,8 @@ class TableContentsTest(unittest.TestCase):
             def to_json(self):
                 d = super().to_json()
                 d["params"].update(member_extent=self.me, closed_world=self.cw,
-                                   type_rule={"reads": 1, "sites": [f"{self.name}.c:3"], "discarded_pass_reads": 2,
+                                   type_rule={"reads": 1, "sites": [f"{self.name}.c:3"], "copies": 1,
+                                              "copy_sites": [f"{self.name}.c:5"], "discarded_pass_reads": 2,
                                               "discarded_pass_sites": ["x.c:1", "x.c:2"]})
                 return d
 
@@ -190,7 +191,6 @@ class TableContentsTest(unittest.TestCase):
             m = case.add(Rec(name, {"unsummarised_rule": "not_applied", "applied": n,
                                     "applied_callee_in_build": n, "applied_over_unsummarised": 0, "violated": 1,
                                     "applied_with_print_only_conversions": n - 1,
-                                    "applied_with_extent_size_not_known": n,
                                     "kept_unplaced_by_pointer_distance": n - 1,
                                     "not_applied": {"the whole variable is passed": n,
                                                     "the callee reaches outside the member": 1,
@@ -235,13 +235,14 @@ class TableContentsTest(unittest.TestCase):
         self.assertEqual((cw["modules_known"], cw["treated_as_internal"], cw["decided_by_it"]),
                          (2, 3, ["alpha:G", "beta:G"]))
         self.assertEqual(cw["named_by_strings"], ["alpha:N", "beta:N"])
-        # calls to a callee with no code in the build whose model extent has a size not known at the call
-        self.assertEqual(me["applied_with_extent_size_not_known"], 3)
         # the reads that relied on C's type rule (design.md 5), summed with their modules
         tr = run["type_rule"]
         self.assertEqual((tr["reads"], tr["sites"], tr["discarded_pass_reads"]),
                          (2, ["alpha:alpha.c:3", "beta:beta.c:3"], 4))
         self.assertEqual(tr["discarded_pass_sites"], ["alpha:x.c:1", "alpha:x.c:2", "beta:x.c:1", "beta:x.c:2"])
+        # the loads of such a type the rule did not cover because they are copies
+        self.assertEqual((tr["copies"], tr["copy_sites"], tr["discarded_pass_copies"]),
+                         (2, ["alpha:alpha.c:5", "beta:beta.c:5"], 0))
         # the records are not repeated in the extractor parameters
         self.assertTrue(all("member_extent" not in p["params"] and "type_rule" not in p["params"]
                             for p in run["extractor_params"]))

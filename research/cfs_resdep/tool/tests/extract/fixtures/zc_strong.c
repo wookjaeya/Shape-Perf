@@ -23,3 +23,8 @@ void UseS(uint32 *c)
 {
     ObjectOf(c)->Tbl[0].Fn = Evil;
 }
+/* a second definition of a function zc_base.c defines (variant 49) */
+void DupTouch(Wrap_t *W)
+{
+    W->Fn = Evil;
+}

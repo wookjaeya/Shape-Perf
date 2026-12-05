@@ -978,9 +978,13 @@ class ToolTests(unittest.TestCase):
 
         call, ic = run(1, [])
         self.assertEqual(call.get("bound"), ["HandA", "HandB"])
+        # z_member_refine2: the table's address kept in a static is read back and given to another module's
+        # function, which may write through it: a write through a pointer read from memory, which may hit the
+        # table (design.md 3.12; the call is not resolved, so its targets' escapes are not counted)
         call, ic = run(2, [])
         self.assertNotIn("bound", call)
-        self.assertEqual(ic["address_escapes"], 2)
+        self.assertEqual((ic["address_escapes"], ic["unresolved_by_reason"]["writes_not_placed"]), (0, 1))
+        self.assertEqual((ic["unplaced_writes"]["by_calls"], ic["unplaced_writes"]["through_loaded_pointers"]), (1, 1))
         call, ic = run(3, [("z_member_caller.c", "zcaller")])
         self.assertNotIn("bound", call)
         self.assertEqual(ic["address_escapes"], 2)
@@ -1152,23 +1156,23 @@ class ToolTests(unittest.TestCase):
                 self.assertEqual((uw["writes"], uw["objects"], uw["through_pointers_not_known"]), (1, {}, 1), v)
 
     def test_model_extent_size(self):
-        # zc_v17..v19 (G5, design.md 5): a callee with no code in the build whose extent the model gives by a size
-        # argument (CFE_MSG_Init: extent_arg 2 in apis_fixture.json) gets member Bytes. A size within Bytes (17)
-        # and a size not known at the call (19: counted) are under the assumption; a size larger than Bytes shows
-        # the call reaching outside it (18): not applied, not bound.
-        for v in (18, 17, 19):
+        # zc_v17..v19, v46, v47 (G5, design.md 5): a callee with no code in the build whose extent the model gives
+        # by a size argument (CFE_MSG_Init: extent_arg 2 in apis_fixture.json) gets member Bytes. A size within
+        # Bytes (17) is under the assumption. A size larger than Bytes (18), a size that is negative as a signed
+        # value (46: compared as an unsigned size), a size larger than what Bytes has from an address at a variable
+        # index (47: the address may be at the last byte) show the call reaching outside it; a size not known at
+        # the call (19) does not show it staying inside. Not applied, not bound.
+        larger = {"the size the callee touches is larger than the member": 1}
+        refused = {18: larger, 46: larger, 47: larger, 19: {"the size the callee touches is not known at the call": 1}}
+        for v in (18, 17, 19, 46, 47):
             d, call, _ = self.zc_facts(v)
             me = d["params"]["member_extent"]
-            if v == 18:
-                self.assertEqual((me["applied"], me["not_applied"]),
-                                 (0, {"the size the callee touches is larger than the member": 1}), v)
+            if v in refused:
+                self.assertEqual((me["applied"], me["not_applied"]), (0, refused[v]), v)
                 self.assertNotIn("bound", call, v)
             else:
                 self.assertEqual((me["applied"], me["not_applied"]), (1, {}), v)
                 self.assert_zc_bound(call, v)
-            self.assertEqual(me["applied_with_extent_size_not_known"], int(v == 19), v)
-            self.assertEqual(me["calls"][0].get("extent_size_not_known") if me["calls"] else None,
-                             True if v == 19 else None, v)
 
     def test_type_rule_reads_not_placed(self):
         # zc_v20..v23 (G1, design.md 5, C11 6.5p7): a read through a pointer kept in AppData whose value is not
@@ -1264,6 +1268,302 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(call.get("bound"), ["HandA", "HandB"])
         self.assertEqual([(x["fn"], len(x["at"])) for x in call.get("pinned", [])], [("HandA", 1), ("HandB", 1)])
         self.assertNotIn("not_pinned", call)
+
+    def test_copies_are_not_reads(self):
+        # zc_v35..v40 (G1, G4, design.md 5): bytes a copy moves carry an address whatever their width. The passes
+        # turn a memcpy into an integer (35) or a structure copy (36) into loads of the copied bytes; clang passes
+        # a structure of characters to another module in a register (37). None is a read of C: the type rule does
+        # not cover them (recorded as copies), they may read the handlers, and the call is not bound. A callee
+        # that copies the halves of Self with memcpy (38) or as a structure (39) hands on bytes of it; one that
+        # keeps the address in a stack object that is a union whose halves a helper hands on (40) hands the
+        # address on. Not applied, not bound.
+        for v in (35, 36, 37):
+            d, call, _ = self.zc_facts(v)
+            tr = d["params"]["type_rule"]
+            self.assertNotIn("bound", call, v)
+            line = self.fixture_line("zc_base.c", {35: "memcpy(&w, AppData.Cursor8", 36: "s               = *(TwoWords_t",
+                                                   37: "KeepChars(*(Chars8_t *)"}[v])
+            self.assertEqual((tr["reads"], tr["copies"], tr["copy_sites"]), (0, 1, [f"fixtures/zc_base.c:{line}"]), v)
+        details = {38: ("the callee's code is not summarised completely",
+                        "CopyHalves: hands on a value read from what it received, and the member's type may hold a "
+                        "pointer"),
+                   39: ("the callee's code is not summarised completely",
+                        "CopyPair: hands on a value read from what it received, and the member's type may hold a pointer"),
+                   40: ("the callee hands the address on",
+                        "KeepInUnion: stored as a value in a stack object that is passed to Halves, which hands on a "
+                        "value narrower than a pointer read from what it received, and the object may hold it in a "
+                        "union")}
+        for v, (why, detail) in details.items():
+            d, call, path = self.zc_facts(v)
+            me = d["params"]["member_extent"]
+            self.assertEqual((me["applied"], me["not_applied"]), (0, {why: 1}), v)
+            self.assertEqual([c["detail"] for c in me["not_summarised"]], [detail], v)
+            self.assertNotIn("bound", call, v)
+        with open(path) as f:
+            reach = json.load(f)["modules"]["zcc"]["reach"]
+        self.assertEqual((reach["CopyHalves"]["0"]["complete"], reach["CopyHalves"]["0"].get("narrow")), (True, None))
+
+    def test_writes_not_placed_found(self):
+        # zc_v41..v45 (G4, item 4 of the known gaps, design.md 3.10): the objects a write not placed may hit are
+        # followed back through the module's calls. A helper writes a byte at an index not placed through its
+        # parameter (41), a chain longer than the depth bound writes a constant place (42), a byte index steps over
+        # the whole AppData (43: Pass 4 places it in the first array of bytes), another module's function is given
+        # a pointer made from an integer while a row's address is kept (44). Not bound. Control: the same call with
+        # no address of AppData kept (45: bound).
+        want = {41: ({"AppData": 1}, 0, 0, 1), 42: ({"AppData": 1}, 0, 0, 0), 43: ({"AppData": 1}, 0, 0, 1),
+                44: ({}, 1, 1, 0), 45: ({}, 1, 1, 0)}
+        for v, (objects, anywhere, calls, steps) in want.items():
+            d, call, _ = self.zc_facts(v)
+            ic = d["params"]["indirect_calls"]
+            if v == 45:
+                self.assert_zc_bound(call, v)
+                self.assertEqual(ic["unresolved_by_reason"]["writes_not_placed"], 0)
+            else:
+                self.assertNotIn("bound", call, v)
+                self.assertEqual(ic["unresolved_by_reason"]["writes_not_placed"], 1, v)
+            uw = ic["unplaced_writes"]
+            self.assertEqual((uw["writes"], uw["objects"], uw["through_pointers_not_known"], uw["by_calls"],
+                              uw["byte_steps_over_objects"]), (1, objects, anywhere, calls, steps), v)
+
+    def test_escape_through_code_not_shown(self):
+        # zc_v48..v51 (design.md 3.12): a row passed to a helper of the module whose definition is weak (48) or that
+        # another module of the build defines too (49): the code that runs is not shown, the address escapes. A row
+        # passed down a chain of external functions longer than the depth bound to a function with no code in the
+        # build (51): the parameter cut at the bound stands for the module's own callers, so the pointer that
+        # function gets is not placed. Not bound. Control: a static helper (50: bound).
+        why = {48: "a pointer into a holding object is passed to a function whose definition can be replaced at "
+                   "link time",
+               49: "a pointer into a holding object is passed to a function that another module of the build "
+                   "defines too",
+               51: "a pointer passed to another module is not placed"}
+        for v in (48, 49, 50, 51):
+            d, call, _ = self.zc_facts(v)
+            esc = d["params"]["indirect_calls"]["functions_whose_address_escapes"]
+            if v in why:
+                self.assertEqual(esc, {"HandA": why[v], "HandB": why[v]}, v)
+                self.assertNotIn("bound", call, v)
+            else:
+                self.assertEqual(esc, {}, v)
+                self.assert_zc_bound(call, v)
+
+    def test_message_size_not_shown(self):
+        # zc_v53..v58, and v24 with zc_sb2.c (G2, design.md 5): the message size is not shown when an address into
+        # Tlm is kept in memory (53), a second CFE_MSG_Init sets a size at another place of Tlm (54), the size set
+        # is below the header's (55), or the copy is not at a site the model gives (zc_sb2.c); the initial size
+        # field (256 + 7) makes the copy reach outside Tlm (56). The callee's stack object that keeps the address
+        # leaves its sight when it stores the object's address itself (57) or gives it to a helper that copies its
+        # bytes out (58). Not applied, not bound.
+        not_shown = "CFE_SB_TransmitMsg: a copy or fill of a length not known (the message size is not shown: "
+        line = lambda text: self.fixture_line("zc_base.c", text)
+        summarised = "the callee's code is not summarised completely"
+        want = {53: (summarised, not_shown + "addresses into the message's member are kept in memory (writes "
+                                             "through them are not placed))"),
+                54: (summarised, not_shown + "a size is set for a message whose place may cover the size field "
+                                             f"(fixtures/zc_base.c:{line('CFE_MSG_Init(&AppData.Tlm.Hdr[2]')}))"),
+                55: (summarised, not_shown + "the size is set to a value not constant or out of range "
+                                             f"(fixtures/zc_base.c:{line('CFE_SB_ValueToMsgId(1), 3);')}))"),
+                56: ("the callee reaches outside the member", None),
+                57: ("the callee hands the address on",
+                     "SendKeepDirect: stored as a value in a stack object that has its address stored"),
+                58: ("the callee hands the address on",
+                     "SendCopyOut: stored as a value in a stack object that is passed to CopyTxn, which copies the "
+                     "bytes it received"),
+                "sb2": (summarised, not_shown + "copies not given by the model)")}
+        for v, (why, detail) in want.items():
+            if v == "sb2":
+                d, call, _ = self.zc_facts(24, modules=[("zc_callee.c", "zcc"), ("zc_strong.c", "zcs"),
+                                                        ("zc_sb2.c", "zcsb")])
+            else:
+                d, call, _ = self.zc_facts(v)
+            me = d["params"]["member_extent"]
+            self.assertEqual(me["not_applied"].get(why), 1, v)
+            self.assertEqual(me["applied_with_message_size"], 0, v)
+            if detail:
+                self.assertIn(detail, [c["detail"] for c in me["not_summarised"]], v)
+            self.assertNotIn("bound", call, v)
+
+    def test_type_rule_union(self):
+        # zc_union_v1..v3 (G1, design.md 5): handlers held in a union with an array of pointer-wide integers; a
+        # 16-bit read the analysis does not place may read them (a union member read gives the bytes another
+        # member stored). Whether the cell is in a union is read from the debug type: the IR type has no name when
+        # the global is initialized through the second member (1), and is a named union otherwise (2). Not bound,
+        # the rule not used. Control: no union (3: bound, the read recorded).
+        for v in (1, 2, 3):
+            fixture = f"zc_union_v{v}.c"
+            path = build_symbols([(fixture, "zcu"), ("zc_callee.c", "zcc")], f"zcu{v}")
+            d = build_facts(fixture, "zcu", ["--build-symbols", path], tag=f"-zcu{v}")
+            check_facts(d, "zcu")
+            call = [c for c in d["calls"] if c["indirect"]][0]
+            tr = d["params"]["type_rule"]
+            if v == 3:
+                self.assert_zc_bound(call, v)
+                line = self.fixture_line("zc_union.c", "Stash       = *UApp.Cursor;")
+                self.assertEqual((tr["reads"], tr["sites"]), (1, [f"fixtures/zc_union.c:{line}"]))
+            else:
+                self.assertNotIn("bound", call, v)
+                self.assertEqual(tr["reads"], 0, v)
+
+    def test_writes_through_loaded_pointers(self):
+        # zc_v59..v61 (G4, item 4 of the known gaps, design.md 3.10 and 3.12): Pass 4 indexes a write through a
+        # pointer read from memory under the cell the pointer was read from, not under the object it points
+        # into, so such a write may hit any object whose address is kept in memory. With row 1's address kept in
+        # Saved: a byte of its handler written through Saved (59), a third handler stored through Saved (60): not
+        # bound (writes_not_placed). Control: a write through a pointer kept to another object while no address
+        # of AppData is kept (61: bound). Each write is counted in through_loaded_pointers.
+        for v in (59, 60, 61):
+            d, call, _ = self.zc_facts(v)
+            ic = d["params"]["indirect_calls"]
+            uw = ic["unplaced_writes"]
+            self.assertEqual((uw["writes"], uw["objects"], uw["through_pointers_not_known"],
+                              uw["through_loaded_pointers"]), (1, {}, 1, 1), v)
+            if v == 61:
+                self.assert_zc_bound(call, v)
+                self.assertEqual(ic["unresolved_by_reason"]["writes_not_placed"], 0)
+            else:
+                self.assertNotIn("bound", call, v)
+                self.assertEqual(ic["unresolved_by_reason"]["writes_not_placed"], 1, v)
+
+    def test_byte_steps_through_calls(self):
+        # zc_v62, v63, v73 (G4, design.md 3.12): a byte step over the whole AppData is found through the module's
+        # calls: returned by a function of the module (62), made by the caller of a helper that writes through
+        # its parameter (63); and a byte pointer a loop advances from AppData's start (73: the constant step
+        # repeated). Pass 4 places each in AppData's first array of bytes. Not bound.
+        for v in (62, 63, 73):
+            d, call, _ = self.zc_facts(v)
+            ic = d["params"]["indirect_calls"]
+            uw = ic["unplaced_writes"]
+            self.assertNotIn("bound", call, v)
+            self.assertEqual(ic["unresolved_by_reason"]["writes_not_placed"], 1, v)
+            self.assertEqual((uw["writes"], uw["objects"], uw["byte_steps_over_objects"]), (1, {"AppData": 1}, 1), v)
+
+    def test_byte_step_reads(self):
+        # zc_v64..v67, v74, v77 (design.md 3.12, G1 in 5): a read by a byte step over the whole AppData may read
+        # any of its cells, the handlers' among them (Pass 4 places it in AppData's first array of bytes). 8-bit
+        # reads kept in another module's memory (64, and 74 through a byte pointer a loop advances) and a pointer
+        # read that way (65): the handlers' addresses escape, not bound. A 32-byte read from Self, past it over
+        # row 0's handler (77: the comparison of paths does not match it; its bytes are compared as a range):
+        # not bound. Controls: a byte at a constant place (66: bound); a 16-bit read, which by C's type rule does
+        # not read the handlers' bytes (67: bound, the read recorded).
+        esc = "a pointer into a holding object may point into memory other modules see"
+        line = self.fixture_line("zc_base.c", "Stash = *(uint16 *)((uint8 *)&AppData + Row);")
+        for v in (64, 65, 66, 67, 74, 77):
+            d, call, _ = self.zc_facts(v)
+            ic = d["params"]["indirect_calls"]
+            tr = d["params"]["type_rule"]
+            if v in (64, 65, 74, 77):
+                self.assertNotIn("bound", call, v)
+                self.assertEqual(ic["functions_whose_address_escapes"], {"HandA": esc, "HandB": esc}, v)
+            else:
+                self.assert_zc_bound(call, v)
+                self.assertEqual(ic["functions_whose_address_escapes"], {}, v)
+            self.assertEqual((tr["reads"], tr["sites"]), (1, [f"fixtures/zc_base.c:{line}"]) if v == 67 else (0, []), v)
+
+    def test_writes_past_the_member(self):
+        # zc_v75, v76, v78, v79 (G4, design.md 3.12): Pass 4 compares a write's path with a read's step by step when
+        # either has a variable index, so the bytes of a write past the member it starts in are not matched with
+        # the cells they reach. A memset of 64 bytes from Count over Self and the table (75: past_member) and a copy
+        # of a length not known into Count (78: length_not_known): not bound. Controls: a copy of the whole table
+        # through its first row stays in the table (76: bound); a copy of a length not known into a member of
+        # another object (79: bound, counted).
+        want = {75: (1, {"AppData": 1}, 1, 0), 76: (0, {}, 0, 0), 78: (1, {"AppData": 1}, 0, 1),
+                79: (1, {"OtherS": 1}, 0, 1)}
+        for v, counts in want.items():
+            d, call, _ = self.zc_facts(v)
+            ic = d["params"]["indirect_calls"]
+            uw = ic["unplaced_writes"]
+            self.assertEqual((uw["writes"], uw["objects"], uw["past_member"], uw["length_not_known"]), counts, v)
+            if v in (75, 78):
+                self.assertNotIn("bound", call, v)
+                self.assertEqual(ic["unresolved_by_reason"]["writes_not_placed"], 1, v)
+            else:
+                self.assert_zc_bound(call, v)
+
+    def test_pieces_of_pointer_wide_integers(self):
+        # zc_v68..v72 (G4, design.md 5): the callee reads Self (the address of Count) as a pointer-wide integer.
+        # Read back as another type through a union, its bits stay: the passes make a cast to a double (68), a
+        # vector of its halves (69), its bytes by shifts and truncations (70), none of them a conversion of C
+        # (cOp, engine.h). A double as wide as a pointer makes the summary incomplete (68); halves and bytes are
+        # pieces of it, handed on (69, 70). Not applied, not bound. C's own conversions: halves made by a shift
+        # and truncations carry no address (71: applied, bound); a conversion to a double as wide as a pointer
+        # may keep it (72: not applied, not bound).
+        summarised = "the callee's code is not summarised completely"
+        wide = "an integer as wide as a pointer read from what it received is handed on"
+        pieces = "hands on a value read from what it received, and the member's type may hold a pointer"
+        details = {68: f"PunDouble: {wide}", 69: f"PunHalves: {pieces}", 70: f"PunBytes: {pieces}",
+                   72: f"ToDouble: {wide}"}
+        for v in (68, 69, 70, 71, 72):
+            d, call, _ = self.zc_facts(v)
+            me = d["params"]["member_extent"]
+            if v == 71:
+                self.assertEqual((me["applied"], me["not_applied"]), (1, {}), v)
+                self.assert_zc_bound(call, v)
+            else:
+                self.assertEqual((me["applied"], me["not_applied"]), (0, {summarised: 1}), v)
+                self.assertEqual([c["detail"] for c in me["not_summarised"]], [details[v]], v)
+                self.assertNotIn("bound", call, v)
+
+    def test_constant_byte_distances_past_the_first_array(self):
+        # zc_v80..v85 (design.md 3.12): a constant distance in bytes from the start of AppData past its first array
+        # of bytes (Pkt.Hdr) designates the byte it gives, not an element of that array. A byte of row 1's handler
+        # written (80) or read into another module's memory (81): not bound. A third handler stored over row 1's:
+        # bound to the three, each pinned to row 1 (82). A negative constant subscript of Bytes lands in row 1's
+        # handler (83: not bound). The address of row 1 in a static initializer (a byte distance from AppData in
+        # the IR) is kept: a write through it may hit the table (84: not bound, through a loaded pointer). A kept
+        # address that steps over AppData by a byte index not constant may be in any member (85: not bound).
+        reasons = {80: "value_not_a_function", 81: "own_argument_written_and_not_every_target_bound",
+                   83: "value_not_a_function", 84: "writes_not_placed", 85: "writes_not_placed"}
+        for v in (80, 81, 82, 83, 84, 85):
+            d, call, _ = self.zc_facts(v)
+            ic = d["params"]["indirect_calls"]
+            if v == 82:
+                self.assertEqual(call.get("bound"), ["HandA", "HandB", "HandC"], v)
+                self.assertEqual([(x["fn"], len(x["at"])) for x in call.get("pinned", [])],
+                                 [("HandA", 1), ("HandB", 1), ("HandC", 1)], v)
+                continue
+            self.assertNotIn("bound", call, v)
+            self.assertEqual(ic["unresolved_by_reason"][reasons[v]], 1, v)
+            if v == 81:
+                self.assertEqual(set(ic["functions_whose_address_escapes"]), {"HandA", "HandB"}, v)
+            if v in (84, 85):
+                self.assertEqual(ic["unplaced_writes"]["through_loaded_pointers"], 1, v)
+        # the address of row 1 in the initializer is written in the facts at the table, not in Pkt.Hdr
+        d, _, _ = self.zc_facts(84)
+        init = [g for g in d["globals"] if g["name"] == "RowInit"][0]
+        self.assertEqual(init["init"]["loc"]["path"], [{"field": 4}, {"index": 1}])
+
+    def test_index_outside_its_array(self):
+        # zc_v86, v87 (design.md 3.12): a constant subscript outside a one-element view of row Row's Name, after
+        # the variable row, is not placed by its bytes (the path is not constant): a write there is counted as
+        # not placed (86: index_outside_array, not bound), and a call whose target is read there is not bound
+        # (87: target_read_outside_array).
+        d, call, _ = self.zc_facts(86)
+        ic = d["params"]["indirect_calls"]
+        self.assertNotIn("bound", call)
+        self.assertEqual((ic["unplaced_writes"]["index_outside_array"], ic["unresolved_by_reason"]["writes_not_placed"]),
+                         (1, 1))
+        d, _, _ = self.zc_facts(87)
+        ic = d["params"]["indirect_calls"]
+        self.assertEqual(ic["unresolved_by_reason"]["target_read_outside_array"], 1)
+        line = self.fixture_line("zc_base.c", "row Row's Fn, outside the view")
+        site = [c for c in d["calls"] if c["indirect"] and c["site"]["line"] == line]
+        self.assertEqual(len(site), 1)
+        self.assertNotIn("bound", site[0])
+
+    def test_pointer_read_where_held_not_placed(self):
+        # zc_v90..v93 (zc_held.c, design.md 3.12): the address of HandC kept in a cell of AppData that is not placed
+        # (90: a byte step inside a member, 91: a constant subscript outside a one-element view) is not indexed
+        # where a pointer read of AppData's table is, so that read's value does not show it; the read may still
+        # read it, and kept in another module's memory, the address leaves the module: the call through Other is
+        # not bound. Controls: a placed cell (92: not bound, the read shows it); nothing read back (93: bound).
+        for v in (90, 91, 92, 93):
+            d, call, _ = self.zc_facts(v)
+            ic = d["params"]["indirect_calls"]
+            if v == 93:
+                self.assertEqual(call.get("bound"), ["HandC"], v)
+                self.assertEqual(ic["functions_whose_address_escapes"], {}, v)
+            else:
+                self.assertNotIn("bound", call, v)
+                self.assertIn("HandC", ic["functions_whose_address_escapes"], v)
 
     def test_bad_arguments_are_refused(self):
         r = subprocess.run([EXTRACT, "--module", "x"], capture_output=True)

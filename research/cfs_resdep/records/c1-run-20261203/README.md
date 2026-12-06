@@ -1,5 +1,7 @@
 # C1 대상 실행 기록 2026-12-03 — 수정 전·후 빌드와 통제 변형
 
+> 덧붙임(2026-12-06). 아래 수는 그때의 도구의 것이다. CS 검출을 마감한 도구로 두 빌드의 V0 을 다시 돌린 수는 `../cs-close-20261206/README.md` 의 "보류 대상 C1"과 `../cs-close-20261206/c1_compare.tsv` 에 있다(관계 465, same_actor 209, unprovided 61. `92c80ef` 의 도구와 견주면 BP 사건 8 개의 키가 `'CFDP'` 에서 2090·6186 으로 바뀌었다). 생성→조회 행(`BP0_tsem`, `BP1_tsem`)은 그대로다. 이 기록은 고치지 않았다.
+
 `tool/scripts/run_c1.py --records` 가 쓴 요약이다. 전체 출력은 저장소 밖(`$RESDEP_WORK/run/c1`)에 있고 같은 명령으로 다시 만든다. 출력 파일의 sha256 은 `sha256.tsv` 에 있다. 두 번 돌려 같은 값이 나오는 것을 확인했다.
 
 - 대상: `targets/c1-bpxfer-pre-1df262a-tx`(수정 전, 주 대상)와 `targets/c1-bpxfer-post-1df262a-tx`(수정 뒤).

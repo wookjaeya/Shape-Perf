@@ -21,6 +21,10 @@
 
 namespace resdep {
 
+// How often a limit cut a judgment, by the limit's name in params.limits (design.md 8). The extractor runs
+// on one module per process, so the counts are the module's; checks outside the engine's state use it too.
+uint64_t &limitHit(const std::string &name);
+
 // A definition the linker may replace by another one (weak, link-once, available
 // externally, common, or interposable): the code the module holds for it is not
 // shown to be the code that runs, so it is not followed as the module's own code.
@@ -260,6 +264,7 @@ public:
     std::set<std::string> elsewhere; // names other modules define or reference
     std::set<std::string> used;  // names whose closed-world status decided something
     std::set<std::string> namedOnly; // definitions kept open only because the build names them in a string
+    std::set<std::string> stringsCutIn; // modules whose string scan was cut at a limit: every definition is named
   } closedWorld;
   bool loadBuildSymbols(const std::string &path, std::string &err);
   bool closedInternal(const llvm::GlobalValue *G);
@@ -333,6 +338,9 @@ public:
     Addr address;         // the address the call receives
     std::string akey;     // its key (with "+inside" for a pointer computed from it)
     std::set<unsigned> keptMembers; // writes: top-level members that keep the writer of unknown extent
+    // writes: the writer of unknown extent stays on the whole variable past the member (not only on the kept
+    // members): a pointer moved by a byte distance is written through in the module (finishKeptStays)
+    bool keptRestMovedByBytes = false;
     Addr member;
     const llvm::CallBase *call = nullptr;
     unsigned arg = 0;
@@ -565,6 +573,13 @@ private:
     uint64_t pastMember = 0;    // ... of a known size running past the member or element its address designates
     uint64_t lengthNotKnown = 0; // ... copies, fills and strings of a length not known into less than a whole object
     uint64_t outsideArray = 0;   // ... at an address with a constant index outside its array (indexOutside)
+    // ... through a pointer whose object is not known that is moved by a byte distance on the way (byteMoved):
+    // it may reach anywhere in a variable whose addresses are kept in memory, not only the kept members
+    // ... and through any pointer whose object is not known when such a moved pointer, or its integer, is
+    // stored in memory (movedStores): it may be read back before the write
+    std::vector<std::string> movedByBytes; // write sites
+    std::vector<std::string> movedStores;  // the stores of moved pointers (or their integers)
+    std::vector<std::string> movedOwn;     // the writes whose own address is so moved (byteMoved)
   } unplaced;
   // every write of the index (addWrite): the instruction, its destination pointer, and whether it is made by a
   // call given the address (a model API's out argument, a function with no code in the module)
@@ -577,6 +592,11 @@ private:
   void collectUnplacedWrites();
   void pointerObjects(const llvm::Value *P, std::set<const llvm::Value *> &objs, bool &anywhere);
   void byteStepObjects(const llvm::Value *D, std::set<const llvm::Value *> &over);
+  bool byteMoved(const llvm::Value *P, bool fromInteger = false);
+  void movedStores(std::vector<std::string> &sites);
+  bool pointerIntegersStored();
+  static std::vector<const llvm::Value *> storedValues(const llvm::Instruction *I);
+  bool ptrIntsKnown_ = false, ptrIntsStored_ = false;
   bool pastMember(const Addr &A, int64_t size) const;
   // the module's calls through a pointer (memoized; pointerObjects, byteStepObjects)
   const std::vector<const llvm::CallBase *> &callsThroughPointers();
@@ -596,6 +616,22 @@ private:
   bool pinReceiver(const llvm::CallBase *CB, unsigned arg, int64_t fieldOff, const llvm::Function *F, Pin &pin,
                    std::string &why);
   void collectWrites(const llvm::Function &F);
+  // Writers narrowed by the member-extent assumption while addresses into the variable are kept in memory
+  // (addWrite): the writer of unknown extent stays on the kept members; when the index has a write through a
+  // pointer moved by a byte distance (unplaced.movedByBytes, design.md 3.12), on the whole variable past the
+  // member instead (finishKeptStays, at the end of buildIndex).
+  struct KeptStay {
+    std::string key;    // windex key of the variable
+    size_t at;          // index of the writer kept for the kept members in windex[key], or npos
+    WEvent e;           // the write (for a writer added here)
+    Addr a;             // the address the call receives
+    int64_t xsize = 0;  // the member's size
+    const llvm::GlobalVariable *gv = nullptr;
+    std::tuple<const llvm::CallBase *, unsigned, std::string, std::string> use; // memberUses key
+    std::set<unsigned> fields; // the kept members
+  };
+  std::vector<KeptStay> keptStays_;
+  void finishKeptStays();
   struct Kept {
     bool whole = false;
     bool distance = false; // whole because of a distance from a pointer outside the variable
@@ -615,8 +651,16 @@ private:
   bool distanceOptimistic_ = true;
   uint64_t distanceOptimisticUsed_ = 0;
 public:
-  // limits recorded in params.limits (design.md 8); each cuts toward "not shown"
+  // limits recorded in params.limits with their hits (design.md 8); each cuts toward "not shown"
   static constexpr size_t kKeptValues = 4096;  // values followed per variable (keptMembers)
+  static constexpr size_t kDistanceSideValues = 4096; // values followed on the other side of a distance
+  static constexpr int kIndexPasses = 4;       // decisions of the bindings before they count as not settled
+  static constexpr int kFnMentionDepth = 32;   // value depth read for whether a value may be a function's address
+  static constexpr int kHolderMentionDepth = 32; // value depth read for whether a value may point into a holder
+  static constexpr int kSameAddressDepth = 8;  // address computations compared to show two pointers are one
+  static constexpr int kOffsetZeroDepth = 16;  // levels of the types at offset 0 of a variable (member extent)
+  static constexpr int kMemberPathRounds = 8;  // arrays stepped out of to find the member an address is in
+  static constexpr int kTypedefDepth = 32;     // typedefs and qualifiers followed for the names of a type
   static constexpr int kFnOffsetsDepth = 16;   // constant nesting read for a function's address
   static constexpr size_t kFnOffsetsCount = 256; // places of a function's address in one constant
   static constexpr int kDeferredValues = 256;  // values followed for a pointer passed to another module
@@ -625,14 +669,20 @@ public:
   static constexpr int kMemberCallDepth = 8;   // calls of other modules' code followed for the member extent
   static constexpr int kTargetDepth = 32;      // value depth read for a callee pointer
   static constexpr int kPointerTypeDepth = 32; // type depth followed to see whether a type holds a pointer
-  uint64_t keptLimitHits = 0;
+  // type and value walks that were numbers in the code (recorded in params.limits with their hits, design.md 8)
+  static constexpr int kFirstMemberViewDepth = 32; // first members descended to the type a GEP looks at
+  static constexpr int kByteArraySearchDepth = 32; // levels at offset 0 searched for an array of the step's size
+  static constexpr int kFirstMemberCharsDepth = 32; // first members descended to a char array (a string read)
+  static constexpr int kStringTypeDepth = 64;      // type levels walked to the char array of a string in an initializer
+  static constexpr int kInitializerPointerDepth = 16; // constant nesting read for whether an initializer holds a pointer
+  static constexpr int kPlainBaseReads = 8;        // pointer reads followed back to a variable for a written cell
+  static constexpr unsigned kStoreGapBlocks = 16;  // blocks between two dominators read for a store's gap conditions
   // functions whose address escapes because a pointer into a holding object is
   // subtracted from a pointer that is not one (addressEscapes)
   std::set<const llvm::Function *> distanceEscapes;
   // the bindings were decided again without taking parameters of functions not
   // bound as pointers into the object (distanceOptimistic_), 0 or 1
   uint64_t distanceRerun = 0;
-  std::map<std::string, uint64_t> limitHits; // judgments that met a limit (params.limits)
 private:
   void addWrite(WEvent E, const llvm::Value *ptr);
 

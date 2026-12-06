@@ -1,6 +1,22 @@
-# API semantic model: C library functions the extractor relies on (docs/design.md section 5, member extent).
-# These are functions of the C library, not of the bundle: their statements cite the C standard (`standard`,
-# section numbers of ISO/IEC 9899:2011) instead of lines of the bundle.
+# API semantic model: the C library functions that the extractor takes from the model for PI decision G3
+# (docs/design.md section 5, member extent): formatting into a buffer and reading a string only. These are
+# functions of the C library, not of the bundle: their statements cite the C standard (`standard`, section numbers
+# of ISO/IEC 9899:2011) instead of lines of the bundle.
+#
+# The list is minimal: snprintf and strlen are the entries the CS chain needed (docs/design.md 5), not a complete
+# list of such functions. A function that is not listed is not taken as only formatting or only reading, so a
+# shorter list refuses more and stays sound (model/README.md, "목록의 선택 기준").
+#
+# This file does not list every C library function the extractor relies on. The reach summaries know 15 more,
+# written in tool/extract/src/symbols.cpp (design.md 3.12):
+#   kLibSizes (destination, source and length arguments): memcpy (C11 7.24.2.1), memmove (C11 7.24.2.2),
+#     strncpy (C11 7.24.2.4), memcmp (C11 7.24.4.1), strncmp (C11 7.24.4.4), memset (C11 7.24.6.1),
+#     strnlen (POSIX.1-2008), bzero (a legacy BSD function that glibc provides; removed from POSIX.1-2008)
+#   kLibInto (functions that return NULL or a pointer into their first argument): memchr (C11 7.24.5.1),
+#     strchr (C11 7.24.5.2), strpbrk (C11 7.24.5.4), strrchr (C11 7.24.5.5), strstr (C11 7.24.5.7),
+#     memrchr and strchrnul (GNU extensions in glibc)
+# The extractor's own list of C library functions that write or read their arguments (kLibFns,
+# tool/extract/src/index.cpp) is older than this file and is not part of the model either.
 #
 # Format: docs/design.md section 3.6. Sections of this file:
 #   format_functions.<f>        functions that write the text formatted from a format and its arguments into a

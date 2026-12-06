@@ -536,7 +536,8 @@ bool Engine::addOffset(Addr &A, int64_t c) {
 static bool descendZeroTo(const DataLayout &DL, Addr &A, Type *target) {
   std::vector<Step> saved = A.path;
   Type *t = A.curTy;
-  for (int i = 0; i < 32 && t; ++i) {
+  int i = 0;
+  for (; i < Engine::kFirstMemberViewDepth && t; ++i) {
     if (t == target) {
       A.curTy = t;
       return true;
@@ -554,6 +555,8 @@ static bool descendZeroTo(const DataLayout &DL, Addr &A, Type *target) {
       break;
     }
   }
+  if (i == Engine::kFirstMemberViewDepth && t)
+    ++limitHit("first_member_view_depth"); // the views are not reconciled: the GEP's view is taken
   A.path = saved;
   return false;
 }
@@ -598,7 +601,8 @@ static int ptrIndex(Engine &E, Addr &A, int64_t stride, const ConstantInt *C0,
   if (A.curTy && stride > 0 && !outside) {
     std::vector<Step> saved = A.path;
     Type *t = A.curTy;
-    for (int i = 0; i < 32 && t; ++i) {
+    int i = 0;
+    for (; i < Engine::kByteArraySearchDepth && t; ++i) {
       if (auto *AT = dyn_cast<ArrayType>(t)) {
         int64_t es = DL.getTypeAllocSize(AT->getElementType());
         if (es == stride) {
@@ -622,6 +626,8 @@ static int ptrIndex(Engine &E, Addr &A, int64_t stride, const ConstantInt *C0,
         break;
       }
     }
+    if (i == Engine::kByteArraySearchDepth && t)
+      ++limitHit("byte_array_search_depth"); // no such array found: (c) or a distance in bytes (d)
     A.path = saved;
   }
   // (c) a plain pointer value: element of the sequence it points into

@@ -10,7 +10,11 @@
  * that global: the same. With PARAM (z_member_kept_param.c), the distance is taken in a function whose second
  * parameter receives a member of Second at one call and that global at another: the same. With HANDLER
  * (z_member_kept_handler.c), the other side is the parameter of a function whose address goes to another
- * module: the same, and the index is built again without taking that parameter as a pointer into Second. */
+ * module: the same, and the index is built again without taking that parameter as a pointer into Second. With
+ * MOVED (z_member_kept_moved.c), a pointer read back from memory is moved back by a byte distance (container_of)
+ * and written through: it may be anywhere in a variable whose addresses are kept (design.md 3.12), so the narrowed
+ * call stays a writer of unknown extent on all of AppData past the message (AppData.Other too); Second, whose
+ * addresses are not kept, is narrowed as before. */
 #include "cfe_stub.h"
 
 typedef struct
@@ -87,6 +91,15 @@ void Far(void)
 {
     Handler(&Second.Count);
     Register(Handler);
+}
+#endif
+
+#ifdef MOVED
+CFE_TBL_Handle_t *Back; /* set by another module */
+void              Far(void)
+{
+    App_t *A = (App_t *)((char *)Back - __builtin_offsetof(App_t, Handle)); /* container_of */
+    A->Count = 0;
 }
 #endif
 

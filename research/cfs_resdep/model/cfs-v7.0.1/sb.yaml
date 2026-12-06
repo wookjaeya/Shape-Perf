@@ -1095,12 +1095,21 @@ message_size:
         Copies [0, content size) of the message into the buffer it allocates (cfe_sb_api.c:1628). The content size
         is set only from the message header: CFE_SB_TransmitTxn_SetupFromMsg reads it with CFE_MSG_GetSize and
         stores it with CFE_SB_MessageTxn_SetContentSize, which refuses a size above CFE_MISSION_SB_MAX_SB_MSG_SIZE;
-        when either fails the transaction is not OK and nothing is copied. The message is a pointer to const
-        (the prototype): the function does not write it.
+        when either fails the transaction is not OK and nothing is copied. reads_only rests on the source, not on
+        the const prototype alone (a pointer to const can be converted to a pointer that writes): the function
+        only reads the message (cfe_sb_api.c:1587-1646: the header through CFE_SB_TransmitTxn_SetupFromMsg, which
+        uses CFE_MSG_GetMsgId and CFE_MSG_GetSize, and the source of the copy at :1628). CFE_SB_TransmitTxn_Init
+        keeps the pointer in the transaction for reporting only (cfe_sb_priv.c:969-971 -> 536-548, "not
+        dereferenced"): it is compared with NULL (:975) and printed as an integer (:627, :733). check_model.py
+        checks the const prototype only.
       evidence:
         - "cfe/modules/core_api/fsw/inc/cfe_sb.h:438"
         - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1587-1646"
         - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:905-955"
+        - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:536-548"
+        - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:969-975"
+        - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:627"
+        - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:733"
         - "cfe/modules/sb/fsw/src/cfe_sb_priv.h:801-804"
 
 # These helpers write buffers but do not create resource-access events.

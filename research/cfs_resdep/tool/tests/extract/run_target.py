@@ -156,8 +156,11 @@ def print_only_conversions(merged: dict) -> dict:
 
 
 def reach_limits(merged: dict) -> dict:
-    """The limits of the reach summaries (design.md 8): their values and, summed over the modules, how often
-    a type was cut at the type depth; and how many summaries met a limit ("summary limit reached")."""
+    """The limits of the build's symbol list (design.md 8): their values and, summed over the modules, how often
+    each cut (summaries cut directly by reach_values, reach_widen, reach_calls; types cut at the type depth;
+    initializers whose string scan was cut; typedef chains cut); and how many summaries are incomplete because of
+    a limit, their own or a callee's (the summary's `limit`), or have lo and hi that depend on one
+    (`lo_hi_partial`)."""
     values, hits = {}, collections.Counter()
     met = 0
     for mod, d in merged.items():
@@ -165,7 +168,7 @@ def reach_limits(merged: dict) -> dict:
         values.update(lim.get("values") or {})
         hits.update(lim.get("hits") or {})
         for fn, params in (d.get("reach") or {}).items():
-            met += sum(1 for r in params.values() if r.get("why") == "summary limit reached")
+            met += sum(1 for r in params.values() if r.get("limit") or r.get("lo_hi_partial"))
     return {"values": dict(sorted(values.items())), "hits": dict(sorted(hits.items())),
             "summaries_at_a_limit": met}
 
@@ -173,7 +176,7 @@ def reach_limits(merged: dict) -> dict:
 def build_symbols(extract: str, mods: list, target: str, work: str, jobs: int, startup: str | None = None,
                   apis: str | None = None):
     """The external definitions and references of every module, merged into one file
-    {"modules": {name: {"defines", "references", "params", "reach", "varargs", "strings", "limits"}},
+    {"modules": {name: {"defines", "references", "params", "reach", "varargs", "strings", "strings_cut", "limits"}},
      "names_outside_bitcode": [...]} (design.md 3.12, 5). Returns (path, per-module results)."""
     sym_dir = os.path.join(work, "symbols")
     os.makedirs(sym_dir, exist_ok=True)
@@ -186,7 +189,7 @@ def build_symbols(extract: str, mods: list, target: str, work: str, jobs: int, s
             with open(p) as f:
                 d = json.load(f)
             merged[m["name"]] = {k: d[k] for k in ("defines", "references", "params", "reach", "varargs", "strings",
-                                                   "limits")
+                                                   "strings_cut", "limits")
                                  if k in d}
     out = {"modules": merged}
     if startup:
@@ -252,9 +255,11 @@ def main() -> int:
                  "discarded_pass_sites": [], "discarded_pass_copies": 0, "discarded_pass_copy_sites": []}
     unplaced = {"writes": 0, "objects": [], "through_pointers_not_known": 0, "by_calls": 0,
                 "byte_steps_over_objects": 0, "through_loaded_pointers": 0, "past_member": 0,
-                "length_not_known": 0, "index_outside_array": 0}
+                "length_not_known": 0, "index_outside_array": 0, "moved_by_bytes": 0, "moved_pointers_stored": 0,
+                "moved_pointer_store_sites": [], "moved_write_sites": []}
     n_args = 0
     params = None
+    lim_values, lim_hits = {}, collections.Counter()  # the extractor's limits (params.limits), summed
     closed = {"modules_known": 0, "external_definitions": 0, "treated_as_internal": 0, "decided_by_it": [],
               "named_by_strings": []}
     for m in mods:
@@ -267,6 +272,9 @@ def main() -> int:
                   if k in ("max_depth", "guard_depth", "max_alts", "max_nodes", "zero_run", "passes",
                            "indirect_target_rule")}
         params["member_extent_unsummarised"] = (d["params"].get("member_extent") or {}).get("unsummarised_rule")
+        lim = d["params"].get("limits") or {}
+        lim_values.update(lim.get("values") or {})
+        lim_hits.update(lim.get("hits") or {})
         # counts of the copy and indirect-call rules (design.md 3.3), summed over the modules
         for k in ("copy_offset_lost", "deref_cells_generalised", "copy_rows_pinned", "api_out_key_at"):
             if k in d["params"]:
@@ -278,9 +286,12 @@ def main() -> int:
             if k == "unplaced_writes":
                 # writes the analysis does not place (design.md 3.12): summed apart, with the objects they hit
                 for k2 in ("writes", "through_pointers_not_known", "by_calls", "byte_steps_over_objects",
-                           "through_loaded_pointers", "past_member", "length_not_known", "index_outside_array"):
+                           "through_loaded_pointers", "past_member", "length_not_known", "index_outside_array",
+                           "moved_by_bytes", "moved_pointers_stored"):
                     unplaced[k2] += v.get(k2, 0)
                 unplaced["objects"] += [f"{m['name']}:{o}" for o in sorted(v.get("objects") or {})]
+                unplaced["moved_pointer_store_sites"] += v.get("moved_pointer_store_sites") or []
+                unplaced["moved_write_sites"] += v.get("moved_write_sites") or []
                 continue
             if isinstance(v, dict) and all(isinstance(v2, int) for v2 in v.values()):
                 for k2, v2 in v.items():
@@ -343,7 +354,10 @@ def main() -> int:
         # conversions of an address to an integer that is only printed, accepted by the summaries (design.md 5)
         "print_only_conversions": None if sym_path is None else print_only_conversions(
             json.load(open(sym_path))["modules"]),
-        # the limits of the reach summaries and how often they were met (design.md 8)
+        # the limits of the extraction (params.limits of every module) and how often each cut, summed (design.md 8)
+        "limits": {"values": dict(sorted(lim_values.items())),
+                   "hits": {k: lim_hits.get(k, 0) for k in sorted(lim_values)}},
+        # the limits of the build's symbol list (reach summaries, string scan) and how often they were met
         "reach_limits": None if sym_path is None else reach_limits(json.load(open(sym_path))["modules"]),
     }
     with open(os.path.join(os.path.dirname(os.path.abspath(a.out)), "extract_run.json"), "w") as f:

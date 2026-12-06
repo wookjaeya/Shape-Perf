@@ -161,13 +161,18 @@ void Engine::addWrite(WEvent E, const Value *ptr) {
           if (lo < hi)
             only.push_back({lo, hi});
         }
+        size_t at = std::string::npos;
         if (!only.empty()) {
           WEvent stay = E;
           stay.dst = p.a;
           stay.only = std::move(only);
           memberUses[{CB, E.arg, "writes", addrKey(p.a)}].keptMembers = kept.fields;
+          at = windex[p.a.base->key].size();
           windex[p.a.base->key].push_back(std::move(stay));
         }
+        if (!kept.fields.empty())
+          keptStays_.push_back({p.a.base->key, at, E, p.a, xsize, p.a.base->gv,
+                                {CB, E.arg, "writes", addrKey(p.a)}, kept.fields});
       }
     }
     if (p.a.base->kind == PBase::Deref)
@@ -200,8 +205,8 @@ bool Engine::distanceSideInside(const Value *V, const std::function<bool(const V
                                 const std::set<const Value *> &reached, std::set<const Value *> &met) {
   if (met.count(V))
     return true;
-  if (met.size() >= kKeptValues) {
-    ++limitHits["distance_side_values"];
+  if (met.size() >= kDistanceSideValues) {
+    ++limitHit("distance_side_values");
     return false;
   }
   met.insert(V);
@@ -323,7 +328,7 @@ const Engine::Kept &Engine::keptMembers(const GlobalVariable *GV) {
       continue;
     if (seen.size() > kKeptValues) {
       k.whole = true; // a limit: taken as kept anywhere
-      ++keptLimitHits;
+      ++limitHit("kept_address_values");
       break;
     }
     for (const User *U : V->users()) {
@@ -559,6 +564,7 @@ void Engine::buildIndex(const Bindings &bound) {
   pins = bound.pins;
   memberUses.clear(); // recorded again by this index and the judgments made on it
   keptMemo_.clear();
+  keptStays_.clear();
   distanceOptimisticUsed_ = 0;
   std::set<const Function *> boundFns;
   for (const Function &F : M) {
@@ -593,6 +599,43 @@ void Engine::buildIndex(const Bindings &bound) {
     if (!F.isDeclaration())
       collectWrites(F);
   indexComplete_ = true;
+  finishKeptStays();
+}
+
+// The member-extent assumption with addresses into the variable kept in memory (KeptStay, design.md 5): the
+// writer of unknown extent stays on the kept members, because a write through a kept address read back is not
+// indexed under the variable. A pointer read back and moved by a byte distance may be anywhere in the
+// variable (C11 6.3.2.3p7, container_of; design.md 3.12): when the index has such a write
+// (unplaced.movedByBytes, collectUnplacedWrites), the writer stays on the whole variable past the member. The
+// values computed on the index before the change are forgotten.
+void Engine::finishKeptStays() {
+  if (keptStays_.empty())
+    return;
+  UnplacedWrites keep = std::move(unplaced);
+  collectUnplacedWrites();
+  bool moved = !unplaced.movedByBytes.empty();
+  unplaced = std::move(keep);
+  if (!moved)
+    return;
+  for (const KeptStay &k : keptStays_) {
+    int64_t size = (int64_t)DL.getTypeAllocSize(k.gv->getValueType());
+    if (k.xsize >= size)
+      continue;
+    std::vector<std::pair<int64_t, int64_t>> only{{k.xsize, size}};
+    std::vector<WEvent> &at = windex[k.key];
+    if (k.at != std::string::npos) {
+      at[k.at].only = std::move(only);
+    } else {
+      WEvent stay = k.e;
+      stay.dst = k.a;
+      stay.only = std::move(only);
+      at.push_back(std::move(stay));
+    }
+    MemberUse &u = memberUses[k.use];
+    u.keptMembers = k.fields;
+    u.keptRestMovedByBytes = true;
+  }
+  resetEvaluation();
 }
 
 // The bindings are decided again from no binding (distanceOptimistic_): keep the
@@ -660,6 +703,9 @@ void Engine::prepare() {
       buildIndex(bound);
       ++ind.passes;
     }
+    // the writes the analysis does not place, recorded for this module too (params.indirect_calls.unplaced_writes;
+    // the member-extent assumption uses them: finishKeptStays)
+    collectUnplacedWrites();
     return;
   }
   // Decides the bindings until they are the bindings the index was built with.
@@ -668,7 +714,7 @@ void Engine::prepare() {
   // bindings are decided again from no binding without that.
   for (;;) {
     bool settled = false;
-    for (int pass = 0; pass < 4 && !settled; ++pass) {
+    for (int pass = 0; pass < kIndexPasses && !settled; ++pass) {
       Bindings next = decideIndirect(false);
       settled = next == bound;
       if (settled)
@@ -678,6 +724,8 @@ void Engine::prepare() {
       buildIndex(bound);
       ++ind.passes;
     }
+    if (!settled)
+      ++limitHit("index_passes");
     if (!settled && !(decideIndirect(false) == bound)) {
       // not settled: no binding is kept
       ind.notStable = 1;
@@ -735,6 +783,8 @@ struct Engine::TargetScan {
 // The functions an indirect call can reach, from the value of its callee pointer.
 void Engine::scanTarget(const AV &a, const CallBase *site, TargetScan &ts, int depth) {
   if (depth > kTargetDepth || !a.cut.empty()) {
+    if (depth > kTargetDepth)
+      ++limitHit("callee_value_depth");
     ts.notAFunction = true;
     return;
   }
@@ -857,7 +907,11 @@ void Engine::scanTarget(const AV &a, const CallBase *site, TargetScan &ts, int d
 // or is not known (a cut, an unknown value). A load whose value is an
 // aggregate may hold it.
 static bool mentionsFn(const AV &a, const Function *F, int depth) {
-  if (depth > 32 || !a.cut.empty())
+  if (depth > Engine::kFnMentionDepth) {
+    ++limitHit("function_mention_depth");
+    return true;
+  }
+  if (!a.cut.empty())
     return true;
   switch (a.k) {
   case AV::Fn:
@@ -898,8 +952,10 @@ static constexpr int kDeferredValues = Engine::kDeferredValues;
 static bool constHolds(const Constant *C, const Function *F, int depth) {
   if (C->stripPointerCasts() == F)
     return true;
-  if (depth > kFnOffsetsDepth)
+  if (depth > kFnOffsetsDepth) {
+    ++limitHit("constant_depth_for_function_address");
     return true;
+  }
   for (const Use &U : C->operands())
     if (const auto *K = dyn_cast<Constant>(U.get()); K && !isa<GlobalValue>(K) && constHolds(K, F, depth + 1))
       return true;
@@ -912,8 +968,14 @@ static bool fnOffsets(const DataLayout &DL, const Constant *C, const Function *F
                       std::vector<int64_t> &out, int depth = 0) {
   if (!C)
     return true;
-  if (depth > kFnOffsetsDepth || out.size() > kFnOffsetsCount)
+  if (depth > kFnOffsetsDepth) {
+    ++limitHit("constant_depth_for_function_address");
     return false;
+  }
+  if (out.size() > kFnOffsetsCount) {
+    ++limitHit("function_address_places_per_constant");
+    return false;
+  }
   if (C->stripPointerCasts() == F) {
     out.push_back(base);
     return true;
@@ -998,7 +1060,7 @@ bool Engine::pointerCell(const Value *O, int64_t off, int64_t size) {
     T = AI->getAllocatedType();
   for (int depth = 0; T; ++depth) {
     if (depth > kPointerTypeDepth) {
-      ++limitHits["pointer_type_depth"]; // taken as a cell that may not be a pointer
+      ++limitHit("pointer_type_depth"); // taken as a cell that may not be a pointer
       return false;
     }
     if (!T->isSized() || off < 0 || off + size > (int64_t)DL.getTypeAllocSize(T))
@@ -1225,7 +1287,7 @@ bool Engine::addressEscapes(const Function *F) {
   auto scalarRead = [&](const LoadInst *LI) -> int {
     std::function<bool(Type *, int)> scalar = [&](Type *T, int depth) {
       if (depth > kPointerTypeDepth) {
-        ++limitHits["pointer_type_depth"]; // taken as a type that may hold a pointer
+        ++limitHit("pointer_type_depth"); // taken as a type that may hold a pointer
         return false;
       }
       if (auto *ST = dyn_cast<StructType>(T)) {
@@ -1554,7 +1616,11 @@ bool Engine::addressEscapes(const Function *F) {
     return origins;
   };
   auto mentionsHolder = [&](const AV &a, auto &self, int depth) -> bool {
-    if (depth > 32 || !a.cut.empty())
+    if (depth > kHolderMentionDepth) {
+      ++limitHit("holder_mention_depth");
+      return true;
+    }
+    if (!a.cut.empty())
       return true;
     switch (a.k) {
     case AV::Unknown:
@@ -1607,8 +1673,6 @@ bool Engine::addressEscapes(const Function *F) {
           holder(GV); // in the initializer
           std::vector<int64_t> offs;
           bool all = !GV->hasInitializer() || fnOffsets(DL, GV->getInitializer(), F, 0, offs);
-          if (!all)
-            ++limitHits["fn_offsets"];
           if (offs.empty() || !all)
             holdWhole.insert(GV);
           for (int64_t o : offs) {
@@ -1704,7 +1768,6 @@ bool Engine::addressEscapes(const Function *F) {
             }
             std::vector<int64_t> offs;
             if (!fnOffsets(DL, sb.gv->getInitializer(), F, 0, offs)) {
-              ++limitHits["fn_offsets"];
               known = false;
               break;
             }
@@ -2010,7 +2073,7 @@ bool Engine::addressEscapes(const Function *F) {
       for (int n = 0; !work.empty(); ++n) {
         if (n >= kDeferredValues) {
           // a limit: what is left is not known
-          ++limitHits["escape_pointer_values"];
+          ++limitHit("escape_pointer_values");
           ps.push_back(PV());
           inside.push_back(false);
           break;
@@ -2200,6 +2263,183 @@ void Engine::pointerObjects(const Value *P, std::set<const Value *> &objs, bool 
       anywhere = true; // read from memory, made from an integer, ...
     }
   }
+}
+
+// Whether the pointer P is a pointer whose object is not known moved by a byte distance
+// (collectUnplacedWrites): on P's way back (offsets, casts, phis, selects, a parameter to the
+// arguments of the module's calls of its function and of every call through a pointer with as
+// many arguments when its address is taken, a call of a function of the module to the pointers
+// it returns, and through the integer of a pointer made from an integer) there is a step by a
+// byte distance, constant or not (a step of one byte, `(char *)p - k`, or integer arithmetic on
+// the integer of a pointer, `(T *)((uintptr)p - k)`: the container_of form), and before it a
+// pointer whose object is not known (read back from memory, made from an integer read back from
+// memory, returned by a function with no code in the module or by a call through a pointer, a
+// parameter of a function other modules may call). A character pointer may walk every byte of
+// the object it points into (C11 6.3.2.3p7), and that object may be the whole variable that
+// holds the member the pointer was taken from, so the moved pointer may be anywhere in it.
+// A step of zero bytes and a pointer converted to an integer and back unchanged do not move it.
+// From an integer (`fromInteger`: a value stored in memory, movedStores) the walk goes back through the
+// integer's computation; an integer that is not the integer of a pointer met on the way (read from memory,
+// a parameter, a call's result) counts as one whose object is not known only when it is as wide as a pointer
+// and the module stores the integer of a pointer somewhere (pointerIntegersStored): only then can memory hold
+// one. An integer narrower than a pointer carries no address (design.md 5, the same reading as elsewhere).
+bool Engine::byteMoved(const Value *P, bool fromInteger) {
+  const unsigned ptrBits = DL.getPointerSizeInBits();
+  auto wide = [&](const Value *V) { return V->getType()->isIntegerTy() && V->getType()->getIntegerBitWidth() >= ptrBits; };
+  if (fromInteger && !wide(P))
+    return false;
+  auto byteStep = [&](const GEPOperator *G) {
+    Type *st = G->getSourceElementType();
+    if (G->getNumIndices() != 1 || !st->isSized() || DL.getTypeAllocSize(st) != 1)
+      return false;
+    const auto *C = dyn_cast<ConstantInt>(G->idx_begin()->get());
+    return !C || !C->isZero();
+  };
+  // (value, moved by a distance on the way, through the integer of a pointer on the way, a pointer met on the
+  // way: always from a pointer; from an integer, once the walk passes the conversion of a pointer to it)
+  std::vector<std::tuple<const Value *, bool, bool, bool>> work{{P, false, fromInteger, !fromInteger}};
+  std::set<std::tuple<const Value *, bool, bool, bool>> seen;
+  while (!work.empty()) {
+    auto [V, stepped, viaInt, sawPtr] = work.back();
+    work.pop_back();
+    if (!seen.insert({V, stepped, viaInt, sawPtr}).second)
+      continue;
+    auto from = [&, stepped = stepped, viaInt = viaInt, sawPtr = sawPtr](const Value *X, bool s, bool i = false,
+                                                                          bool p = false) {
+      work.push_back({X, stepped || s, viaInt || i, sawPtr || p});
+    };
+    // an integer whose object is not known: the integer of a pointer (met on the way), or any integer when
+    // the module stores the integer of a pointer
+    bool unknownCounts = sawPtr || !V->getType()->isIntegerTy() || (wide(V) && pointerIntegersStored());
+    if (isa<GlobalVariable>(V) || isa<AllocaInst>(V)) {
+      // an object of the module: a step by bytes over it is byteStepObjects'; the integer of its address
+      // moved by a distance and made a pointer again is a pointer whose object is not known here
+      if (stepped && viaInt)
+        return true;
+      continue;
+    }
+    if (isa<Function>(V) || isa<ConstantData>(V))
+      continue; // a function, null, a constant integer
+    if (const auto *GA = dyn_cast<GlobalAlias>(V)) {
+      from(GA->getAliasee(), false);
+    } else if (const auto *G = dyn_cast<GEPOperator>(V)) {
+      from(G->getPointerOperand(), byteStep(G));
+    } else if (isa<IntToPtrInst>(V) ||
+               (isa<ConstantExpr>(V) && cast<ConstantExpr>(V)->getOpcode() == Instruction::IntToPtr)) {
+      from(cast<User>(V)->getOperand(0), false, true);
+    } else if (isa<PtrToIntOperator>(V)) {
+      from(cast<User>(V)->getOperand(0), false, false, true);
+    } else if (isa<BitCastOperator>(V) || isa<AddrSpaceCastOperator>(V) || isa<FreezeInst>(V) ||
+               isa<ZExtInst>(V) || isa<SExtInst>(V) || isa<TruncInst>(V)) {
+      from(cast<User>(V)->getOperand(0), false);
+    } else if (const auto *BO = dyn_cast<BinaryOperator>(V)) {
+      // integer arithmetic on the integer of a pointer moves it by a distance, except adding,
+      // subtracting or combining a constant zero
+      unsigned op = BO->getOpcode();
+      bool identity = false;
+      for (const Value *Op : BO->operands())
+        if (const auto *C = dyn_cast<ConstantInt>(Op); C && C->isZero() &&
+            (op == Instruction::Add || op == Instruction::Sub || op == Instruction::Or || op == Instruction::Xor))
+          identity = true;
+      for (const Value *Op : BO->operands())
+        if (!isa<ConstantInt>(Op))
+          from(Op, !identity);
+    } else if (const auto *PN = dyn_cast<PHINode>(V)) {
+      for (const Value *In : PN->incoming_values())
+        from(In, false);
+    } else if (const auto *SL = dyn_cast<SelectInst>(V)) {
+      from(SL->getTrueValue(), false);
+      from(SL->getFalseValue(), false);
+    } else if (const auto *A = dyn_cast<Argument>(V)) {
+      const Function *F = A->getParent();
+      unsigned i = A->getArgNo();
+      for (const Use &U : F->uses())
+        if (const auto *CB = dyn_cast<CallBase>(U.getUser()); CB && CB->isCallee(&U) && i < CB->arg_size())
+          from(CB->getArgOperand(i), false);
+      if (F->hasAddressTaken())
+        for (const CallBase *CB : callsThroughPointers())
+          if (i < CB->arg_size() && (CB->arg_size() == F->arg_size() || F->isVarArg()))
+            from(CB->getArgOperand(i), false);
+      if (open.count(F) && stepped && unknownCounts)
+        return true; // other modules' callers
+    } else if (const auto *CB = dyn_cast<CallBase>(V)) {
+      const Function *G = calleeOf(CB);
+      if (G && !G->isDeclaration()) {
+        for (const BasicBlock &BB : *G)
+          if (const auto *RI = dyn_cast<ReturnInst>(BB.getTerminator()); RI && RI->getReturnValue())
+            from(RI->getReturnValue(), false);
+      } else if (stepped && unknownCounts) {
+        return true; // returned by a function with no code in the module, or by a call through a pointer
+      }
+    } else if (stepped && unknownCounts) {
+      return true; // read back from memory, or anything else whose object is not known
+    }
+  }
+  return false;
+}
+
+// Whether the module stores the integer of a pointer in memory (byteMoved): a store of an integer as wide as a
+// pointer whose value, on its way back through integer arithmetic, casts, phis and selects, is the conversion
+// of a pointer to an integer.
+bool Engine::pointerIntegersStored() {
+  if (ptrIntsKnown_)
+    return ptrIntsStored_;
+  ptrIntsKnown_ = true;
+  const unsigned ptrBits = DL.getPointerSizeInBits();
+  auto fromPointer = [](const Value *V) {
+    std::vector<const Value *> work{V};
+    std::set<const Value *> seen;
+    while (!work.empty()) {
+      const Value *X = work.back();
+      work.pop_back();
+      if (!seen.insert(X).second)
+        continue;
+      if (isa<PtrToIntOperator>(X))
+        return true;
+      if (isa<ZExtInst>(X) || isa<SExtInst>(X) || isa<TruncInst>(X) || isa<FreezeInst>(X) || isa<BinaryOperator>(X))
+        for (const Value *Op : cast<User>(X)->operands())
+          work.push_back(Op);
+      else if (const auto *PN = dyn_cast<PHINode>(X))
+        work.insert(work.end(), PN->incoming_values().begin(), PN->incoming_values().end());
+      else if (const auto *SL = dyn_cast<SelectInst>(X))
+        work.insert(work.end(), {SL->getTrueValue(), SL->getFalseValue()});
+    }
+    return false;
+  };
+  for (const Function &F : M)
+    if (!F.isDeclaration())
+      for (const Instruction &I : instructions(F))
+        for (const Value *V : storedValues(&I))
+          if (V->getType()->isIntegerTy() && V->getType()->getIntegerBitWidth() >= ptrBits && fromPointer(V))
+            return ptrIntsStored_ = true;
+  return ptrIntsStored_ = false;
+}
+
+// The values an instruction stores in memory: the value of a store, an atomic exchange or a compare-and-
+// exchange, and the pointers and integers of an aggregate stored whole (its inserted values).
+std::vector<const Value *> Engine::storedValues(const Instruction *I) {
+  const Value *V = nullptr;
+  if (const auto *S = dyn_cast<StoreInst>(I))
+    V = S->getValueOperand();
+  else if (const auto *A = dyn_cast<AtomicRMWInst>(I))
+    V = A->getValOperand();
+  else if (const auto *C = dyn_cast<AtomicCmpXchgInst>(I))
+    V = C->getNewValOperand();
+  std::vector<const Value *> out;
+  std::vector<const Value *> work;
+  if (V)
+    work.push_back(V);
+  while (!work.empty()) {
+    const Value *X = work.back();
+    work.pop_back();
+    if (const auto *IV = dyn_cast<InsertValueInst>(X)) {
+      work.push_back(IV->getAggregateOperand());
+      work.push_back(IV->getInsertedValueOperand());
+    } else if (X->getType()->isPointerTy() || X->getType()->isIntegerTy()) {
+      out.push_back(X);
+    }
+  }
+  return out;
 }
 
 // Byte arithmetic over an object that is not an array of bytes (collectUnplacedWrites,
@@ -2422,7 +2662,8 @@ bool Engine::pastMember(const Addr &A, int64_t size) const {
 // call, not under the object; a pointer read from memory: indexed under the cell it was
 // read from, not under the object it points into, counted in throughLoaded) is not
 // placed; the objects it may hit are found by pointerObjects (a pointer read from memory
-// may point into any object whose address is kept in memory: `anywhere`). A step by a
+// may point into any object whose address is kept in memory: `anywhere`; moved by a byte
+// distance, anywhere in such an object: `movedByBytes`, byteMoved). A step by a
 // byte index over an object that is not an array of bytes is not placed in that object
 // either (byteStepObjects), nor are the bytes of a write of known size past the member or
 // element its address designates (pastMember: Pass 4 does not match them).
@@ -2459,6 +2700,7 @@ void Engine::collectUnplacedWrites() {
           lengthUnknown.insert(E.inst);
       }
     }
+  movedStores(unplaced.movedStores);
   std::set<std::pair<const Instruction *, const Value *>> done;
   for (const WriteDst &w : writeDsts_) {
     if (!w.inst || !done.insert({w.inst, w.ptr}).second)
@@ -2511,8 +2753,35 @@ void Engine::collectUnplacedWrites() {
         continue; // nothing writes a constant
       unplaced.objects[O].push_back(site);
     }
-    if (anywhere)
+    if (anywhere) {
       unplaced.anywhere.push_back(site);
+      // through a pointer moved by a byte distance, or through any pointer whose object is not known when such
+      // a moved pointer (or its integer) is stored in memory: it may be read back before the write
+      bool own = byteMoved(w.ptr);
+      if (own)
+        unplaced.movedOwn.push_back(site);
+      if (own || !unplaced.movedStores.empty())
+        unplaced.movedByBytes.push_back(site);
+    }
+  }
+}
+
+// The stores of a pointer whose object is not known moved by a byte distance, or of its integer
+// (collectUnplacedWrites): such a pointer read back from memory may be anywhere in a variable whose addresses
+// are kept in memory, whatever the write's own address shows on its way back.
+void Engine::movedStores(std::vector<std::string> &sites) {
+  for (const Function &F : M) {
+    if (F.isDeclaration())
+      continue;
+    for (const Instruction &I : instructions(F))
+      for (const Value *V : storedValues(&I))
+        if (byteMoved(V, V->getType()->isIntegerTy())) {
+          std::string s = F.getName().str();
+          if (const DebugLoc &L = I.getDebugLoc())
+            s = cleanFile(L->getFilename()) + ":" + std::to_string(L.getLine());
+          sites.push_back(s);
+          break;
+        }
   }
 }
 
@@ -2665,7 +2934,10 @@ bool Engine::messageSizeShown(const CallBase *CB, const Addr &H, int64_t &size, 
 // Whether a write the analysis does not place may change field `field` (-1: any)
 // of object O: one derived from O itself, or one through a pointer whose object is
 // not known while an address into that field of O is kept in memory or converted to
-// an integer (a global: keptMembers; a local: its address may be captured).
+// an integer (a global: keptMembers; a local: its address may be captured). When such
+// a pointer is moved by a byte distance anywhere in the module (byteMoved), a global
+// with any kept address may be hit in any field: a character pointer may walk every
+// byte of the variable that holds the kept member (C11 6.3.2.3p7, container_of).
 bool Engine::unplacedMayHit(const Value *O, int64_t field) {
   if (const auto *GV = dyn_cast<GlobalVariable>(O); GV && GV->isConstant())
     return false;
@@ -2675,6 +2947,10 @@ bool Engine::unplacedMayHit(const Value *O, int64_t field) {
     return false;
   if (const auto *GV = dyn_cast<GlobalVariable>(O)) {
     const Kept &k = keptMembers(GV);
+    // a pointer whose object is not known moved by a byte distance may be anywhere in a variable
+    // whose addresses are kept in memory (byteMoved), not only in the kept members
+    if (!unplaced.movedByBytes.empty() && !k.fields.empty())
+      return true;
     return k.whole || field < 0 || k.fields.count((unsigned)field);
   }
   return PointerMayBeCaptured(O, /*ReturnCaptures=*/true, /*StoreCaptures=*/true);
@@ -2904,8 +3180,10 @@ static bool sameAddress(const Value *a, const Value *b, int depth = 0) {
   b = b->stripPointerCasts();
   if (a == b)
     return true;
-  if (depth > 8)
+  if (depth > Engine::kSameAddressDepth) {
+    ++limitHit("same_address_depth");
     return false;
+  }
   auto sameIndex = [](const Value *x, const Value *y) {
     if (x == y)
       return true;
@@ -2978,6 +3256,7 @@ bool Engine::cellAt(const PBaseP &base, int64_t off, Addr &out) {
 int Engine::cellMayHold(const Addr &C, const Function *F, std::string &why, int depth) {
   const PBase &b = *C.base;
   if (depth > kRowCopyDepth) {
+    ++limitHit("row_copy_depth");
     why = "row copies nested too deep";
     return -1;
   }
@@ -3187,6 +3466,8 @@ bool Engine::pinReceiver(const CallBase *CB, unsigned arg, int64_t fieldOff, con
     }
     const Step &L = path[k];
     if (L.count == 0 || L.count > kReceiverRows || L.stride <= 0) {
+      if (L.count > kReceiverRows)
+        ++limitHit("receiver_rows");
       why = "receiver row count not known";
       return false;
     }
@@ -3396,7 +3677,8 @@ bool Engine::stringAt(const GlobalVariable *GV, int64_t off, std::string &out) c
   Type *t = GV->getValueType();
   int64_t o = off;
   int64_t room = -1;
-  for (int i = 0; i < 64 && t; ++i) {
+  int i = 0;
+  for (; i < kStringTypeDepth && t; ++i) {
     if (auto *ST = dyn_cast<StructType>(t)) {
       if (ST->isOpaque() || ST->getNumElements() == 0)
         return false;
@@ -3423,6 +3705,8 @@ bool Engine::stringAt(const GlobalVariable *GV, int64_t off, std::string &out) c
       return false;
     }
   }
+  if (room < 0 && i == kStringTypeDepth && t)
+    ++limitHit("string_type_depth"); // not read as a string: the value is not known
   if (room < 0)
     return false;
   Constant *Init = const_cast<Constant *>(GV->getInitializer());

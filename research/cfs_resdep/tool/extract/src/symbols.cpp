@@ -48,7 +48,7 @@ static void putNames(std::string &o, const char *key, const std::set<std::string
 // and the type below typedefs and qualifiers.
 std::set<std::string> diNames(const DIType *&t) {
   std::set<std::string> names;
-  for (int i = 0; i < 32 && t; ++i) {
+  for (int i = 0; t; ++i) {
     const auto *D = dyn_cast<DIDerivedType>(t);
     if (!D)
       break;
@@ -56,6 +56,10 @@ std::set<std::string> diNames(const DIType *&t) {
     if (tag != dwarf::DW_TAG_typedef && tag != dwarf::DW_TAG_const_type && tag != dwarf::DW_TAG_volatile_type &&
         tag != dwarf::DW_TAG_restrict_type && tag != dwarf::DW_TAG_atomic_type)
       break;
+    if (i >= Engine::kTypedefDepth) {
+      ++limitHit("typedef_depth"); // the names below are not listed: a type there does not match
+      break;
+    }
     if (tag == dwarf::DW_TAG_typedef && !D->getName().empty())
       names.insert(D->getName().str());
     t = D->getBaseType();
@@ -246,7 +250,11 @@ const LibInto kLibInto[] = {{"memchr", 2}, {"memrchr", 2}, {"strchr", -1}, {"str
 // that meets one is incomplete.
 constexpr size_t kReachValues = 4096;
 constexpr int kReachWiden = 2;
-constexpr size_t kReachCalls = 64;
+// 128: the most calls one summary of the development build or of the held-out C1 builds has is 89. At 64, two
+// summaries of the development build and three of the C1 build before the fix were cut; at 128 none is, and the
+// facts and outputs are the same (design.md 8)
+constexpr size_t kReachCalls = 128;
+constexpr size_t kStringConstants = 65536; // constants visited per initializer by the scan for names written as strings
 
 struct Reach {
   bool any = false;
@@ -304,10 +312,17 @@ struct Reach {
   std::vector<std::tuple<std::string, int64_t, int64_t>> lengths;
   uint64_t keptInLocals = 0; // cells of the function's own stack objects that keep the received pointer
   bool completeButLengths = false; // (written out) complete but for the copies in `lengths`
-  void incomplete(const std::string &w) {
+  // the limit that made the summary incomplete (design.md 8), its own or a callee's: reach_values,
+  // reach_widen, reach_calls, pointer_type_depth; empty when the summary is complete or stopped for
+  // another reason. A summary cut by reach_widen, or one that takes in the range of a callee's summary so
+  // cut (addCallee), has lo and hi that depend on the limit (rangePartial).
+  std::string limit;
+  bool rangePartial = false;
+  void incomplete(const std::string &w, const std::string &lim = std::string()) {
     if (complete) {
       complete = false;
       why = w;
+      limit = lim;
     }
   }
   void handOff(const std::string &w) {
@@ -336,6 +351,9 @@ struct ReachCtx {
   // functions that format into a buffer and functions that only read strings (G3)
   const PrintModel *pm = nullptr;
   uint64_t typeDepthHits = 0; // types cut at Engine::kPointerTypeDepth
+  // the limit behind the last "summary limit reached" a helper returned; summaries cut directly by each limit
+  mutable std::string lastLimit;
+  std::map<std::string, uint64_t> cuts;
 };
 
 Reach reachOf(ReachCtx &cx, const Function &F, unsigned idx);
@@ -344,7 +362,11 @@ Reach reachOf(ReachCtx &cx, const Function &F, unsigned idx);
 // [lo, hi] and with the call's arguments.
 void addCallee(Reach &r, const Function &F, const CallBase *CB, const Reach &c, int64_t lo, int64_t hi) {
   if (!c.complete)
-    r.incomplete(c.why);
+    r.incomplete(c.why, c.limit);
+  // the callee's lo and hi depend on a limit: so do the caller's, which take them in (and the callee's walk
+  // stopped before it saw every use)
+  if (c.rangePartial)
+    r.rangePartial = true;
   if (!c.handoff.empty())
     r.handOff(c.handoff);
   if (!c.copies.empty() && r.copies.empty())
@@ -781,8 +803,10 @@ static std::string printOnly(const ReachCtx &cx, const Instruction *I, std::vect
     work.pop_back();
     if (!seen.insert(V).second)
       continue;
-    if (seen.size() > kReachValues)
+    if (seen.size() > kReachValues) {
+      cx.lastLimit = "reach_values";
       return "summary limit reached";
+    }
     for (const User *U : V->users()) {
       if ((isa<CastInst>(U) && !isa<IntToPtrInst>(U)) || isa<PHINode>(U) || isa<FreezeInst>(U) ||
           (isa<SelectInst>(U) && cast<SelectInst>(U)->getCondition() != V)) {
@@ -958,8 +982,10 @@ std::string loadedPointerUse(ReachCtx &cx, const Value *L, std::vector<std::stri
     work.pop_back();
     if (kind == 'x' || !seen.insert({V, kind}).second)
       continue;
-    if (seen.size() > kReachValues)
+    if (seen.size() > kReachValues) {
+      cx.lastLimit = "reach_values";
       return "summary limit reached";
+    }
     Type *T = V->getType();
     if (kind == 'v') {
       // a vector holding bits of an address (derived): an element is a piece of it (all of it when as wide
@@ -988,6 +1014,7 @@ std::string loadedPointerUse(ReachCtx &cx, const Value *L, std::vector<std::stri
       typeCarries(T, ptrBits, tc);
       if (tc.cut) {
         ++cx.typeDepthHits;
+        cx.lastLimit = "pointer_type_depth";
         return "summary limit reached";
       }
       for (const User *U : V->users()) {
@@ -1214,7 +1241,9 @@ Reach reachOf(ReachCtx &cx, const Function &F, unsigned idx) {
       if (it.lo >= have.first && it.hi <= have.second && (!it.open || opened.count(it.V)))
         continue;
       if (++widened[it.V] > kReachWiden) {
-        r.incomplete("a pointer moved by a distance that grows (a loop)");
+        r.incomplete("a pointer moved by a distance that grows (a loop)", "reach_widen");
+        r.rangePartial = true;
+        ++cx.cuts["reach_widen"];
         break;
       }
       have = {std::min(have.first, it.lo), std::max(have.second, it.hi)};
@@ -1225,7 +1254,9 @@ Reach reachOf(ReachCtx &cx, const Function &F, unsigned idx) {
       opened.insert(it.V);
     bool open = opened.count(it.V) > 0;
     if (++visits > kReachValues) {
-      r.incomplete("summary limit reached");
+      if (r.complete)
+        ++cx.cuts["reach_values"];
+      r.incomplete("summary limit reached", "reach_values");
       break;
     }
     const Value *V = it.V;
@@ -1265,8 +1296,11 @@ Reach reachOf(ReachCtx &cx, const Function &F, unsigned idx) {
         std::string w =
             loadedPointerUse(cx, LI, r.printed, r.printRefused, r.printedReads, carried, r.follows, narrow,
                              r.formatted);
-        if (!w.empty())
-          r.incomplete(w);
+        if (!w.empty()) {
+          if (w == "summary limit reached" && r.complete)
+            ++cx.cuts[cx.lastLimit];
+          r.incomplete(w, w == "summary limit reached" ? cx.lastLimit : std::string());
+        }
         if (!carried.empty() && r.copies.empty())
           r.copies = carried;
         if (!narrow.empty() && r.narrow.empty())
@@ -1402,8 +1436,11 @@ Reach reachOf(ReachCtx &cx, const Function &F, unsigned idx) {
         std::string w = isa<Instruction>(U)
                             ? printOnly(cx, cast<Instruction>(U), r.printed, r.printRefused, r.formatted)
                             : std::string("converted to an integer");
-        if (!w.empty())
-          r.incomplete(w);
+        if (!w.empty()) {
+          if (w == "summary limit reached" && r.complete)
+            ++cx.cuts[cx.lastLimit];
+          r.incomplete(w, w == "summary limit reached" ? cx.lastLimit : std::string());
+        }
       } else {
         r.incomplete(std::string("used by ") +
                      (isa<Instruction>(U) ? cast<Instruction>(U)->getOpcodeName() : "a constant"));
@@ -1440,7 +1477,9 @@ Reach reachOf(ReachCtx &cx, const Function &F, unsigned idx) {
       if (!lseen.insert({P, off}).second)
         continue;
       if (lseen.size() > kReachValues) {
-        r.incomplete("summary limit reached");
+        if (r.complete)
+          ++cx.cuts["reach_values"];
+        r.incomplete("summary limit reached", "reach_values");
         break;
       }
       auto overlaps = [&](int64_t a, int64_t b) {
@@ -1560,7 +1599,8 @@ Reach reachOf(ReachCtx &cx, const Function &F, unsigned idx) {
   cx.stack.erase(key);
   if (r.calls.size() > kReachCalls) {
     r.calls.resize(kReachCalls);
-    r.incomplete("summary limit reached");
+    ++cx.cuts["reach_calls"];
+    r.incomplete("summary limit reached", "reach_calls");
   }
   cx.memo[key] = r;
   return r;
@@ -1640,6 +1680,13 @@ void writeModuleSymbols(const Module &M, const std::string &modName, const Print
         rc += ",\"why\":";
         jsonStr(rc, r.why);
       }
+      if (!r.limit.empty()) {
+        // cut at a limit (its own or a callee's)
+        rc += ",\"limit\":";
+        jsonStr(rc, r.limit);
+      }
+      if (r.rangePartial) // lo and hi depend on reach_widen (its own cut or a callee's)
+        rc += ",\"lo_hi_partial\":true";
       if (!r.handoff.empty()) {
         rc += ",\"handoff\":";
         jsonStr(rc, r.handoff);
@@ -1761,22 +1808,21 @@ void writeModuleSymbols(const Module &M, const std::string &modName, const Print
   }
   o += ",\"params\":{" + params + "},\"reach\":{" + reach + "},";
   putNames(o, "varargs", varargs);
-  // the limits of the summaries (design.md 8): a summary that meets one is incomplete
-  // ("summary limit reached"); types deeper than the type depth count as holding a pointer
-  o += ",\"limits\":{\"values\":{\"reach_values\":" + std::to_string(kReachValues) +
-       ",\"reach_widen\":" + std::to_string(kReachWiden) + ",\"reach_calls\":" + std::to_string(kReachCalls) +
-       ",\"pointer_type_depth\":" + std::to_string(Engine::kPointerTypeDepth) +
-       "},\"hits\":{\"pointer_type_depth\":" + std::to_string(cx.typeDepthHits) + "}}";
   // names written as strings in the module's constant data: a symbol named there
-  // may be looked up by name at run time (design.md 3.12)
+  // may be looked up by name at run time (design.md 3.12). Every string counts, the
+  // compiler's own name strings of a function (__func__) too. A string of any length
+  // counts (C sets no maximum length of an identifier). The constants of one
+  // initializer are visited up to a limit; an initializer cut there may hold any name,
+  // so the build's every definition is taken as named (loadBuildSymbols) and the cut
+  // is counted (`strings_cut`, limit `string_constants_per_initializer`).
   std::set<std::string> strings;
+  uint64_t stringsCut = 0;
   for (const GlobalVariable &GV : M.globals()) {
-    // the compiler's own name strings of a function (__func__) name the function they are in
-    if (!GV.hasInitializer() || GV.getName().starts_with("__func__.") || GV.getName().starts_with("__FUNCTION__.") ||
-        GV.getName().starts_with("__PRETTY_FUNCTION__."))
+    if (!GV.hasInitializer())
       continue;
     std::vector<const Constant *> work{GV.getInitializer()};
-    for (size_t n = 0; !work.empty() && n < 65536; ++n) {
+    size_t n = 0;
+    for (; !work.empty() && n < kStringConstants; ++n) {
       const Constant *C = work.back();
       work.pop_back();
       if (const auto *CDS = dyn_cast<ConstantDataSequential>(C)) {
@@ -1787,7 +1833,7 @@ void writeModuleSymbols(const Module &M, const std::string &modName, const Print
         SmallVector<StringRef, 4> pieces;
         str.split(pieces, '\0', -1, false);
         for (StringRef piece : pieces) {
-          if (piece.empty() || piece.size() > 256 || !(isAlpha(piece[0]) || piece[0] == '_'))
+          if (piece.empty() || !(isAlpha(piece[0]) || piece[0] == '_'))
             continue;
           if (llvm::all_of(piece, [](char ch) { return isAlnum(ch) || ch == '_'; }))
             strings.insert(piece.str());
@@ -1798,9 +1844,26 @@ void writeModuleSymbols(const Module &M, const std::string &modName, const Print
         if (const auto *K = dyn_cast<Constant>(U.get()); K && !isa<GlobalValue>(K))
           work.push_back(K);
     }
+    if (!work.empty())
+      ++stringsCut;
   }
   o += ",";
   putNames(o, "strings", strings);
+  o += ",\"strings_cut\":" + std::to_string(stringsCut);
+  // the limits of the summaries (design.md 8): a summary that meets one is incomplete
+  // ("summary limit reached"); types deeper than the type depth count as holding a pointer;
+  // the string scan cut at its limit names every definition of the build
+  o += ",\"limits\":{\"values\":{\"reach_values\":" + std::to_string(kReachValues) +
+       ",\"reach_widen\":" + std::to_string(kReachWiden) + ",\"reach_calls\":" + std::to_string(kReachCalls) +
+       ",\"pointer_type_depth\":" + std::to_string(Engine::kPointerTypeDepth) +
+       ",\"string_constants_per_initializer\":" + std::to_string(kStringConstants) +
+       ",\"typedef_depth\":" + std::to_string(Engine::kTypedefDepth) +
+       "},\"hits\":{\"pointer_type_depth\":" + std::to_string(cx.typeDepthHits) +
+       ",\"reach_values\":" + std::to_string(cx.cuts["reach_values"]) +
+       ",\"reach_widen\":" + std::to_string(cx.cuts["reach_widen"]) +
+       ",\"reach_calls\":" + std::to_string(cx.cuts["reach_calls"]) +
+       ",\"string_constants_per_initializer\":" + std::to_string(stringsCut) +
+       ",\"typedef_depth\":" + std::to_string(limitHit("typedef_depth")) + "}}";
   o += "}\n";
 }
 
@@ -1845,6 +1908,8 @@ bool Engine::loadBuildSymbols(const std::string &path, std::string &err) {
     }
     bool self = kv.first == modName;
     addNamed(m->getArray("strings"));
+    if (m->getInteger("strings_cut").value_or(0) > 0)
+      closedWorld.stringsCutIn.insert(kv.first.str()); // its strings may name any definition
     for (const char *key : {"defines", "references"})
       if (const json::Array *a = m->getArray(key))
         for (const json::Value &v : *a)
@@ -1970,7 +2035,7 @@ bool Engine::loadBuildSymbols(const std::string &path, std::string &err) {
       return;
     ++closedWorld.externalDefs;
     std::string n = G.getName().str();
-    if (!closedWorld.elsewhere.count(n) && named.count(n)) {
+    if (!closedWorld.elsewhere.count(n) && (named.count(n) || !closedWorld.stringsCutIn.empty())) {
       closedWorld.elsewhere.insert(n);
       closedWorld.namedOnly.insert(n);
     }

@@ -412,13 +412,15 @@ static bool startsAtWrite(const Addr &W, int64_t wsize, const Addr &R) {
 // constant steps only: the same base text then means the same pointer cell.
 static bool plainBase(const Addr &A) {
   const PBase *b = A.base.get();
-  for (int i = 0; i < 8 && b; ++i) {
+  for (int i = 0; i < Engine::kPlainBaseReads && b; ++i) {
     if (b->kind == PBase::Global || b->kind == PBase::Local)
       return true;
     if (b->kind != PBase::Deref || !Engine::constPath(*b->ptrLoc))
       return false;
     b = b->ptrLoc->base.get();
   }
+  if (b)
+    ++limitHit("plain_base_reads"); // not taken as one cell: the write's place (dst) is not given
   return false;
 }
 
@@ -755,7 +757,8 @@ AVp Engine::loadAV(const Addr &A, Type *Ty, Frame *fr, int rem) {
 static bool descendToChars(const DataLayout &DL, Addr &A) {
   Type *t = A.curTy;
   std::vector<Step> steps;
-  for (int i = 0; i < 32 && t; ++i) {
+  int i = 0;
+  for (; i < Engine::kFirstMemberCharsDepth && t; ++i) {
     if (charLike(t)) {
       A.path.insert(A.path.end(), steps.begin(), steps.end());
       A.curTy = t;
@@ -777,6 +780,8 @@ static bool descendToChars(const DataLayout &DL, Addr &A) {
     }
     steps.push_back(s);
   }
+  if (i == Engine::kFirstMemberCharsDepth && t)
+    ++limitHit("first_member_chars_depth"); // not taken as a string: the address stays as it is
   return false;
 }
 

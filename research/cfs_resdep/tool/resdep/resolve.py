@@ -66,11 +66,10 @@ ASSUMPTIONS = [
      "text": "A value read from a table is read from the table's default image (the CFE_TBL_FileDef object of "
              "the same table name): the load of that file is taken to succeed, and the table is taken not to be "
              "loaded again later (from another file, from an address, by a command). Values read this way are "
-             "'may'. A table without a default image whose contents the program writes through its address has "
-             "those writes as its contents.",
+             "'may'.",
      "evidence_fields": ["resource.source", "resource.key_rows", "resource.source_images",
                          "resource.other_load_paths"],
-     "counts": ["stats.events_with_other_load_paths", "stats.tables_without_default_image_filled_by_program"]},
+     "counts": ["stats.events_with_other_load_paths"]},
     {"name": "member_extent_of_calls_to_other_modules",
      "text": "A call to a function of another module (cFE and OSAL APIs included) that receives the address of a "
              "member X of a variable is taken to reach only X, not the whole variable: for the extent of the "
@@ -86,6 +85,9 @@ ASSUMPTIONS = [
              "member_extent.unsummarised_rule decides: not_applied (the default) does not apply the assumption. "
              "For the extent of writes, members of the variable whose addresses are kept in memory keep the "
              "writer of unknown extent (writes through such addresses are not indexed under the variable); when "
+             "the module writes through a pointer moved by a byte distance (a pointer whose object is not known, "
+             "or one read back from memory while such a moved pointer is stored there), the whole variable past "
+             "the member keeps it (applied_kept_rest_moved_by_bytes); when "
              "such an address cannot be placed in a member the assumption is not applied to the writes. "
              "The assumption covers what the callee does through the address it receives, not through what "
              "it reads from X: the summary follows a pointer read from the received bytes, and any use of it "
@@ -123,9 +125,11 @@ ASSUMPTIONS = [
                 "member_extent.applied_with_formatted_conversions", "member_extent.formatted_conversions.count",
                 "member_extent.applied_with_message_size",
                 "member_extent.print_only_conversions.count", "member_extent.violated",
-                "member_extent.not_applied", "member_extent.kept_unplaced_by_pointer_distance"]},
+                "member_extent.not_applied", "member_extent.kept_unplaced_by_pointer_distance",
+                "member_extent.applied_kept_rest_moved_by_bytes"]},
     {"name": "c_type_rule_for_reads_not_placed",
-     "text": "C's type rule (C11 6.5p7): the stored value of an object is read only through an lvalue of a "
+     "text": "C's type rule (C11 6.5p7; the build is -std=c99, and C99 6.5p7 is the same rule): the stored "
+             "value of an object is read only through an lvalue of a "
              "compatible type or of a character type. So the bytes of a cell declared as a pointer (no union on "
              "the way) are read as an address only by a read of a pointer or of a character (8-bit integer) "
              "type. When the escape judgment of a function's address (design.md 3.12) meets a read at an address "
@@ -139,7 +143,8 @@ ASSUMPTIONS = [
              "and writes, aggregate copies) still carry addresses: a read is a load the compiler emitted for the "
              "source (the bitcode is built at -O0); the loads the extractor's own passes make from a memcpy or a "
              "structure copy, and a load that passes a structure in registers, are copies, not reads, and are "
-             "counted apart (copies). Whether a cell is in a union is read from the variable's debug type. The "
+             "counted apart (copies). Leaving out the load that passes a structure in registers follows how clang "
+             "lowers a call for the x86-64 ABI, not a rule of C. Whether a cell is in a union is read from the variable's debug type. The "
              "rule is applied to reads the analysis does not place, also when a more precise analysis could "
              "place them (a pointer read from memory whose stored values are known addresses, a view laid over a "
              "variable against its declared type and read at a variable index); a read it places on the cell is "
@@ -148,10 +153,8 @@ ASSUMPTIONS = [
              "width (a bit-field of a character type may be read through a 64-bit unit). A bit-field is found "
              "from the debug type of the pointer the load reads through (the variable or member it was read "
              "from); one read through a pointer cast in an expression is not found and counts by the width of "
-             "the load. The build is compiled without "
-             "-fno-strict-aliasing or another aliasing option (no such option in the cFS build files of the "
-             "bundle), so the compiler relies on the same rule. The reads that relied on it are listed with "
-             "their sites.",
+             "the load. The ground of the rule is the C standard, not what a compiler does. The reads that "
+             "relied on it are listed with their sites.",
      "evidence_fields": ["type_rule.sites", "type_rule.discarded_pass_sites", "type_rule.copy_sites",
                          "type_rule.discarded_pass_copy_sites"],
      "counts": ["type_rule.reads", "type_rule.discarded_pass_reads", "type_rule.copies",
@@ -176,7 +179,8 @@ def member_extent_record(facts):
            "applied_with_message_size": 0,
            "applied_with_formatted_conversions": 0, "formatted_conversions": {"count": 0, "sites": []},
            "print_only_conversions": {"count": 0, "sites": []}, "violated": 0, "not_applied": {},
-           "kept_unplaced_by_pointer_distance": 0, "calls": [], "violations": [], "not_summarised": [],
+           "kept_unplaced_by_pointer_distance": 0, "applied_kept_rest_moved_by_bytes": 0,
+           "calls": [], "violations": [], "not_summarised": [],
            # the index set aside when a module's bindings were decided again (design.md 3.12)
            "discarded_pass": {"modules": [], "address_escapes": {}, "not_applied": {}, "violations": [],
                               "not_summarised": []}}
@@ -188,7 +192,7 @@ def member_extent_record(facts):
             rules.add(me["unsummarised_rule"])
         for k in ("applied", "applied_callee_in_build", "applied_over_unsummarised",
                   "applied_with_print_only_conversions", "applied_with_message_size", "applied_with_formatted_conversions", "violated",
-                  "kept_unplaced_by_pointer_distance"):
+                  "kept_unplaced_by_pointer_distance", "applied_kept_rest_moved_by_bytes"):
             out[k] += me.get(k, 0)
         # conversions of the address to an integer that the callee only prints (design.md 5), relied on by the
         # applications

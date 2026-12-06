@@ -1,0 +1,7 @@
+variant	tool	events	relations	rd	assoc	unknown	same_actor	unprovided	cs45_key	cs45_resolution	sample_app_cs_or_md_relations	files_differing_from_V0
+V0	final	1706	1733	826	781	126	854	90	null	unknown	0	-
+V_CS_EMPTY	final	1706	1733	826	781	126	854	90	null	unknown	0	facts/tables/cs_tablestbl.json
+V_CS_ELSEWHERE	final	1706	1733	826	781	126	854	90	null	unknown	0	facts/tables/cs_tablestbl.json,facts/tables/md_dw01.json
+V0	26684b2	1706	1733	826	781	126	854	90	null	unknown	0	-
+V_CS_EMPTY	26684b2	1706	1733	826	781	126	854	90	null	unknown	0	facts/tables/cs_tablestbl.json
+V_CS_ELSEWHERE	26684b2	1706	1733	826	781	126	854	90	null	unknown	0	facts/tables/cs_tablestbl.json,facts/tables/md_dw01.json

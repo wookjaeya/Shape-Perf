@@ -26,7 +26,19 @@
  * unit, 131: 16-bit fields): not bound. Control: a 16-bit integer read there (132: bound, the read relies on C's
  * type rule). A function of another module reads a bit-field of a character type from Self, which holds the
  * address of Count, through a 16-bit unit and keeps it (133: taken as bytes of the pointer, not applied, not
- * bound); control: a 16-bit integer read of Self kept (134: applied, bound). */
+ * bound); control: a 16-bit integer read of Self kept (134: applied, bound).
+ * A kept address of a member read back from memory and moved by a byte distance may be anywhere in the variable
+ * (a character pointer may walk every byte of the object it points into, and that object may be the variable):
+ * stepped back to the start of AppData (container_of) by a character pointer (140) or by integer arithmetic on
+ * its integer (142, the form of `container_of` in CF), or forward out of Count (141), and row 1's handler
+ * written through it: not bound. Controls: the kept address written inside its member only (143: bound); the
+ * same step back from an address that is not kept (144: bound to the three, the third pinned to row 1). The
+ * integer of a member's address moved by a distance and made a pointer again (145): not bound, for the same
+ * reason. The moved pointer stored in a static and read back before the write (146), or its integer stored and
+ * read back (147): the write's own address shows no step, but a moved pointer is in memory: not bound. The
+ * integer of a member's address stored, read back as an integer, moved and stored again (148): an integer as
+ * wide as a pointer read from memory may be a pointer's integer when the module stores one: not bound; a 32-bit
+ * counter incremented there is not counted as a moved pointer. */
 #include "cfe_stub.h"
 #include "zc_types.h"
 
@@ -83,6 +95,16 @@ static uint8 *EndB = &AppData.Raw[4]; /* one past the end of Raw: the start of C
 #if VARIANT == 133 || VARIANT == 134
 void KeepSelfBits(uint32 **P); /* zc_bits_callee.c */
 void KeepSelfHalf(uint32 **P);
+#endif
+#if VARIANT >= 140 && VARIANT <= 148
+static uintptr *KeptW; /* a kept address of a member */
+static uint32  *KeptC;
+#endif
+#if VARIANT >= 146 && VARIANT <= 148
+static App_t  *StashA; /* a moved pointer kept in memory */
+static uintptr StashI; /* its integer kept in memory */
+static uintptr StashJ;
+static uint32  Count32;
 #endif
 
 void Dispatch(Wrap_t *W)
@@ -182,6 +204,48 @@ void Setup(void)
 #elif VARIANT == 134
     AppData.Self = &AppData.Count;
     KeepSelfHalf(&AppData.Self);
+#elif VARIANT == 140
+    KeptW = &AppData.Wide;
+    {
+        App_t *A     = (App_t *)((uint8 *)KeptW - __builtin_offsetof(App_t, Wide)); /* container_of */
+        A->Tbl[1].Fn = HandC;
+    }
+#elif VARIANT == 141
+    KeptC = &AppData.Count;
+    ((Wrap_t *)((uint8 *)KeptC + (__builtin_offsetof(App_t, Tbl) - __builtin_offsetof(App_t, Count))))[1].Fn = HandC;
+#elif VARIANT == 142
+    KeptW = &AppData.Wide;
+    {
+        App_t *A     = (App_t *)((uintptr)KeptW - __builtin_offsetof(App_t, Wide)); /* container_of by integers */
+        A->Tbl[1].Fn = HandC;
+    }
+#elif VARIANT == 143
+    KeptW  = &AppData.Wide;
+    *KeptW = 7;
+#elif VARIANT == 144
+    {
+        uintptr *L     = &AppData.Wide; /* not kept */
+        App_t   *A     = (App_t *)((uint8 *)L - __builtin_offsetof(App_t, Wide));
+        A->Tbl[1].Fn = HandC;
+    }
+#elif VARIANT == 145
+    {
+        App_t *A     = (App_t *)((uintptr)&AppData.Wide - Row); /* the integer of a member address, moved */
+        A->Tbl[1].Fn = HandC;
+    }
+#elif VARIANT == 146
+    KeptW             = &AppData.Wide;
+    StashA            = (App_t *)((uint8 *)KeptW - __builtin_offsetof(App_t, Wide)); /* stored, read back */
+    StashA->Tbl[1].Fn = HandC;
+#elif VARIANT == 147
+    KeptW                        = &AppData.Wide;
+    StashI                       = (uintptr)((uint8 *)KeptW - __builtin_offsetof(App_t, Wide)); /* its integer */
+    ((App_t *)StashI)->Tbl[1].Fn = HandC;
+#elif VARIANT == 148
+    StashI = (uintptr)&AppData.Wide;                    /* the integer of a member address, not moved */
+    StashJ = StashI - __builtin_offsetof(App_t, Wide);  /* read back as an integer, moved, kept again */
+    ++Count32;                                          /* narrower than a pointer: not an address */
+    ((App_t *)StashJ)->Tbl[1].Fn = HandC;
 #endif
     W = AppData.Tbl;
     for (i = 0; i < 2; ++i)

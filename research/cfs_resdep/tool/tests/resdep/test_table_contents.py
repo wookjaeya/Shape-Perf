@@ -1,5 +1,6 @@
-"""Pass 4 on writers of a possible cell, null pointer alternatives, tables without a default image that the program
-fills, and loads of a table from an address (design.md 3.3 `cell`, 5)."""
+"""Pass 4 on writers of a possible cell, null pointer alternatives, tables without a default image (whose contents
+are not taken from what the program writes there), and loads of a table from an address (design.md 3.3 `cell`,
+5)."""
 import json
 import os
 import unittest
@@ -109,12 +110,15 @@ class TableContentsTest(unittest.TestCase):
         self.assertEqual((cell["key"], cell["resolution"]), ("GAMMA.Tbl", "may"))
         self.assertEqual(cell["counts"]["cell_may_writers"], 1)
 
-    def test_program_writes_are_the_contents_of_a_table_without_image(self):
+    def test_table_without_image_stays_a_reason_when_the_program_writes_it(self):
+        # table contents are the default image only (design.md 5): what the program writes at the address of a
+        # table without a default image is not taken as its contents. The writes of the location still give
+        # their values; the read through the table's address keeps its reason.
         r = self.one("gamma#share")
         self.assertEqual((r["key"], r["resolution"]), ("DELTA.Tbl", "may"))
         self.assertEqual(r["source"], "CFE_SB_MessageStringGet from default table image GAMMA.DefTbl")
-        self.assertNotIn("no default table image", r.get("unresolved_parts") or "")
-        self.assertEqual(r["counts"]["table_without_default_image_filled_by_program"], 1)
+        self.assertIn("no default table image named GAMMA.ResTbl", r.get("unresolved_parts") or "")
+        self.assertNotIn("table_without_default_image_filled_by_program", r["counts"])
         self.assertEqual(r["counts"]["cell_may_writers"], 2)
 
     def test_pointer_written_through_a_possible_cell_is_a_may_alternative(self):
@@ -123,11 +127,12 @@ class TableContentsTest(unittest.TestCase):
         self.assertEqual((cell["key"], cell["resolution"]), ("GAMMA.One", "may"))
         self.assertEqual(cell["counts"]["cell_may_writers"], 1)
 
-    def test_a_string_copy_alone_fills_a_table_without_image(self):
+    def test_a_string_copy_alone_does_not_fill_a_table_without_image(self):
         out = build(program_writes="string").run(infer=False)
         r, = [e["resource"] for e in by_call(out["events"], "gamma#share")]
         self.assertEqual((r["key"], r["resolution"]), ("DELTA.Tbl", "may"))
-        self.assertEqual(r["counts"]["table_without_default_image_filled_by_program"], 1)
+        self.assertIn("no default table image named GAMMA.ResTbl", r.get("unresolved_parts") or "")
+        self.assertNotIn("table_without_default_image_filled_by_program", r["counts"])
 
     def test_table_without_image_and_without_program_writes_stays_a_reason(self):
         out = build(program_writes=False).run(infer=False)
@@ -160,12 +165,15 @@ class TableContentsTest(unittest.TestCase):
                                  "c_type_rule_for_reads_not_placed",
                                  "closed_world_does_not_see_names_looked_up_at_run_time"])
         self.assertEqual(run["stats"]["events_with_other_load_paths"], 1)
-        self.assertEqual(run["stats"]["tables_without_default_image_filled_by_program"], 1)
+        # the assumption is the default image only: no clause for tables the program fills, and no count of it
+        table = run["assumptions"][0]
+        self.assertNotIn("writes through its address", table["text"])
+        self.assertEqual(table["counts"], ["stats.events_with_other_load_paths"])
+        self.assertNotIn("tables_without_default_image_filled_by_program", run["stats"])
         out = build(program_writes=False, address_load=False).run(infer=False)
         with open(os.path.join(out["paths"]["out"], "run.json")) as f:
             run = json.load(f)
-        self.assertEqual((run["stats"]["events_with_other_load_paths"],
-                          run["stats"]["tables_without_default_image_filled_by_program"]), (0, 0))
+        self.assertEqual(run["stats"]["events_with_other_load_paths"], 0)
 
     def test_member_extent_and_closed_world_are_summed_over_the_modules(self):
         # the extractor records the member-extent assumption and the closed world per module (design.md 3.12,
@@ -192,6 +200,7 @@ class TableContentsTest(unittest.TestCase):
                                     "applied_callee_in_build": n, "applied_over_unsummarised": 0, "violated": 1,
                                     "applied_with_print_only_conversions": n - 1,
                                     "kept_unplaced_by_pointer_distance": n - 1,
+                                    "applied_kept_rest_moved_by_bytes": n,
                                     "not_applied": {"the whole variable is passed": n,
                                                     "the callee reaches outside the member": 1,
                                                     "the callee's code is not summarised completely": 1},
@@ -214,6 +223,7 @@ class TableContentsTest(unittest.TestCase):
         me = run["member_extent"]
         self.assertEqual((me["applied"], me["applied_callee_in_build"], me["violated"]), (3, 3, 2))
         self.assertEqual(me["kept_unplaced_by_pointer_distance"], 1)
+        self.assertEqual(me["applied_kept_rest_moved_by_bytes"], 3)
         self.assertEqual(me["not_applied"], {"the callee reaches outside the member": 2,
                                              "the callee's code is not summarised completely": 2,
                                              "the whole variable is passed": 3})

@@ -14,7 +14,9 @@
 #
 # What real CS does with a row, read from the source (no tool output involved):
 #   load        CFE_TBL_Load runs the validation function on every load (cfe_tbl_api.c:328-331,
-#               cfe_tbl_load.c:855); a negative result fails the load (cfe_tbl_load.c:871-878,908-911). CS rejects
+#               cfe_tbl_load.c:855); any non-zero result fails the load: a positive one is turned into
+#               CFE_STATUS_VALIDATION_FAILURE (cfe_tbl_load.c:865-869), and a negative one fails the load
+#               (cfe_tbl_load.c:871-878,908-911); CS's validation returns CS_TABLE_ERROR, negative. CS rejects
 #               a row of state EMPTY that has a name (cs_table_processing.c:305-309,232-238). When the file load
 #               fails, CS loads its built-in table, every row EMPTY with Name "" (cs_utils.c:387-391), and sets the
 #               Tables checksum state DISABLED (cs_table_processing.c:827-834,846-849).
@@ -56,11 +58,14 @@ variants:
   V_CS_EMPTY:
     what: >-
       control - row 0 of the CS Tables definition image changes only its State, DISABLED to EMPTY; the Name stays
-      SAMPLE_APP.ExampleTable. What it tests: not how a row state is handled, but the case in which the
-      assumption "the default image is loaded and is the table's contents" (docs/design.md 5,
-      table_contents_are_the_default_image) is false in the real system, because CS rejects the image at load.
-      An analysis that keeps that assumption is expected to report the relation here; the relation does not
-      exist in the real system, so such a report is a false positive caused by the assumption.
+      SAMPLE_APP.ExampleTable. What it tests: the case in which the assumption "the default image is loaded and is
+      the table's contents" (docs/design.md 5, table_contents_are_the_default_image) is false in the real system,
+      because CS rejects the image at load. The outcome also depends on how a row state is handled: the copy of
+      the row's state and name into the results table (cs_table_processing.c:688-696) is inside the row-state
+      check (CS_StateValid, cs_table_processing.c:655-697), which skips an EMPTY row. An analysis that keeps the assumption and does not
+      follow that check is expected to report the relation here; one that keeps the assumption and follows the
+      check reports no relation, for a reason that is not the assumption. The relation does not exist in the real
+      system, so a report of it is a false positive caused by the assumption.
       Expected of real CS: it never shares SAMPLE_APP.ExampleTable. The image fails CS
       validation (an EMPTY row with a name, cs_table_processing.c:305-309), so the file load fails and CS runs on
       its built-in table, every row EMPTY (cs_table_processing.c:827-834, cs_utils.c:387-391); no result row holds

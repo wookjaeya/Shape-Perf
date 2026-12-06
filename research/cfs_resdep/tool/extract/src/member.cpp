@@ -58,7 +58,11 @@ static const DIType *diTypeOfBase(const PBase &b) {
 static std::vector<std::set<std::string>> offsetZeroChain(const DIType *t) {
   std::vector<std::set<std::string>> levels;
   std::vector<const DIType *> cur{t};
-  for (int depth = 0; depth < 16 && !cur.empty(); ++depth) {
+  for (int depth = 0; !cur.empty(); ++depth) {
+    if (depth >= Engine::kOffsetZeroDepth) {
+      ++limitHit("offset_zero_depth"); // deeper types are not listed: a type there does not match
+      break;
+    }
     std::set<std::string> names;
     std::vector<const DIType *> next;
     for (const DIType *x : cur) {
@@ -113,6 +117,7 @@ bool Engine::seenOutside(const std::string &fn, unsigned j, int64_t lo, int64_t 
       w = x;
   };
   if (depth > kMemberCallDepth) {
+    ++limitHit("member_call_depth");
     note(other, "calls nested too deep");
     return false;
   }
@@ -318,7 +323,7 @@ bool Engine::memberPointerWalk(const Addr &X, bool inUnionOnly) {
     t = next;
     ir = ST->getElementType(s.n);
   }
-  uint64_t &cut = limitHits["pointer_type_depth"];
+  uint64_t &cut = limitHit("pointer_type_depth");
   if (t && dims == 0)
     return diHasPointer(t, 0, cut, inUnionOnly);
   if (t && dims > 0)
@@ -353,7 +358,7 @@ bool Engine::unionOnTheWay(const Value *obj, int64_t off, int64_t size) {
   };
   for (int depth = 0; t; ++depth) {
     if (depth > kPointerTypeDepth) {
-      ++limitHits["pointer_type_depth"];
+      ++limitHit("pointer_type_depth");
       return true;
     }
     diNames(t); // below typedefs and qualifiers
@@ -456,7 +461,11 @@ bool Engine::memberOf(const Addr &P0, const CallBase *CB, unsigned arg, const ch
   std::vector<Step> p = P.path;
   size_t end = p.size(); // the path considered: P itself, or the address of the array P is an element of
   size_t k = end;
-  for (int round = 0; round < 8 && k == end; ++round) {
+  for (int round = 0; k == end; ++round) {
+    if (round >= kMemberPathRounds) {
+      ++limitHit("member_path_rounds"); // the member is not found: refused below
+      break;
+    }
     int la = -1;
     for (size_t i = 0; i < end; ++i)
       if (p[i].kind == Step::Index || p[i].kind == Step::Any)

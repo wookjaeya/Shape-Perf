@@ -80,7 +80,7 @@ def build_symbols(modules: list[tuple[str, str]], tag: str) -> str:
             d = json.load(f)
         assert d["module"] == module
         merged[module] = {k: d[k] for k in ("defines", "references", "params", "reach", "varargs", "strings",
-                                            "limits")
+                                            "strings_cut", "limits")
                           if k in d}
     path = os.path.join(WORK, f"build_symbols-{tag}.json")
     with open(path, "w") as f:
@@ -604,6 +604,42 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(d["params"]["closed_world"]["named_by_strings"], ["Dispatch"])
         self.assertNotIn("bound", [c for c in d["calls"] if c["indirect"]][0])
 
+    def test_closed_world_names_in_function_name_strings(self):
+        # every string of the build counts as a name, the compiler's own function-name strings (__func__) too
+        # (design.md 3.12). y_closed_func.c passes __func__ of its own static Dispatch: the dispatcher of
+        # y_closed_a.c is named, not internal, and the call is not bound.
+        path = build_symbols([("y_closed_a.c", "y"), ("y_closed_func.c", "fn")], "func")
+        d = build_facts("y_closed_a.c", "y", ["--build-symbols", path], tag="-func")
+        check_facts(d, "y")
+        self.assertEqual(d["params"]["closed_world"]["named_by_strings"], ["Dispatch"])
+        self.assertNotIn("bound", [c for c in d["calls"] if c["indirect"]][0])
+
+    def test_closed_world_names_of_any_length(self):
+        # a name written as a string counts whatever its length (C sets no maximum length of an identifier;
+        # design.md 3.12): y_closed_long.c defines a function with a name of 300 characters and names it
+        path = build_symbols([("y_closed_long.c", "ylong")], "long")
+        d = build_facts("y_closed_long.c", "ylong", ["--build-symbols", path], tag="-long")
+        check_facts(d, "ylong")
+        cw = d["params"]["closed_world"]
+        self.assertEqual([len(n) for n in cw["named_by_strings"]], [300])
+        self.assertEqual((cw["external_definitions"], cw["treated_as_internal"]), (2, 1))  # (LongNames is internal)
+
+    def test_closed_world_string_scan_cut(self):
+        # y_closed_cut.c has an initializer of more constants than the string scan visits (its limit): the scan is
+        # cut and counted, its strings may name any definition, so every definition of the build is named and none
+        # is internal: the call of y_closed_a.c is not bound (design.md 3.12, 8)
+        path = build_symbols([("y_closed_a.c", "y"), ("y_closed_cut.c", "cut")], "cut")
+        with open(path) as f:
+            lim = json.load(f)["modules"]["cut"]["limits"]
+        self.assertEqual(lim["values"]["string_constants_per_initializer"], 65536)
+        self.assertEqual(lim["hits"]["string_constants_per_initializer"], 1)
+        d = build_facts("y_closed_a.c", "y", ["--build-symbols", path], tag="-cut")
+        check_facts(d, "y")
+        cw = d["params"]["closed_world"]
+        self.assertEqual((cw["strings_cut_in"], cw["named_by_strings"], cw["treated_as_internal"]),
+                         (["cut"], ["Dispatch", "Setup", "TBL"], 0))
+        self.assertNotIn("bound", [c for c in d["calls"] if c["indirect"]][0])
+
     def test_receiver_computed_apart(self):
         # v_receiver_same_row: T[i].Fn(&T[i]) computes the argument apart from the callee's address; it is the
         # receiver and each handler is pinned to its row (design.md 3.12)
@@ -827,6 +863,45 @@ class ToolTests(unittest.TestCase):
         self.assertGreater(lim["hits"]["pointer_type_depth"], 0)
         self.assertNotIn("bound", [c for c in d["calls"] if c["indirect"]][0])
 
+    def test_limits_are_recorded_with_hits(self):
+        # every limit of the extractor is recorded with its value and how often it cut (design.md 8). The symbol
+        # list: z_limits.c's Walk moves the pointer it receives by a distance that grows in a loop; its summary is
+        # cut by reach_widen, marked so (its lo and hi depend on the limit) and counted; WalkFrom passes the
+        # pointer to Walk: its summary takes in Walk's cut range and is marked too (not a cut of its own); Deep's
+        # parameter type is below a chain of 35 typedefs, cut at the typedef depth.
+        path = build_symbols([("z_limits.c", "zlim")], "limits")
+        with open(path) as f:
+            mod = json.load(f)["modules"]["zlim"]
+        walk = mod["reach"]["Walk"]["0"]
+        self.assertEqual((walk["complete"], walk["limit"], walk["lo_hi_partial"]), (False, "reach_widen", True))
+        walk_from = mod["reach"]["WalkFrom"]["0"]
+        self.assertEqual((walk_from["complete"], walk_from["limit"], walk_from.get("lo_hi_partial")),
+                         (False, "reach_widen", True))
+        self.assertNotIn("limit", mod["reach"]["Deep"]["0"])
+        self.assertNotIn("lo_hi_partial", mod["reach"]["Deep"]["0"])
+        hits = mod["limits"]["hits"]
+        self.assertEqual((hits["reach_widen"], hits["reach_values"], hits["reach_calls"]), (1, 0, 0))
+        self.assertGreater(hits["typedef_depth"], 0)
+        self.assertEqual(set(hits), set(mod["limits"]["values"]))
+        self.assertEqual(RunTargetTests.load().reach_limits({"zlim": mod})["summaries_at_a_limit"], 2)
+        # the facts: every limit has a value and a hit count, distance_side_values its own value
+        d = build_facts("z_limits.c", "zlim", ["--build-symbols", path], tag="-limits")
+        lim = d["params"]["limits"]
+        self.assertEqual(set(lim["values"]), {
+            "callee_value_depth", "constant_depth_for_function_address", "function_address_places_per_constant",
+            "escape_pointer_values", "receiver_rows", "row_copy_depth", "member_call_depth", "kept_address_values",
+            "distance_side_values", "pointer_type_depth", "index_passes", "function_mention_depth",
+            "holder_mention_depth", "same_address_depth", "offset_zero_depth", "member_path_rounds", "typedef_depth",
+            # type and value walks that were numbers in the code (verification of the H7 answer)
+            "first_member_view_depth", "byte_array_search_depth", "first_member_chars_depth", "string_type_depth",
+            "initializer_pointer_depth", "plain_base_reads", "store_gap_blocks"})
+        self.assertEqual(set(lim["hits"]), set(lim["values"]))
+        self.assertEqual((lim["values"]["distance_side_values"], lim["values"]["index_passes"]), (4096, 4))
+        self.assertEqual([lim["values"][k] for k in ("first_member_view_depth", "byte_array_search_depth",
+                                                    "first_member_chars_depth", "string_type_depth",
+                                                    "initializer_pointer_depth", "plain_base_reads",
+                                                    "store_gap_blocks")], [32, 32, 32, 64, 16, 8, 16])
+
     def test_member_extent_print_only_conversion(self):
         # z_print_v1..v17: the callee converts the address it receives to an integer (design.md 5). An integer
         # used only as a formatted argument of a printing function of the model (apis_fixture.json
@@ -892,9 +967,11 @@ class ToolTests(unittest.TestCase):
                          ["fixtures/z_print_callee.c:10 CFE_EVS_SendEvent"])
         # the summaries' limits are recorded with the list (design.md 8)
         self.assertEqual(syms["modules"]["zpcallee"]["limits"],
-                         {"values": {"reach_values": 4096, "reach_widen": 2, "reach_calls": 64,
-                                     "pointer_type_depth": 32},
-                          "hits": {"pointer_type_depth": 0}})
+                         {"values": {"reach_values": 4096, "reach_widen": 2, "reach_calls": 128,
+                                     "pointer_type_depth": 32, "string_constants_per_initializer": 65536,
+                                     "typedef_depth": 32},
+                          "hits": {"pointer_type_depth": 0, "reach_values": 0, "reach_widen": 0, "reach_calls": 0,
+                                   "string_constants_per_initializer": 0, "typedef_depth": 0}})
         bc = os.path.join(WORK, "zpcallee.bc")
         out = os.path.join(WORK, "zpcallee.noprint.json")
         subprocess.run([EXTRACT, "--list-symbols", "--module", "zpcallee", "--in", bc, "--out", out], check=True)
@@ -930,6 +1007,25 @@ class ToolTests(unittest.TestCase):
         self.assertNotIn("MsgInit", writers("Use", "@AppData", 3))
         self.assertNotIn("MsgInit", writers("Use", "@Second", 2))
         self.assertEqual(me["kept_unplaced_by_pointer_distance"], 0)
+        self.assertEqual(me.get("applied_kept_rest_moved_by_bytes", 0), 0)
+        # z_member_kept_moved: a pointer read back from memory moved by a byte distance is written through
+        # (container_of): it may be anywhere in AppData, whose addresses are kept, so the narrowed call stays a
+        # writer of unknown extent on all of AppData past the message, Other too (verification of the H1 answer);
+        # Second, whose addresses are not kept, is narrowed as before
+        path = build_symbols([("z_member_kept_moved.c", "zk"), ("z_member_callee.c", "zcallee")], "kept-moved")
+        d = build_facts("z_member_kept_moved.c", "zk", ["--build-symbols", path], tag="-kept-moved")
+        check_facts(d, "zk")
+        me = d["params"]["member_extent"]
+        self.assertIn("MsgInit", writers("Use", "@AppData", 2))
+        self.assertIn("MsgInit", writers("Use", "@AppData", 3))
+        self.assertNotIn("MsgInit", writers("Use", "@Second", 2))
+        writes = [c for c in me["calls"] if c["callee"] == "MsgInit"]
+        self.assertEqual([(c["address"]["loc"]["base"], c.get("kept_members"), c.get("kept_rest_moved_by_bytes"))
+                          for c in writes], [("@AppData", [1, 2], True), ("@Second", None, None)])
+        self.assertEqual(me["applied_kept_rest_moved_by_bytes"], 1)
+        # the module has no call through a pointer: its writes not placed are counted all the same
+        uw = d["params"]["indirect_calls"]["unplaced_writes"]
+        self.assertEqual((uw["moved_by_bytes"], uw["moved_write_sites"]), (1, ["fixtures/z_member_kept.c:102"]))
         # z_member_kept_distance: Second's distance from another global is kept; Second's address can be
         # rebuilt from it, so the call is not narrowed for Second (counted)
         path = build_symbols([("z_member_kept_distance.c", "zk"), ("z_member_callee.c", "zcallee")], "kept-distance")
@@ -1671,6 +1767,40 @@ class ToolTests(unittest.TestCase):
             else:
                 self.assertEqual(d["params"]["member_extent"]["applied"], 1 if v == 134 else 0, v)
 
+    def test_kept_address_moved_by_bytes(self):
+        # zc_v140..v144 (zc_close.c, design.md 3.12): a kept address of a member read back from memory and moved by
+        # a byte distance may be anywhere in the variable, not only in the kept member. Stepped back to the start of
+        # AppData by a character pointer (140) or by integer arithmetic (142, container_of), or forward out of
+        # Count (141), and row 1's handler written through it: not bound. Controls: the kept address written inside
+        # its member only (143: bound); the same step back from an address that is not kept (144: bound to the
+        # three, the third pinned to row 1). The integer of a member's address moved by a variable distance and
+        # made a pointer again (145): not bound, for the same reason. The moved pointer stored in a static and read
+        # back before the write (146), or its integer stored and read back (147): the write's own address shows no
+        # step, but a moved pointer is in memory (moved_pointers_stored): not bound (verification of the H1 answer).
+        # The integer of a member's address stored, read back as an integer, moved and stored again (148): an
+        # integer as wide as a pointer read from memory may be a pointer's integer when the module stores one: not
+        # bound; the 32-bit counter incremented there is not counted.
+        for v in (140, 141, 142, 143, 144, 145, 146, 147, 148):
+            d, call, _ = self.zc_facts(v)
+            ic = d["params"]["indirect_calls"]
+            uw = ic["unplaced_writes"]
+            if v in (146, 147, 148):
+                self.assertNotIn("bound", call, v)
+            self.assertEqual(uw.get("moved_pointers_stored", 0), 1 if v in (146, 147, 148) else 0, v)
+            if v == 143:
+                self.assert_zc_bound(call, v)
+                self.assertEqual(uw["moved_by_bytes"], 0, v)
+            elif v == 144:
+                self.assertEqual(call.get("bound"), ["HandA", "HandB", "HandC"], v)
+                self.assertEqual(uw["moved_by_bytes"], 0, v)
+            else:
+                self.assertNotIn("bound", call, v)
+                self.assertEqual((ic["unresolved_by_reason"]["writes_not_placed"], uw["moved_by_bytes"]), (1, 1), v)
+        uw = self.zc_facts(146)[0]["params"]["indirect_calls"]["unplaced_writes"]
+        self.assertEqual((uw["moved_pointer_store_sites"], uw["moved_write_sites"]), (["fixtures/zc_close.c:238"], []))
+        uw = self.zc_facts(140)[0]["params"]["indirect_calls"]["unplaced_writes"]
+        self.assertEqual((uw["moved_pointer_store_sites"], uw["moved_write_sites"]), ([], ["fixtures/zc_close.c:211"]))
+
     def test_bad_arguments_are_refused(self):
         r = subprocess.run([EXTRACT, "--module", "x"], capture_output=True)
         self.assertNotEqual(r.returncode, 0)
@@ -1901,6 +2031,80 @@ class KeyAtTests(unittest.TestCase):
         self.assertEqual(sorted(got.values(), key=sorted), [{"OWNER.TblA"}, {"OWNER.TblB"}])
 
 
+class ShapeLimitTests(unittest.TestCase):
+    """Shapes of a table of handlers that the current rules bind without pinning, or do not bind (design.md 3.12,
+    open limits; found by the audit's synthetic cases). The tests pin the behaviour as it is now."""
+
+    @staticmethod
+    def shape(v):
+        mods = [(f"zs_v{v}.c", "zs")] + ([("zs_table.c", "zst")] if v == 6 else [])
+        path = build_symbols(mods, f"zs{v}")
+        d = build_facts(f"zs_v{v}.c", "zs", ["--build-symbols", path], tag=f"-zs{v}")
+        check_facts(d, "zs")
+        return d, [c for c in d["calls"] if c["indirect"]][0]
+
+    @staticmethod
+    def share_keys(facts):
+        # passes 4-5 over the facts, with OWNER registering TblA and TblB: the keys of each share call
+        sys.path.insert(0, os.path.join(HERE, "..", "resdep"))
+        import fixture as fx
+
+        class Raw(fx.Mod):
+            def to_json(self):
+                return facts
+
+        case = fx.Case()
+        case.add(Raw("zs"))
+        case.app("zs", "ShapeMain", "SHAPE")
+        owner = case.add(fx.Mod("owner"))
+        owner.fn("Owner")
+        for n in ("TblA", "TblB"):
+            owner.api("Owner", "CFE_TBL_Register", {0: fx.ADDR("@Handle_" + n), 1: fx.S(n)}, id="owner#" + n)
+        case.app("owner", "Owner", "OWNER")
+        out = case.run(infer=False)
+        keys = {}
+        for e in out["events"]:
+            if e.get("api") == "CFE_TBL_Share" and e["effect"] == "api":
+                keys.setdefault(e["loc"]["line"], set()).add((e["resource"]["key"], e["resource"]["resolution"]))
+        return [keys[line] for line in sorted(keys)]
+
+    def test_pinned_rows_and_the_zero_key(self):
+        # 1: the name is a pointer and whole rows are copied with the same index: bound, each handler pinned to its
+        # row; through strncpy the name also carries the key '0' (may) from the zero initializer of the static rows
+        d, call = self.shape(1)
+        self.assertEqual(call.get("bound"), ["HandA", "HandB"])
+        self.assertEqual([(x["fn"], len(x["at"])) for x in call["pinned"]], [("HandA", 1), ("HandB", 1)])
+        self.assertEqual(self.share_keys(d), [{("0", "may"), ("OWNER.TblA", "may")},
+                                              {("0", "may"), ("OWNER.TblB", "may")}])
+
+    def test_name_array_in_the_row_is_not_bound(self):
+        # 2: char Name[24] in the row passed to a function of another module: not bound
+        d, call = self.shape(2)
+        self.assertNotIn("bound", call)
+        self.assertEqual(d["params"]["indirect_calls"]["functions_whose_address_escapes"],
+                         {"HandA": "a pointer passed to another module is not placed",
+                          "HandB": "a pointer passed to another module is not placed"})
+
+    def test_rows_not_pinned_give_every_name(self):
+        # 3: a loop that advances a row pointer only; 4: field-wise copies from rows of another type; 5: the row
+        # number passed instead of the row. Bound, not pinned: each handler gets every row's name (may)
+        why = {3: {"a copy whose source row is not shown to be the destination row": 2},
+               4: {"a store of the function at a row that is not known": 2}, 5: {}}
+        every = {("0", "may"), ("OWNER.TblA", "may"), ("OWNER.TblB", "may")}
+        for v in (3, 4, 5):
+            d, call = self.shape(v)
+            self.assertEqual(call.get("bound"), ["HandA", "HandB"], v)
+            self.assertEqual(call.get("pinned", []), [], v)
+            self.assertEqual(d["params"]["indirect_calls"].get("receiver_not_pinned_by_reason", {}), why[v], v)
+            self.assertEqual(self.share_keys(d), [every, every], v)
+
+    def test_table_filled_in_another_module_is_not_bound(self):
+        # 6: the call through the table is in a module other than the one that fills it: not bound
+        d, call = self.shape(6)
+        self.assertNotIn("bound", call)
+        self.assertEqual(d["params"]["indirect_calls"]["unresolved_by_reason"]["value_not_a_function"], 1)
+
+
 class RunTargetTests(unittest.TestCase):
     """What run_target.py gives the step that lists the build's symbols and what it sums from the list
     (design.md 3.12, 5, 8); no extractor run."""
@@ -1937,14 +2141,16 @@ class RunTargetTests(unittest.TestCase):
         rt = self.load()
         lim = {"values": {"pointer_type_depth": 32}}
         merged = {"a": {"reach": {"F": {"0": {"printed": ["a.c:1 P"], "print_refused": ["a.c:2 P: %n"]},
-                                        "1": {"why": "summary limit reached"}}},
+                                        "1": {"why": "summary limit reached", "limit": "reach_values"},
+                                        "2": {"why": "a pointer moved by a distance that grows (a loop)",
+                                              "limit": "reach_widen", "lo_hi_partial": True}}},
                         "limits": dict(lim, hits={"pointer_type_depth": 1})},
                   "b": {"reach": {"G": {"0": {"printed": ["a.c:1 P"]}}}, "limits": dict(lim, hits={"pointer_type_depth": 2})}}
         self.assertEqual(rt.print_only_conversions(merged),
                          {"count": 1, "sites": ["a.c:1 P"], "formatted": {"count": 0, "sites": []},
                           "refused": {"count": 1, "sites": ["a.c:2 P: %n"]}})
         self.assertEqual(rt.reach_limits(merged), {"values": {"pointer_type_depth": 32},
-                                                   "hits": {"pointer_type_depth": 3}, "summaries_at_a_limit": 1})
+                                                   "hits": {"pointer_type_depth": 3}, "summaries_at_a_limit": 2})
 
 
 class FactsDirTests(unittest.TestCase):

@@ -1,0 +1,7 @@
+build	tool	events	relations	rd	assoc	required_candidate	unknown	same_actor	unprovided	unresolved_keys	events_changed_vs_final	events_changed_by_module	event_keys_changed	relations_added_in_final	relations_removed_in_final	relation_levels_changed	relation_rows_other_fields_changed
+pre	92c80ef	714	447	263	104	2	78	211	63	101	75	bp:65,es:6,osal:1,to_lab:3	8	18	0	0	6
+pre	26684b2	714	465	267	118	2	78	209	61	101	74	bp:65,es:6,to_lab:3	0	0	0	0	9
+pre	final	714	465	267	118	2	78	209	61	101	0	-	0	0	0	0	0
+post	92c80ef	714	447	265	104	0	78	211	63	101	75	bp:65,es:6,osal:1,to_lab:3	8	18	0	0	6
+post	26684b2	714	465	269	118	0	78	209	61	101	74	bp:65,es:6,to_lab:3	0	0	0	0	9
+post	final	714	465	269	118	0	78	209	61	101	0	-	0	0	0	0	0

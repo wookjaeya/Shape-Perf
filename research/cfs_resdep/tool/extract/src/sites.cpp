@@ -14,6 +14,11 @@ using namespace llvm;
 
 namespace resdep {
 
+uint64_t &limitHit(const std::string &name) {
+  static std::map<std::string, uint64_t> hits;
+  return hits[name];
+}
+
 static const Function *calleeOf(const CallBase *CB) {
   return dyn_cast<Function>(CB->getCalledOperand()->stripPointerCasts());
 }
@@ -494,7 +499,6 @@ static bool storeSure(Engine &E, const Instruction *S, DominatorTree &DT, PostDo
   for (auto *N = DT.getNode(B); N; N = N->getIDom())
     chain.push_back(N->getBlock());
   std::reverse(chain.begin(), chain.end());
-  const unsigned kMaxGap = 16;
   for (size_t m = 0; m + 1 < chain.size(); ++m) {
     const BasicBlock *X = chain[m], *Y = chain[m + 1];
     if (PDT.dominates(Y, X))
@@ -522,7 +526,11 @@ static bool storeSure(Engine &E, const Instruction *S, DominatorTree &DT, PostDo
       work.pop_back();
       if (R == Y)
         continue;
-      if (seen.size() > kMaxGap || LI.getLoopFor(R) != LI.getLoopFor(X))
+      if (seen.size() > Engine::kStoreGapBlocks) {
+        ++limitHit("store_gap_blocks"); // the store is not taken to run in every pass
+        return false;
+      }
+      if (LI.getLoopFor(R) != LI.getLoopFor(X))
         return false;
       const Instruction *T = R->getTerminator();
       if (R != X || from == X) {
@@ -841,7 +849,11 @@ void Engine::emitParamFlows(std::string &o) {
 // True when an initializer holds a pointer to a function or to another global
 // (a string, an object), at any depth.
 static bool holdsPointer(const Constant *C, int depth = 0) {
-  if (depth > 16 || C->isNullValue())
+  if (depth > Engine::kInitializerPointerDepth) {
+    ++limitHit("initializer_pointer_depth"); // (an aggregate is emitted whatever this says: emitGlobals)
+    return false;
+  }
+  if (C->isNullValue())
     return false;
   if (C->getType()->isPointerTy())
     return isa<GlobalValue>(C->stripPointerCasts()) || isa<ConstantExpr>(C);
@@ -992,6 +1004,23 @@ void Engine::emitParams(std::string &o, const std::vector<std::string> &passes) 
       o += ":" + std::to_string(n);
     }
     o += "},\"through_pointers_not_known\":" + std::to_string(unplaced.anywhere.size());
+    o += ",\"moved_by_bytes\":" + std::to_string(unplaced.movedByBytes.size());
+    o += ",\"moved_pointers_stored\":" + std::to_string(unplaced.movedStores.size());
+    // the sites, each once, of the stores of moved pointers and of the writes whose own address is moved
+    auto sitesOf = [&](const char *name, const std::vector<std::string> &v) {
+      std::set<std::string> ms(v.begin(), v.end());
+      o += std::string(",\"") + name + "\":[";
+      bool f = true;
+      for (const std::string &x : ms) {
+        if (!f)
+          o += ",";
+        f = false;
+        jsonStr(o, x);
+      }
+      o += "]";
+    };
+    sitesOf("moved_pointer_store_sites", unplaced.movedStores);
+    sitesOf("moved_write_sites", unplaced.movedOwn);
     o += ",\"by_calls\":" + std::to_string(unplaced.byCalls);
     o += ",\"byte_steps_over_objects\":" + std::to_string(unplaced.byteSteps);
     o += ",\"through_loaded_pointers\":" + std::to_string(unplaced.throughLoaded);
@@ -1097,6 +1126,10 @@ void Engine::emitParams(std::string &o, const std::vector<std::string> &passes) 
         }
         l += "]";
       }
+      if (u.keptRestMovedByBytes)
+        // the writer of unknown extent stays on the whole variable past the member: a pointer moved by a
+        // byte distance is written through in the module (design.md 5)
+        l += ",\"kept_rest_moved_by_bytes\":true";
       if (!u.detail.empty()) {
         l += ",\"detail\":";
         jsonStr(l, u.detail);
@@ -1172,6 +1205,12 @@ void Engine::emitParams(std::string &o, const std::vector<std::string> &passes) 
     for (const auto &kv : keptMemo_)
       keptByDistance += kv.second.distance;
     o += ",\"kept_unplaced_by_pointer_distance\":" + std::to_string(keptByDistance);
+    // applied while a pointer moved by a byte distance is written through: the writer of unknown extent stays
+    // on the whole variable past the member (finishKeptStays)
+    uint64_t keptRest = 0;
+    for (const MemberUse *up : uses)
+      keptRest += up->applied && up->keptRestMovedByBytes;
+    o += ",\"applied_kept_rest_moved_by_bytes\":" + std::to_string(keptRest);
     o += ",\"not_applied\":{";
     bool first = true;
     for (const auto &kv : whyNot) {
@@ -1224,26 +1263,42 @@ void Engine::emitParams(std::string &o, const std::vector<std::string> &passes) 
     }
     o += "}";
   }
-  // limits that cut a judgment toward "not shown" (design.md 8) and how often they did
-  o += ",\"limits\":{\"values\":{";
-  o += "\"callee_value_depth\":" + std::to_string(kTargetDepth);
-  o += ",\"constant_depth_for_function_address\":" + std::to_string(kFnOffsetsDepth);
-  o += ",\"function_address_places_per_constant\":" + std::to_string(kFnOffsetsCount);
-  o += ",\"escape_pointer_values\":" + std::to_string(kDeferredValues);
-  o += ",\"receiver_rows\":" + std::to_string(kReceiverRows);
-  o += ",\"row_copy_depth\":" + std::to_string(kRowCopyDepth);
-  o += ",\"member_call_depth\":" + std::to_string(kMemberCallDepth);
-  o += ",\"kept_address_values\":" + std::to_string(kKeptValues);
-  o += ",\"distance_side_values\":" + std::to_string(kKeptValues);
-  o += ",\"pointer_type_depth\":" + std::to_string(kPointerTypeDepth);
-  o += "},\"hits\":{\"fn_offsets\":" + std::to_string(limitHits.count("fn_offsets") ? limitHits.at("fn_offsets") : 0);
-  o += ",\"escape_pointer_values\":" +
-       std::to_string(limitHits.count("escape_pointer_values") ? limitHits.at("escape_pointer_values") : 0);
-  o += ",\"kept_address_values\":" + std::to_string(keptLimitHits);
-  o += ",\"distance_side_values\":" +
-       std::to_string(limitHits.count("distance_side_values") ? limitHits.at("distance_side_values") : 0);
-  o += ",\"pointer_type_depth\":" +
-       std::to_string(limitHits.count("pointer_type_depth") ? limitHits.at("pointer_type_depth") : 0) + "}}";
+  // limits that cut a judgment toward "not shown" (design.md 8), and how often each did in this module (a
+  // judgment made again in a later pass of the index counts again)
+  {
+    const std::vector<std::pair<const char *, uint64_t>> limits = {
+        {"callee_value_depth", kTargetDepth},
+        {"constant_depth_for_function_address", kFnOffsetsDepth},
+        {"function_address_places_per_constant", kFnOffsetsCount},
+        {"escape_pointer_values", kDeferredValues},
+        {"receiver_rows", kReceiverRows},
+        {"row_copy_depth", kRowCopyDepth},
+        {"member_call_depth", kMemberCallDepth},
+        {"kept_address_values", kKeptValues},
+        {"distance_side_values", kDistanceSideValues},
+        {"pointer_type_depth", kPointerTypeDepth},
+        {"index_passes", kIndexPasses},
+        {"function_mention_depth", kFnMentionDepth},
+        {"holder_mention_depth", kHolderMentionDepth},
+        {"same_address_depth", kSameAddressDepth},
+        {"offset_zero_depth", kOffsetZeroDepth},
+        {"member_path_rounds", kMemberPathRounds},
+        {"typedef_depth", kTypedefDepth},
+        {"first_member_view_depth", kFirstMemberViewDepth},
+        {"byte_array_search_depth", kByteArraySearchDepth},
+        {"first_member_chars_depth", kFirstMemberCharsDepth},
+        {"string_type_depth", kStringTypeDepth},
+        {"initializer_pointer_depth", kInitializerPointerDepth},
+        {"plain_base_reads", kPlainBaseReads},
+        {"store_gap_blocks", kStoreGapBlocks},
+    };
+    std::string vals, hits;
+    for (const auto &[name, value] : limits) {
+      vals += std::string(vals.empty() ? "" : ",") + "\"" + name + "\":" + std::to_string(value);
+      hits += std::string(hits.empty() ? "" : ",") + "\"" + name + "\":" + std::to_string(limitHit(name));
+    }
+    o += ",\"limits\":{\"values\":{" + vals + "},\"hits\":{" + hits + "}}";
+  }
   // C's type rule for reads the analysis does not place (G1, design.md 5): the reads that relied on it in the
   // decision on the index that is used, and in the one on the index set aside (when the bindings were decided again)
   {
@@ -1289,6 +1344,17 @@ void Engine::emitParams(std::string &o, const std::vector<std::string> &passes) 
     o += ",\"named_by_strings\":[";
     first = true;
     for (const std::string &n : closedWorld.namedOnly) {
+      if (!first)
+        o += ",";
+      first = false;
+      jsonStr(o, n);
+    }
+    o += "]";
+    // modules whose scan for names written as strings was cut at its limit: their strings may name any
+    // definition, so every definition is taken as named
+    o += ",\"strings_cut_in\":[";
+    first = true;
+    for (const std::string &n : closedWorld.stringsCutIn) {
       if (!first)
         o += ",";
       first = false;

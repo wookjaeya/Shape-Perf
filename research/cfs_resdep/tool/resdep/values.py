@@ -168,12 +168,6 @@ def c_format(fmt, values):
 
 # ---------------------------------------------------------------------- aggregate initializers
 
-def _program_writes(srcs):
-    """The location has writers in the program that give it values (not only escapes and API outputs)."""
-    return any(isinstance(s, dict) and any(k in s for k in ("store", "copy_from", "fmt", "bounded_string"))
-               for s in srcs)
-
-
 def is_zero(av):
     if not isinstance(av, dict):
         return av in (0, "", None)
@@ -460,7 +454,7 @@ class Evaluator:
         self.stats = {"pass4_bound_hits": {"max_alts": 0, "max_depth": 0}, "extractor_cuts_seen": 0,
                       "closed_world_parameters": 0, "table_rows_skipped": 0, "zero_alternatives_dropped": 0,
                       # the counts the assumption on table contents points to (resolve.ASSUMPTIONS)
-                      "events_with_other_load_paths": 0, "tables_without_default_image_filled_by_program": 0}
+                      "events_with_other_load_paths": 0}
         self.key_cache = {}
         self.extents = {}  # index variable -> length of the longest array it was seen to index
         self.bind_cache = {}
@@ -765,7 +759,7 @@ class Evaluator:
         srcs = self._strong(av.get("from") or [], v)
         bits = av.get("bits")
         if isinstance(base, dict):
-            self._pointer_read(base, path, env, v, bits, program_writes=_program_writes(srcs))
+            self._pointer_read(base, path, env, v, bits)
         for s in srcs:
             senv = self._src_env(s, loc, env)
             if senv is not None:
@@ -785,7 +779,7 @@ class Evaluator:
             if senv is not None:
                 self._src_value(s, senv, v)
         if isinstance(base, dict):
-            self._pointer_read(base, path, env, v, program_writes=_program_writes(srcs))
+            self._pointer_read(base, path, env, v)
         elif srcs:
             pass
         elif isinstance(base, str) and base.startswith("@"):
@@ -870,10 +864,8 @@ class Evaluator:
 
     # ------------------------------------------------------------------ reading through pointers
 
-    def _pointer_read(self, ptr, path, env, v, bits=None, program_writes=False):
-        """Values read at `path` through the pointer value `ptr`. program_writes: the location that is read has
-        writers of its own in the program (stores, copies, string writes): for a table without a default image
-        they are its contents (design.md 5)."""
+    def _pointer_read(self, ptr, path, env, v, bits=None):
+        """Values read at `path` through the pointer value `ptr`."""
         if self._too_deep(env, v):
             return
         if not isinstance(ptr, dict):
@@ -898,11 +890,11 @@ class Evaluator:
                     # possible value only
                     w = Vals()
                     self._pointer_read({"k": "load", "from": [{k: x for k, x in s.items() if k != "cell"}]},
-                                       path, env, w, bits, program_writes)
+                                       path, env, w, bits)
                     v.merge(w, may=True)
                     v.count("cell_may_writers")
                 elif "api_out" in s:
-                    self._content_read(s, path, env, v, bits, program_writes)
+                    self._content_read(s, path, env, v, bits)
                 elif "passed_to" in s:
                     v.why(CAT_RUNTIME, f"pointer written by {s.get('passed_to')}")
                 else:
@@ -916,7 +908,7 @@ class Evaluator:
                         # the reader's (the reader's pins hold for the reader's path only)
                         if env.rows is not None and has_vars(inner):
                             inner = strip_vars(inner)
-                        self._pointer_read(inner, path, env, v, bits, program_writes)
+                        self._pointer_read(inner, path, env, v, bits)
         elif k == "phi":
             for a in ptr.get("alts") or []:
                 if isinstance(a, dict) and a.get("k") == "int" and a.get("v") == 0:
@@ -925,12 +917,12 @@ class Evaluator:
                     self.stats["null_pointer_alternatives_dropped"] = \
                         self.stats.get("null_pointer_alternatives_dropped", 0) + 1
                     continue
-                self._pointer_read(a, path, env, v, bits, program_writes)
+                self._pointer_read(a, path, env, v, bits)
         elif k == "param":
             for a, cenv in self._param_avs(ptr, env, v):
                 if env.rows is not None and cenv.func != env.func:
                     cenv.rows = env.rows  # the path below the parameter is the reader's
-                self._pointer_read(a, path, cenv, v, bits, program_writes)
+                self._pointer_read(a, path, cenv, v, bits)
         elif k == "ret":
             v.why(CAT_RUNTIME, f"read through a pointer returned by {ptr.get('callee')}")
         elif k == "unknown":
@@ -938,7 +930,7 @@ class Evaluator:
         else:
             v.why(CAT_UNSUPPORTED, f"read through a pointer of kind {k!r}")
 
-    def _content_read(self, src, path, env, v, bits=None, program_writes=False):
+    def _content_read(self, src, path, env, v, bits=None):
         call = env.module.api_calls.get(src.get("api_out"))
         if call is None:
             v.why(CAT_UNSUPPORTED, f"api_out {src.get('api_out')} not in the facts of {env.module.name}")
@@ -955,13 +947,6 @@ class Evaluator:
                 v.why(r[0], f"table of {call['id']}: {r[1]}")
             for kalt in keys.list():
                 images = self.images.get(kalt.value)
-                if not images and program_writes:
-                    # a table that the program fills through its address: the writes of the location are its
-                    # contents (read by the caller); the missing image is counted, it is not a reason
-                    v.count("table_without_default_image_filled_by_program")
-                    self.stats["tables_without_default_image_filled_by_program"] = \
-                        self.stats.get("tables_without_default_image_filled_by_program", 0) + 1
-                    continue
                 if not images:
                     if env.guard:
                         # under a guard: a table that the program fills itself is program state

@@ -1,0 +1,6 @@
+985fc1025de287bfa9cd7466407ddb33a03b6800d728dbaa75f00d4630a707a2 /home/user/work/instr/kzgcc-0.4/plugin-build/kzgcc.so kzgcc 0.4
+5e691ce73c59c95d323d4b332ee59e65d51945bc9ad7b86a90db716630ba1aa0 /home/user/work/instr/kzgcc-0.5/plugin-build/kzgcc.so kzgcc 0.5
+1900207f48576199e3f7e3fad4a94ab3664e7f7f9c6a5b6242d3b79c718ac665 /home/user/work/instr/kzllvm-0.2/plugin-build/kzllvm.so kzllvm 0.2
+56a96b79606f2d50f6761efee61f81c042bb0d86cd1438e80cd62f81b3676b30 /home/user/work/instr/gcc/plugin-build/kzgcc.so kzgcc 0.2
+27a49a6a7d7a561727bb4deeb3ff57026ec4e4dc13177645525e43f74aaf2e20 /home/user/work/c5tools/plugin-build/kzgcc.so kzgcc 0.3
+# sources: kzgcc 0.5 and kzllvm 0.2 = HEAD; kzgcc 0.4 = instrument/gcc of 139330e bind-mounted over the repository path in a private mount namespace (scripts/kzgcc04.sh); kzgcc 0.3 = kairos of 74e271d, kzgcc 0.2 = kairos of a3c1443, both from git archive at another path (scripts/oldplugin.sh): the plugin file does not depend on the source path

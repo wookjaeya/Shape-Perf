@@ -1,0 +1,247 @@
+FAIL T: list missing (/home/user/work/redesign/step2a/tests/sha256.txt)
+FAIL T_RV4: list missing (/home/user/work/redesign/step2a/tests_rv4/sha256.txt)
+FAIL T_8B: list missing (/home/user/work/redesign/step2a/tests_8b/sha256.txt)
+FAIL T_8BF: list missing (/home/user/work/redesign/step2a/tests_8b_fix/sha256.txt)
+FAIL T_8C: list missing (/home/user/work/redesign/step2a/tests_8c/sha256.txt)
+FAIL T8CF: list missing (/home/user/work/redesign/step2a/tests_8c_fix/sha256.txt)
+FAIL PV: list missing (/home/user/work/preserve/tools-20261109/XZ_SHA256)
+FAIL PV_ADDED: list missing (/home/user/work/preserve/tools-20261109/ADDED_XZ_SHA256)
+FAIL B_step2a-20261109-stages: no PARTS.sha256 in /home/user/work/preserve/bundles-20261109/step2a-20261109-stages
+FAIL B_step2a-20261109-tests: no PARTS.sha256 in /home/user/work/preserve/bundles-20261109/step2a-20261109-tests
+FAIL B_step2a-20261109-eb: no PARTS.sha256 in /home/user/work/preserve/bundles-20261109/step2a-20261109-eb
+FAIL B_ck-20261109-rv3check: no PARTS.sha256 in /home/user/work/preserve/bundles-20261109/ck-20261109-rv3check
+FAIL B_c5-20261109-regen-inputs: no PARTS.sha256 in /home/user/work/preserve/bundles-20261109/c5-20261109-regen-inputs
+FAIL KB_TOOLS: no PARTS.sha256 in /home/user/work/preserve/tools-20261126
+OK PLUGINS: 2 files same [local=yes copy=none remote=none published=no]
+FAIL F1T: ./c1/post_1b0b338/binds_instr.kzs: FAILED;./c1/post_1b0b338/build_instr.record: FAILED;./c1/post_1b0b338/build_ref.record: FAILED;
+FAIL C5_641_B: ./cFE-6.4.1-OSS-release/build/cpu1/elf2cfetbl/elf2cfetbl: FAILED;sha256sum: ./cFE-6.4.1-OSS-release/build/cpu1/exe/.cdskeyfile: No such file or directory;./cFE-6.4.1-OSS-release/build/cpu1/exe/.cdskeyfile: FAILED open or read;
+OK R_w6-20261029-c1-predict: 1 parts same [local=yes copy=bundle in the repository remote=none published=yes]
+OK O_w6-20261029-c1-predict: 190 files same [local=yes copy=bundle records/w6-20261029-c1-predict remote=none published=no]
+OK R_w6-20261029-replays: 1 parts same [local=yes copy=bundle in the repository remote=none published=yes]
+OK O_w6-20261029-replays: 1066 files same [local=yes copy=bundle records/w6-20261029-replays remote=none published=no]
+OK R_w6-20261029-runs2: 1 parts same [local=yes copy=bundle in the repository remote=none published=yes]
+OK O_w6-20261029-runs2: 1449 files same [local=yes copy=bundle records/w6-20261029-runs2 remote=none published=no]
+OK R_w6-20261029-c1-runs: 1 parts same [local=yes copy=bundle in the repository remote=none published=yes]
+OK R_c5-20261029-boots: 1 parts same [local=yes copy=bundle in the repository remote=none published=yes]
+OK O_c5-20261029-boots: 40 files same [local=yes copy=bundle records/c5-20261029-boots remote=none published=no]
+OK R_c5-20261029-replays: 1 parts same [local=yes copy=bundle in the repository remote=none published=yes]
+OK O_c5-20261029-replays: 68 files same [local=yes copy=bundle records/c5-20261029-replays remote=none published=no]
+FAIL TOOLS_20261116: list missing (/home/user/work/preserve/tools-20261116/XZ_SHA256)
+FAIL OBS_relrows_keys: root missing (/home/user/work/redesign/obs1/relrows_check)
+FAIL TOOLS_20261116b: list missing (/home/user/work/preserve/tools-20261116-b/XZ_SHA256)
+FAIL OBS_relincomplete: root missing (/home/user/work/redesign/obs1/relincomplete_check)
+FAIL OBS_relincomplete_sens: root missing (/home/user/work/redesign/obs1/relincomplete_sens)
+FAIL TOOLS_20261116c: list missing (/home/user/work/preserve/tools-20261116-c/XZ_SHA256)
+FAIL OBS_plangen: root missing (/home/user/work/redesign/obs1/plangen)
+FAIL OBS_plangen_relcheck: root missing (/home/user/work/redesign/obs1/plangen_relcheck)
+FAIL OBS_plangen_bref: root missing (/home/user/work/redesign/obs1/plangen_bref)
+FAIL OBS_c1pre_derived: root missing (/home/user/work/redesign/obs1/c1pre_derived)
+FAIL OBS_c1pre_rt: root missing (/home/user/work/redesign/obs1/c1pre_rt)
+FAIL OBS_c1pre_bprime: root missing (/home/user/work/redesign/obs1/c1pre_bprime)
+FAIL OBS_c1pre_boot: root missing (/home/user/work/redesign/obs1/c1pre_boot)
+FAIL OBS_c1pre_convert: root missing (/home/user/work/redesign/obs1/c1pre_convert)
+FAIL OBS_c1pre_explain: root missing (/home/user/work/redesign/obs1/c1pre_explain)
+FAIL B_obs1-20261116-cycle: no PARTS.sha256 in /home/user/work/preserve/bundles-20261116/obs1-20261116-cycle
+FAIL OBS_c1pre_explain_reviewfix: root missing (/home/user/work/redesign/obs1/c1pre_explain_reviewfix)
+FAIL OBS_relrev7_check: root missing (/home/user/work/redesign/obs1/relrev7_check)
+FAIL OBS_relrev7_extract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/relrev7_extract
+FAIL OBS_relrev7_plans: root missing (/home/user/work/redesign/obs1/relrev7_plans)
+FAIL OBS_orderrev1_order: root missing (/home/user/work/redesign/obs1/order_rev1)
+FAIL OBS_orderrev1_relcheck: root missing (/home/user/work/redesign/obs1/relrev7_check)
+FAIL OBS_orderrev1_extract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/order_rev1_extract
+FAIL OBS_orderrev1_onextract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/order_rev1_on_extract
+FAIL OBS_orderrev1_plans: root missing (/home/user/work/redesign/obs1/order_rev1_plans)
+FAIL OBS_orderrev1b_order: root missing (/home/user/work/redesign/obs1/order_rev1b)
+FAIL OBS_orderrev1b_relcheck: root missing (/home/user/work/redesign/obs1/relrev7_check)
+FAIL OBS_orderrev1b_extract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/order_rev1b_extract
+FAIL OBS_orderrev1b_onextract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/order_rev1b_on_extract
+FAIL OBS_orderrev1b_plans: root missing (/home/user/work/redesign/obs1/order_rev1b_plans)
+FAIL TOOLS_20261116d: list missing (/home/user/work/preserve/tools-20261116-d/XZ_SHA256)
+FAIL OBS_schema12_readback: root missing (/home/user/work/redesign/obs1/schema12_readback)
+FAIL OBS_schema12_regress: root missing (/home/user/work/redesign/obs1/schema12_regress)
+FAIL OBS_schema12_c1boot_convert: root missing (/home/user/work/redesign/obs1/schema12_c1boot_convert)
+FAIL OBS_schema12_relcheck: root missing (/home/user/work/redesign/obs1/relrev7_check)
+FAIL OBS_schema12_order: root missing (/home/user/work/redesign/obs1/order_rev1b)
+FAIL OBS_schema12_extract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/schema12_extract
+FAIL OBS_schema12_onextract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/schema12_on_extract
+FAIL OBS_schema12_plans: root missing (/home/user/work/redesign/obs1/schema12_plans)
+FAIL TOOLS_20261116e: list missing (/home/user/work/preserve/tools-20261116-e/XZ_SHA256)
+FAIL OBS_extfix_pre_onextract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/extfix_pre_onextract
+FAIL OBS_extfix_relcheck: root missing (/home/user/work/redesign/obs1/extfix_relcheck)
+FAIL OBS_extfix_order: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/extfix_order
+FAIL OBS_extfix_extract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/extfix_extract
+FAIL OBS_extfix_onextract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/extfix_on_extract
+FAIL OBS_extfix_plans: root missing (/home/user/work/redesign/obs1/extfix_plans)
+FAIL OBS_extfix_plans_onextract: root missing (/home/user/work/redesign/obs1/extfix_plans_on_extract)
+FAIL TOOLS_20261116f: list missing (/home/user/work/preserve/tools-20261116-f/XZ_SHA256)
+FAIL OBS_revfix_relrev7_extract_keys: root missing (/home/user/work/redesign/obs1/revfix_relrev7_extract_keys)
+FAIL OBS_revfix_relcheck: root missing (/home/user/work/redesign/obs1/revfix_relcheck)
+FAIL OBS_revfix_order: root missing (/home/user/work/redesign/obs1/revfix_order)
+FAIL OBS_revfix_extract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/revfix_extract
+FAIL OBS_revfix_onextract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/revfix_on_extract
+FAIL OBS_revfix_plans: root missing (/home/user/work/redesign/obs1/revfix_plans)
+FAIL OBS_revfix_plans_onextract: root missing (/home/user/work/redesign/obs1/revfix_plans_on_extract)
+FAIL TOOLS_20261116g: list missing (/home/user/work/preserve/tools-20261116-g/XZ_SHA256)
+FAIL OBS_objacc_relcheck: root missing (/home/user/work/redesign/obs1/revfix_relcheck)
+FAIL OBS_objacc_order: root missing (/home/user/work/redesign/obs1/revfix_order)
+FAIL OBS_objacc_off_extract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/objacc_off_extract
+FAIL OBS_objacc_off_order: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/objacc_off_order
+FAIL OBS_objacc_on_extract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/objacc_on_extract
+FAIL OBS_objacc_on_order: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/objacc_on_order
+FAIL OBS_objacc_plans: root missing (/home/user/work/redesign/obs1/objacc_plans)
+FAIL OBS_objacc_plans_off: root missing (/home/user/work/redesign/obs1/objacc_plans_off)
+FAIL OBS_objacc_plans_on: root missing (/home/user/work/redesign/obs1/objacc_plans_on)
+FAIL TOOLS_20261116h: list missing (/home/user/work/preserve/tools-20261116-h/XZ_SHA256)
+FAIL OBS_sem_relcheck: root missing (/home/user/work/redesign/obs1/revfix_relcheck)
+FAIL OBS_sem_order: root missing (/home/user/work/redesign/obs1/revfix_order)
+FAIL OBS_sem_off_extract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/sem_off_extract
+FAIL OBS_sem_off_order: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/sem_off_order
+FAIL OBS_sem_on_extract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/sem_on_extract
+FAIL OBS_sem_on_order: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/sem_on_order
+FAIL OBS_sem_plans: root missing (/home/user/work/redesign/obs1/sem_plans)
+FAIL OBS_sem_plans_off: root missing (/home/user/work/redesign/obs1/sem_plans_off)
+FAIL OBS_sem_plans_on: root missing (/home/user/work/redesign/obs1/sem_plans_on)
+FAIL TOOLS_20261116i: list missing (/home/user/work/preserve/tools-20261116-i/XZ_SHA256)
+FAIL OBS_rf_relcheck: root missing (/home/user/work/redesign/obs1/revfix_relcheck)
+FAIL OBS_rf_order: root missing (/home/user/work/redesign/obs1/revfix_order)
+FAIL OBS_rf_off_extract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/rf_off_extract
+FAIL OBS_rf_off_order: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/rf_off_order
+FAIL OBS_rf_on_extract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/rf_on_extract
+FAIL OBS_rf_on_order: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/rf_on_order
+FAIL OBS_rf_plans: root missing (/home/user/work/redesign/obs1/rf_plans)
+FAIL OBS_rf_plans_off: root missing (/home/user/work/redesign/obs1/rf_plans_off)
+FAIL OBS_rf_plans_on: root missing (/home/user/work/redesign/obs1/rf_plans_on)
+FAIL TOOLS_20261116j: list missing (/home/user/work/preserve/tools-20261116-j/XZ_SHA256)
+FAIL OBS_ll_relcheck: root missing (/home/user/work/redesign/obs1/revfix_relcheck)
+FAIL OBS_ll_order: root missing (/home/user/work/redesign/obs1/revfix_order)
+FAIL OBS_ll_off_extract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/ll_off_extract
+FAIL OBS_ll_off_order: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/ll_off_order
+FAIL OBS_ll_final_extract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/ll_final_extract
+FAIL OBS_ll_final_order: root missing (/home/user/work/redesign/obs1/ll_final_order)
+FAIL OBS_ll_plans: root missing (/home/user/work/redesign/obs1/ll_plans)
+FAIL OBS_ll_plans_off: root missing (/home/user/work/redesign/obs1/ll_plans_off)
+FAIL OBS_ll_plans_final: root missing (/home/user/work/redesign/obs1/ll_plans_final)
+FAIL TOOLS_20261116k: list missing (/home/user/work/preserve/tools-20261116-k/XZ_SHA256)
+FAIL OBS_mv_regress_tools_old: root missing (/home/user/work/redesign/obs1/mv_regress_tools_old)
+FAIL OBS_mv_regress_tools_new: root missing (/home/user/work/redesign/obs1/mv_regress_tools_new)
+FAIL OBS_mv_regress_manifest: root missing (/home/user/work/redesign/obs1/mv_regress_manifest)
+FAIL OBS_mv_plans_v3_t8cf: root missing (/home/user/work/redesign/obs1/mv_plans_v3_t8cf)
+FAIL OBS_mv_plans_v3_final: root missing (/home/user/work/redesign/obs1/mv_plans_v3_final)
+FAIL OBS_mv_plans_v4: root missing (/home/user/work/redesign/obs1/mv_plans_v4)
+FAIL OBS_mv_plans_v4_all: root missing (/home/user/work/redesign/obs1/mv_plans_v4_all)
+FAIL TOOLS_20261116l: list missing (/home/user/work/preserve/tools-20261116-l/XZ_SHA256)
+FAIL OBS_rf2_pre_relcheck: root missing (/home/user/work/redesign/obs1/revfix_relcheck)
+FAIL OBS_rf2_pre_order: root missing (/home/user/work/redesign/obs1/revfix_order)
+FAIL OBS_rf2_pre_final_order: root missing (/home/user/work/redesign/obs1/ll_final_order)
+FAIL TOOLS_20261119: list missing (/home/user/work/preserve/tools-20261119/XZ_SHA256)
+FAIL OBS_rf2_relcheck: root missing (/home/user/work/redesign/obs1/rf2_relcheck)
+FAIL OBS_rf2_order: root missing (/home/user/work/redesign/obs1/rf2_order)
+FAIL OBS_rf2_off_extract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/rf2_off_extract
+FAIL OBS_rf2_final_extract: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/rf2_final_extract
+FAIL OBS_rf2_off_order: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/rf2_off_order
+FAIL OBS_rf2_final_order: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/rf2_final_order
+FAIL OBS_rf2_plans_t8cf: root missing (/home/user/work/redesign/obs1/rf2_plans_t8cf)
+FAIL OBS_rf2_plans_final: root missing (/home/user/work/redesign/obs1/rf2_plans_final)
+FAIL OBS_rf2_plans_v4: root missing (/home/user/work/redesign/obs1/rf2_plans_v4)
+FAIL OBS_rf2_plans_v4_all: root missing (/home/user/work/redesign/obs1/rf2_plans_v4_all)
+FAIL OBS_rf2_plans_v4_keptfacts: root missing (/home/user/work/redesign/obs1/rf2_plans_v4_keptfacts)
+FAIL TOOLS_20261119_B: list missing (/home/user/work/preserve/tools-20261119-b/XZ_SHA256)
+FAIL OBS_cz_relcheck: root missing (/home/user/work/redesign/obs1/cz_relcheck)
+FAIL OBS_cz_order: root missing (/home/user/work/redesign/obs1/cz_order)
+FAIL OBS_cz_off_extract: root missing (/home/user/work/redesign/obs1/cz_off_extract)
+FAIL OBS_cz_final_extract: root missing (/home/user/work/redesign/obs1/cz_final_extract)
+FAIL OBS_cz_off_order: root missing (/home/user/work/redesign/obs1/cz_off_order)
+FAIL OBS_cz_final_order: root missing (/home/user/work/redesign/obs1/cz_final_order)
+FAIL OBS_cz_plans_t8cf: root missing (/home/user/work/redesign/obs1/cz_plans_t8cf)
+FAIL OBS_cz_plans_final: root missing (/home/user/work/redesign/obs1/cz_plans_final)
+FAIL OBS_cz_plans_v4: root missing (/home/user/work/redesign/obs1/cz_plans_v4)
+FAIL OBS_cz_plans_v4_ns2: root missing (/home/user/work/redesign/obs1/cz_plans_v4_ns2)
+FAIL OBS_rtb_regress_old: root missing (/home/user/work/redesign/obs1/rtb_regress_old)
+FAIL OBS_rtb_regress_new: root missing (/home/user/work/redesign/obs1/rtb_regress_new)
+FAIL OBS_rtb_regress_manifest_old: root missing (/home/user/work/redesign/obs1/rtb_regress_manifest_old)
+FAIL OBS_rtb_regress_manifest_new: root missing (/home/user/work/redesign/obs1/rtb_regress_manifest_new)
+FAIL OBS_rtb_bind_c1_pre_tx: root missing (/home/user/work/redesign/obs1/rtb_bind_c1_pre_tx)
+FAIL OBS_rtb_bind_c1_post_tx: root missing (/home/user/work/redesign/obs1/rtb_bind_c1_post_tx)
+FAIL OBS_rtb_bind2_c1_pre_tx: root missing (/home/user/work/redesign/obs1/rtb_bind2_c1_pre_tx)
+FAIL OBS_rtb_bind2_c1_post_tx: root missing (/home/user/work/redesign/obs1/rtb_bind2_c1_post_tx)
+FAIL OBS_xr4_regress_rev3: root missing (/home/user/work/redesign/obs1/xr4_regress_rev3)
+FAIL OBS_xr4_regress_rev4: root missing (/home/user/work/redesign/obs1/xr4_regress_rev4)
+FAIL OBS_xr4_regress_rev4_2: root missing (/home/user/work/redesign/obs1/xr4_regress_rev4_2)
+FAIL OBS_xr4_dry_inputs: root missing (/home/user/work/redesign/obs1/xr4_dry_inputs)
+FAIL OBS_xr4_dry_static_c1_pre_tx: root missing (/home/user/work/redesign/obs1/xr4_dry_static_c1_pre_tx)
+FAIL OBS_xr4_dry_static_c1_post_tx: root missing (/home/user/work/redesign/obs1/xr4_dry_static_c1_post_tx)
+FAIL OBS_xr4_dry_static_c1_pre_tx_2: root missing (/home/user/work/redesign/obs1/xr4_dry_static_c1_pre_tx_2)
+FAIL OBS_xr4_dry_static_c1_post_tx_2: root missing (/home/user/work/redesign/obs1/xr4_dry_static_c1_post_tx_2)
+FAIL OBS_xr4_dry_rt_rt_objects: root missing (/home/user/work/redesign/obs1/xr4_dry_rt_rt_objects)
+FAIL OBS_xr4_dry_rt_rt_format15: root missing (/home/user/work/redesign/obs1/xr4_dry_rt_rt_format15)
+FAIL OBS_xr4_dry_rt_rt_objects_2: root missing (/home/user/work/redesign/obs1/xr4_dry_rt_rt_objects_2)
+FAIL OBS_xr4_dry_rt_rt_format15_2: root missing (/home/user/work/redesign/obs1/xr4_dry_rt_rt_format15_2)
+FAIL OBS_c1p_regen: root missing (/home/user/work/redesign/obs1/c1p_regen)
+FAIL OBS_c1p_pre_rt: root missing (/home/user/work/redesign/obs1/c1p_pre_rt)
+FAIL OBS_c1p_pre_derived: root missing (/home/user/work/redesign/obs1/c1p_pre_derived)
+FAIL OBS_c1p_regress_manifest_k05: root missing (/home/user/work/redesign/obs1/c1p_regress_manifest_k05)
+FAIL OBS_c1p_unitcheck_k04_pre: root missing (/home/user/work/redesign/obs1/c1p_unitcheck_k04_pre)
+FAIL OBS_c1p_unitcheck_k04_post: root missing (/home/user/work/redesign/obs1/c1p_unitcheck_k04_post)
+FAIL OBS_c1p_unitcheck_k05_pre: root missing (/home/user/work/redesign/obs1/c1p_unitcheck_k05_pre)
+FAIL OBS_c1p_unitcheck_k05_post: root missing (/home/user/work/redesign/obs1/c1p_unitcheck_k05_post)
+FAIL OBS_c1p2_pre_rt: root missing (/home/user/work/redesign/obs1/c1p2_pre_rt)
+FAIL OBS_c1p2_pre_derived: root missing (/home/user/work/redesign/obs1/c1p2_pre_derived)
+FAIL OBS_c1p2_pre_bprime: root missing (/home/user/work/redesign/obs1/c1p2_pre_bprime)
+FAIL OBS_c1p2_post_rt: root missing (/home/user/work/redesign/obs1/c1p2_post_rt)
+FAIL OBS_c1p2_post_derived: root missing (/home/user/work/redesign/obs1/c1p2_post_derived)
+FAIL OBS_c1p2_post_bprime: root missing (/home/user/work/redesign/obs1/c1p2_post_bprime)
+FAIL OBS_c1p2_compare: root missing (/home/user/work/redesign/obs1/c1p2_compare)
+FAIL OBS_xr5_candidates_regen: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/xr5_candidates_regen
+FAIL OBS_xr5_dry_rt_rt_format15: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/xr5_dry_rt_rt_format15
+FAIL OBS_xr5_dry_rt_rt_objects: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/xr5_dry_rt_rt_objects
+FAIL OBS_xr5_dry_static_c1_post_tx: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/xr5_dry_static_c1_post_tx
+FAIL OBS_xr5_dry_static_c1_pre_tx: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/xr5_dry_static_c1_pre_tx
+FAIL OBS_xr5_eval_dry: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/xr5_eval_dry
+FAIL OBS_xr5_regress_rev4fix: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/xr5_regress_rev4fix
+FAIL OBS_xr5_synth_c1_post_tx_reverse: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/xr5_synth_c1_post_tx_reverse
+FAIL OBS_xr5_synth_c1_post_tx_script: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/xr5_synth_c1_post_tx_script
+FAIL OBS_xr5_synth_c1_pre_tx_reverse: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/xr5_synth_c1_pre_tx_reverse
+FAIL OBS_xr5_synth_c1_pre_tx_script: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/xr5_synth_c1_pre_tx_script
+FAIL OBS_xr5_synth_c1_pre_tx_script_trial1: no PARTS.sha256 in /home/user/work/preserve/archives-20261119/xr5_synth_c1_pre_tx_script_trial1
+FAIL OBS_c1cyc_pre_boot1: root missing (/home/user/work/redesign/obs1/c1cyc_pre_boot1)
+FAIL OBS_c1cyc_pre_convert1: root missing (/home/user/work/redesign/obs1/c1cyc_pre_convert1)
+FAIL OBS_c1cyc_pre_explain1: root missing (/home/user/work/redesign/obs1/c1cyc_pre_explain1)
+FAIL OBS_c1cyc_pre_eval1: root missing (/home/user/work/redesign/obs1/c1cyc_pre_eval1)
+FAIL OBS_c1cyc_pre_boot2: root missing (/home/user/work/redesign/obs1/c1cyc_pre_boot2)
+FAIL OBS_c1cyc_pre_convert2: root missing (/home/user/work/redesign/obs1/c1cyc_pre_convert2)
+FAIL OBS_c1cyc_pre_explain2: root missing (/home/user/work/redesign/obs1/c1cyc_pre_explain2)
+FAIL OBS_c1cyc_pre_eval2: root missing (/home/user/work/redesign/obs1/c1cyc_pre_eval2)
+FAIL OBS_c1cyc_pre_boot3: root missing (/home/user/work/redesign/obs1/c1cyc_pre_boot3)
+FAIL OBS_c1cyc_pre_convert3: root missing (/home/user/work/redesign/obs1/c1cyc_pre_convert3)
+FAIL OBS_c1cyc_pre_explain3: root missing (/home/user/work/redesign/obs1/c1cyc_pre_explain3)
+FAIL OBS_c1cyc_pre_eval3: root missing (/home/user/work/redesign/obs1/c1cyc_pre_eval3)
+FAIL OBS_c1cyc_pre_boot4: root missing (/home/user/work/redesign/obs1/c1cyc_pre_boot4)
+FAIL OBS_c1cyc_pre_convert4: root missing (/home/user/work/redesign/obs1/c1cyc_pre_convert4)
+FAIL OBS_c1cyc_pre_explain4: root missing (/home/user/work/redesign/obs1/c1cyc_pre_explain4)
+FAIL OBS_c1cyc_pre_eval4: root missing (/home/user/work/redesign/obs1/c1cyc_pre_eval4)
+FAIL OBS_c1cyc_pre_boot5: root missing (/home/user/work/redesign/obs1/c1cyc_pre_boot5)
+FAIL OBS_c1cyc_pre_convert5: root missing (/home/user/work/redesign/obs1/c1cyc_pre_convert5)
+FAIL OBS_c1cyc_pre_explain5: root missing (/home/user/work/redesign/obs1/c1cyc_pre_explain5)
+FAIL OBS_c1cyc_pre_eval5: root missing (/home/user/work/redesign/obs1/c1cyc_pre_eval5)
+FAIL OBS_c1cyc_post_boot1: root missing (/home/user/work/redesign/obs1/c1cyc_post_boot1)
+FAIL OBS_c1cyc_post_convert1: root missing (/home/user/work/redesign/obs1/c1cyc_post_convert1)
+FAIL OBS_c1cyc_post_explain1: root missing (/home/user/work/redesign/obs1/c1cyc_post_explain1)
+FAIL OBS_c1cyc_post_eval1: root missing (/home/user/work/redesign/obs1/c1cyc_post_eval1)
+FAIL OBS_c1cyc_post_boot2: root missing (/home/user/work/redesign/obs1/c1cyc_post_boot2)
+FAIL OBS_c1cyc_post_convert2: root missing (/home/user/work/redesign/obs1/c1cyc_post_convert2)
+FAIL OBS_c1cyc_post_explain2: root missing (/home/user/work/redesign/obs1/c1cyc_post_explain2)
+FAIL OBS_c1cyc_post_eval2: root missing (/home/user/work/redesign/obs1/c1cyc_post_eval2)
+FAIL OBS_c1cyc_post_boot3: root missing (/home/user/work/redesign/obs1/c1cyc_post_boot3)
+FAIL OBS_c1cyc_post_convert3: root missing (/home/user/work/redesign/obs1/c1cyc_post_convert3)
+FAIL OBS_c1cyc_post_explain3: root missing (/home/user/work/redesign/obs1/c1cyc_post_explain3)
+FAIL OBS_c1cyc_post_eval3: root missing (/home/user/work/redesign/obs1/c1cyc_post_eval3)
+FAIL OBS_c1cyc_post_boot4: root missing (/home/user/work/redesign/obs1/c1cyc_post_boot4)
+FAIL OBS_c1cyc_post_convert4: root missing (/home/user/work/redesign/obs1/c1cyc_post_convert4)
+FAIL OBS_c1cyc_post_explain4: root missing (/home/user/work/redesign/obs1/c1cyc_post_explain4)
+FAIL OBS_c1cyc_post_eval4: root missing (/home/user/work/redesign/obs1/c1cyc_post_eval4)
+FAIL OBS_c1cyc_post_boot5: root missing (/home/user/work/redesign/obs1/c1cyc_post_boot5)
+FAIL OBS_c1cyc_post_convert5: root missing (/home/user/work/redesign/obs1/c1cyc_post_convert5)
+FAIL OBS_c1cyc_post_explain5: root missing (/home/user/work/redesign/obs1/c1cyc_post_explain5)
+FAIL OBS_c1cyc_post_eval5: root missing (/home/user/work/redesign/obs1/c1cyc_post_eval5)
+FAIL OBS_c1cyc_report27_dev: root missing (/home/user/work/redesign/obs1/c1cyc_report27_dev)
+ledger_check: 246 rows, 234 failing

@@ -1,0 +1,42 @@
+# API semantic model: cFE Event Services (CFE_EVS), only its message printing functions. Target: cFS bundle v7.0.1.
+# Every statement is taken from the implementation; `evidence` paths are relative to the bundle root.
+#
+# Format: docs/design.md section 3.6. Fields added to that format (same meaning in every file of this directory):
+#   meta.bundle                 commit of the bundle that the evidence paths refer to
+#   print_functions.<f>         message and log printing functions (docs/design.md section 5, member extent):
+#     format                    index of the format argument (from the OS_PRINTF attribute of the prototype);
+#                               the arguments after it are only formatted into the text of a message
+#     notes, evidence           where the arguments go
+meta: {cfe: c5fb2b4d, osal: d2d877a6, bundle: 088b2fa8}
+
+print_functions:
+  CFE_EVS_SendEvent:
+    format: 2
+    notes: >-
+      The variable arguments go only to EVS_GenerateEventTelemetry as a va_list, which formats them with vsnprintf
+      into the text of the event message (Payload.Message). The text is then logged, written to the ports and sent.
+      No argument value is stored or compared. vsnprintf follows an argument as a pointer only for %s (reads) and
+      %n (writes); an argument formatted by an integer conversion is only formatted (the extractor checks the
+      conversion in the constant format at each call).
+    evidence:
+      - "cfe/modules/core_api/fsw/inc/cfe_evs.h:155-156"
+      - "cfe/modules/evs/fsw/src/cfe_evs.c:119-161"
+      - "cfe/modules/evs/fsw/src/cfe_evs_utils.c:437-462"
+  CFE_EVS_SendEventWithAppID:
+    format: 3
+    notes: >-
+      Same as CFE_EVS_SendEvent; the variable arguments go only to EVS_GenerateEventTelemetry (vsnprintf into the
+      text of the event message).
+    evidence:
+      - "cfe/modules/core_api/fsw/inc/cfe_evs.h:205-209"
+      - "cfe/modules/evs/fsw/src/cfe_evs.c:169-210"
+      - "cfe/modules/evs/fsw/src/cfe_evs_utils.c:437-462"
+  CFE_EVS_SendTimedEvent:
+    format: 3
+    notes: >-
+      Same as CFE_EVS_SendEvent with the time given by the caller; the variable arguments go only to
+      EVS_GenerateEventTelemetry (vsnprintf into the text of the event message).
+    evidence:
+      - "cfe/modules/core_api/fsw/inc/cfe_evs.h:258-262"
+      - "cfe/modules/evs/fsw/src/cfe_evs.c:222-262"
+      - "cfe/modules/evs/fsw/src/cfe_evs_utils.c:437-462"

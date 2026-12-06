@@ -1,0 +1,21 @@
+gcc-13-plugin-dev:
+  Installed: (none)
+  Candidate: 13.3.0-6ubuntu2~24.04.1
+  Version table:
+     13.3.0-6ubuntu2~24.04.1 500
+        500 http://archive.ubuntu.com/ubuntu noble-updates/universe amd64 Packages
+        500 http://security.ubuntu.com/ubuntu noble-security/universe amd64 Packages
+     13.2.0-23ubuntu4 500
+        500 http://archive.ubuntu.com/ubuntu noble/universe amd64 Packages
+gcc-multilib:
+  Installed: (none)
+  Candidate: 4:13.2.0-7ubuntu1
+  Version table:
+     4:13.2.0-7ubuntu1 500
+        500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages
+g++-multilib:
+  Installed: (none)
+  Candidate: 4:13.2.0-7ubuntu1
+  Version table:
+     4:13.2.0-7ubuntu1 500
+        500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages

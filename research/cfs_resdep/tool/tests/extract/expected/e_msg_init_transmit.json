@@ -1,0 +1,14 @@
+{
+ "fixture": "e_msg_init_transmit.c",
+ "module": "e",
+ "checks": [
+  {"section": "api_calls", "where": {"api": "CFE_MSG_Init"},
+   "match": {"caller": "Init",
+             "args": [{"index": 0, "value": {"k": "addr", "loc": {"base": "@G", "path": [{"field": 2}]}, "from": {"$absent": true}}},
+                      {"index": 1, "value": {"k": "int", "v": 2179}},
+                      {"index": 2, "value": {"k": "int", "v": 20}}]}},
+  {"note": "the buffer bound by CFE_MSG_Init is the one sent",
+   "section": "api_calls", "same": [{"where": {"api": "CFE_MSG_Init"}, "arg": 0},
+                                    {"where": {"api": "CFE_SB_TransmitMsg"}, "arg": 0}]}
+ ]
+}

@@ -1,0 +1,156 @@
+kind	reason	count
+kind	configuration	47
+kind	run-time	1238
+kind	not evaluated	12
+verdict	holds	7
+verdict	fails	24
+verdict	some	6
+verdict	undecided	10
+run-time	run-time value: loop-carried value	177
+run-time	run-time value: return status of CFE_TBL_Register	82
+run-time	run-time value: return value of CFE_EVS_Register	77
+run-time	run-time value: return status of CFE_SB_CreatePipe	61
+run-time	constant chosen by control flow	55
+run-time	run-time value: location written by CFE_TBL_GetAddress	48
+run-time	run-time value: return status of CFE_SB_Subscribe	46
+run-time	run-time value: return status of CFE_TBL_GetStatus	41
+run-time	run-time value: return status of CFE_ES_RunLoop	31
+run-time	run-time value: return status of OS_BinSemCreate	26
+run-time	run-time value: location passed to CFE_MSG_GetFcnCode, CFE_MSG_GetSize	25
+run-time	run-time value: return status of CFE_TBL_Load	25
+run-time	run-time value: return status of OS_MutSemCreate	23
+run-time	run-time value: return status of CFE_ES_CreateChildTask	21
+run-time	run-time value: return status of CFE_SB_SubscribeLocal	20
+run-time	run-time value: cyclic value	19
+run-time	run-time value: return status of CFE_ES_GetAppID	18
+run-time	external input: contents of a message received by CFE_SB_ReceiveBuffer	15
+run-time	run-time value: location written by CFE_SB_CreatePipe	15
+run-time	run-time value: contents behind a pointer written by CFE_SB_CreatePipe	14
+run-time	run-time value: return status of CFE_TBL_GetAddress	14
+run-time	run-time value: return value of CFE_SB_IsValidMsgId	14
+run-time	run-time value: return status of CFE_ES_RegisterCDS	13
+run-time	run-time value: return status of OS_CountSemCreate	13
+run-time	run-time value: location written by OS_MutSemCreate	12
+run-time	run-time value: return status of OS_TimeBaseGetIdByName	12
+run-time	program state: location written by the program only (no configuration source)	11
+run-time	run-time value: location written by CFE_MSG_Init	11
+run-time	run-time value: return status of OS_TimerAdd	10
+run-time	run-time value: return value of CFE_ES_GetTaskInfo	10
+run-time	run-time value: location passed to (indirect)	9
+run-time	run-time value: return status of CFE_TBL_Manage	9
+run-time	run-time value: return value of snprintf	9
+run-time	parameter with unknown callers: parameter N of OS_TimerCreate without a call site in the configuration	8
+run-time	run-time value: location passed to CFE_SB_TimeStampMsg	8
+run-time	run-time value: return status of CFE_ES_GetAppIDByName	8
+run-time	run-time value: return status of OS_MutSemTake	8
+run-time	run-time value: location passed to CFE_FS_ParseInputFileNameEx, CFE_MSG_GetFcnCode, CFE_MSG_GetSize	7
+run-time	run-time value: return value of OS_ObjectIdToInteger.N	7
+run-time	parameter with unknown callers: parameter N of CFE_ES_GetMemPoolStats without a call site in the configuration	6
+run-time	parameter with unknown callers: parameter N of CFE_ES_GetPoolBuf: N call site(s) without recorded arguments	6
+run-time	parameter with unknown callers: parameter N of CFE_ES_PoolCreateNoSem without a call site in the configuration	6
+run-time	parameter with unknown callers: parameter N of CFE_ES_RunPerfLogDump, which is called through a pointer	6
+run-time	run-time value: return value of OS_IdentifyObject	6
+run-time	run-time value: contents of the table HK.RuntimeTable, which has no default image	5
+run-time	run-time value: location written by CFE_ES_CreateChildTask	5
+run-time	run-time value: return value of CFE_SB_AllocateMessageBuffer	5
+run-time	run-time value: return value of strncmp	5
+run-time	parameter with unknown callers: parameter N of CFE_ES_GetPoolBufInfo without a call site in the configuration	4
+run-time	parameter with unknown callers: parameter N of CFE_ES_PutPoolBuf: N call site(s) without recorded arguments	4
+run-time	run-time value: location passed to CFE_MSG_GetFcnCode	4
+run-time	run-time value: pointer written by CFE_PSP_GetResetArea	4
+run-time	run-time value: return status of CFE_ES_CopyToCDS	4
+run-time	run-time value: return status of CFE_TBL_ReleaseAddress	4
+run-time	run-time value: return status of OS_MutSemGive	4
+run-time	run-time value: return value of CFE_FS_ParseInputFileNameEx	4
+run-time	parameter with unknown callers: parameter N of CFE_ES_PoolCreateEx: N call site(s) without recorded arguments	3
+run-time	run-time value: location passed to CFE_MSG_ValidateChecksum	3
+run-time	run-time value: return status of CFE_MSG_GetMsgId	3
+run-time	run-time value: return status of CFE_SB_ReceiveBuffer	3
+run-time	run-time value: return status of CFE_TBL_Update	3
+run-time	run-time value: return status of OS_BinSemTake	3
+run-time	run-time value: return status of OS_CountSemTake	3
+run-time	run-time value: return value of CFE_ES_RegisterCDSEx	3
+run-time	run-time value: return value of CFE_EVS_SendEvent	3
+run-time	run-time value: return value of CFE_FS_WriteHeader	3
+run-time	parameter with unknown callers: parameter N of CFE_ES_GetTaskIDByName: N call site(s) without recorded arguments	2
+run-time	parameter with unknown callers: parameter N of CFE_ES_PerfLogAdd: N call site(s) without recorded arguments	2
+run-time	parameter with unknown callers: parameter N of CFE_MSG_Init: N call site(s) without recorded arguments	2
+run-time	parameter with unknown callers: parameter N of CFE_SB_GetPipeIdByName without a call site in the configuration	2
+run-time	parameter with unknown callers: parameter N of CFE_SB_SetSubscriptionReporting without a call site in the configuration	2
+run-time	parameter with unknown callers: parameter N of CFE_TBL_ReleaseAddresses without a call site in the configuration	2
+run-time	parameter with unknown callers: parameter N of CF_DoFreezeThaw, which is called through a pointer	2
+run-time	program state: only the initial zero of the location is recorded	2
+run-time	run-time value: location written by CFE_ES_RegisterCDS	2
+run-time	run-time value: pointer written by (indirect)	2
+run-time	run-time value: read through a pointer returned by CS_GetResEntryAddr	2
+run-time	run-time value: return of value wrapper CFE_TBL_HandleFromID (its argument is not in the facts)	2
+run-time	run-time value: return status of CFE_ES_GetLibIDByName	2
+run-time	run-time value: return status of CFE_SB_SubscribeEx	2
+run-time	run-time value: return value of CFE_ES_PoolCreate	2
+run-time	run-time value: return value of OS_DirectoryOpen	2
+run-time	run-time value: return value of OS_ObjectIdTransactionInit	2
+run-time	run-time value: return value of SC_RtsNumToIndex	2
+run-time	run-time value: return value of memchr	2
+run-time	parameter with unknown callers: parameter N of CFE_ES_RegisterCDSEx: N call site(s) without recorded arguments	1
+run-time	parameter with unknown callers: parameter N of CFE_ES_VerifyCmdLength without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of CFE_EVS_VerifyCmdLength without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of CFE_FS_WriteHeader: N call site(s) without recorded arguments	1
+run-time	parameter with unknown callers: parameter N of CFE_MSG_GetTypeFromMsgId without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of CFE_SB_VerifyCmdLength without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of CFE_TBL_RegisterWithCriticalTableRegistry without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of CFE_TBL_TxnStartFromName without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of CFE_TIME_RegisterSynchCallback without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of CFE_TIME_UnregisterSynchCallback without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of CFE_TIME_VerifyCmdLength without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of CI_LAB_VerifyCmdLength without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of CS_HandleTableUpdate without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of CS_VerifyCmdLength without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of FM_VerifyCmdLength without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of HK_VerifyCmdLength without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of HK_VerifyMsgLength without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of HS_ValidateMATable, which is called through a pointer	1
+run-time	parameter with unknown callers: parameter N of HS_VerifyMsgLength without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of Init, which is called through a pointer	1
+run-time	parameter with unknown callers: parameter N of LC_VerifyMsgLength without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of MD_VerifyCmdLength without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of MM_VerifyCmdLength without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of SAMPLE_APP_VerifyCmdLength without a call site in the configuration	1
+run-time	parameter with unknown callers: parameter N of SC_VerifyCmdLength without a call site in the configuration	1
+run-time	run-time value: indirect call	1
+run-time	run-time value: location passed to CFE_MSG_GetFcnCode, CFE_MSG_GetSize, OS_ForEachObject, OS_stat	1
+run-time	run-time value: location passed to CFE_MSG_GetSize	1
+run-time	run-time value: location passed to CFE_PSP_GetResetArea	1
+run-time	run-time value: location passed to CFE_PSP_ReadFromCDS, CFE_PSP_WriteToCDS	1
+run-time	run-time value: location passed to OS_TimeBaseLock_Impl, OS_TimeBaseUnlock_Impl	1
+run-time	run-time value: location written by CFE_MSG_GetMsgId	1
+run-time	run-time value: location written by OS_CountSemCreate	1
+run-time	run-time value: read through a pointer returned by CFE_SBR_GetDestListHeadPtr	1
+run-time	run-time value: read through a pointer returned by CFE_SB_TransmitTxn_Init	1
+run-time	run-time value: read through a pointer returned by CS_GetMemoryDefEntry	1
+run-time	run-time value: return of value wrapper CFE_SB_ValueToMsgId (its argument is not in the facts)	1
+run-time	run-time value: return status of CFE_ES_GetAppInfo	1
+run-time	run-time value: return status of CFE_ES_GetModuleInfo	1
+run-time	run-time value: return status of CFE_SB_TransmitMsg	1
+run-time	run-time value: return status of CFE_SB_Unsubscribe	1
+run-time	run-time value: return status of CFE_TBL_NotifyByMessage	1
+run-time	run-time value: return status of OS_QueueGet	1
+run-time	run-time value: return status of OS_TimeBaseCreate	1
+run-time	run-time value: return value of CFE_ES_GetPoolBuf	1
+run-time	run-time value: return value of CFE_ES_PoolCreateEx	1
+run-time	run-time value: return value of CFE_PSP_Exception_GetCount	1
+run-time	run-time value: return value of CFE_PSP_GetResetArea	1
+run-time	run-time value: return value of CFE_PSP_MemValidateRange	1
+run-time	run-time value: return value of CFE_ResourceId_GetBase	1
+run-time	run-time value: return value of CFE_SBR_GetDestListHeadPtr	1
+run-time	run-time value: return value of CFE_TBL_TxnRegId.N	1
+run-time	run-time value: return value of OS_SocketRecvFrom	1
+run-time	run-time value: return value of OS_TaskGetId_Impl	1
+run-time	run-time value: return value of OS_lseek	1
+run-time	run-time value: return value of SC_AtsNumToIndex.N	1
+not evaluated	bound hit: extractor guard_depth	3
+not evaluated	value not evaluated: an address is compared	5
+not evaluated	unsupported pattern: pointer without a recorded writer	2
+not evaluated	unsupported pattern: undef	2
+undecided	written before the test: the location is written at apps/hs/fsw/src/hs_monitors.c:N in the function of the test	6
+undecided	written before the test: the location is written at apps/hs/fsw/src/hs_app.c:N with a value computed from a cyclic value (a read that was being described; the facts do not name it)	2
+undecided	written before the test: the location is written at apps/sbn/fsw/src/sbn_app.c:N in the function of the test	2

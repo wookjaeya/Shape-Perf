@@ -1,0 +1,7 @@
+{"fixture":"p_padded_table.c","module":"p","checks":[
+  {"section":"globals","where":{"name":"PeerConfig"},"match":{"init":{"k":"struct","fields":[
+    {"k":"int","v":2,"bits":8},
+    {"k":"array","len":16,"elems":{"$contains":[{"k":"struct","fields":[{"v":2},{"v":"Second"},{"v":8}]}]}},
+    {"k":"int","v":123,"bits":16}
+  ]}}}
+]}

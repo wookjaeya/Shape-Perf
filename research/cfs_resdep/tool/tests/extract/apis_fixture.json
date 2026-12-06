@@ -1,0 +1,19 @@
+{
+ "buffer_transforms": {"CFE_SB_MessageStringGet": {"dst": 0, "src": 1, "default": 2, "dst_size": 3, "src_size": 4}},
+ "print_functions": {"CFE_EVS_SendEvent": {"format": 2}},
+ "format_functions": {"snprintf": {"destination": 0, "size": 1, "format": 2}},
+ "read_only_functions": {"strlen": {"args": [0]}},
+ "message_size": {"field_offset": 4, "field_bytes": 2, "size_offset": 7, "field_max": 65535, "set_by": {"CFE_MSG_Init": {"message_arg": 0, "size_arg": 2}}, "copies_by_size": {"CFE_SB_TransmitMsg": {"message_arg": 0, "reads_only": true, "sites": ["fixtures/zc_sb.c:33"]}}},
+ "CFE_TBL_Register": {"args": [{"index": 0, "role": "out"}, {"index": 1, "role": "key"}, {"index": 2, "role": "val"}, {"index": 3, "role": "val"}, {"index": 4, "role": "fn"}]},
+ "CFE_TBL_Share": {"args": [{"index": 0, "role": "out"}, {"index": 1, "role": "key"}]},
+ "CFE_TBL_GetAddress": {"args": [{"index": 0, "role": "out"}, {"index": 1, "role": "key"}]},
+ "CFE_SB_CreatePipe": {"args": [{"index": 0, "role": "out"}, {"index": 1, "role": "val"}, {"index": 2, "role": "key"}]},
+ "CFE_SB_Subscribe": {"args": [{"index": 0, "role": "key"}, {"index": 1, "role": "key"}]},
+ "CFE_MSG_Init": {"args": [{"index": 0, "role": "key", "via": "location", "extent_arg": 2}, {"index": 1, "role": "key"}, {"index": 2, "role": "val"}]},
+ "CFE_SB_TransmitMsg": {"args": [{"index": 0, "role": "key", "via": "location"}, {"index": 1, "role": "val"}]},
+ "OS_QueueCreate": {"args": [{"index": 0, "role": "out"}, {"index": 1, "role": "key"}, {"index": 2, "role": "val"}, {"index": 3, "role": "val"}, {"index": 4, "role": "val"}]},
+ "OS_QueueGetIdByName": {"args": [{"index": 0, "role": "out"}, {"index": 1, "role": "key"}]},
+ "GetResourceID": {"args": [{"index": 0, "role": "out"}, {"index": 1, "role": "key"}]},
+ "ProcessResource": {"args": [{"index": 0, "role": "key"}]},
+ "ProcessTable": {"args": [{"index": 0, "role": "key"}]}
+}

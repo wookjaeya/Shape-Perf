@@ -1,0 +1,79 @@
+{
+ "extractor": {
+  "guard_depth": 2,
+  "max_alts": 16,
+  "max_depth": 8,
+  "max_nodes": 400,
+  "passes": [
+   "mem2reg",
+   "sroa"
+  ],
+  "zero_run": 4
+ },
+ "inputs": {
+  "facts": {
+   "dir": "$RESDEP_WORK/run/guards/facts",
+   "modules": 44,
+   "tables": 33
+  },
+  "model": {
+   "dir": "model/cfs-v7.0.1",
+   "files": {
+    "es.yaml": "2bceb2d023ef71f5002a8f03a9773736ec1c88d847f2e167ce81cb95857cf8b5",
+    "osal.yaml": "fd2852e5f0e0ce9b132d0fd1530c0830470556d87234a082215f32ab1571039e",
+    "sb.yaml": "3a330897a885d6b7c7726c41e9ef27aef84e3cc69f6552e525d3c2bbac2c62ce",
+    "tbl.yaml": "b0873a5175069ce799e6dcd53b8a5d08f3065b1c70c391b941cdecab68e9a08d"
+   }
+  },
+  "modules_json": {
+   "path": "$RESDEP_WORK/targets/cfs-v7.0.1-native_std-cpu1/modules.json",
+   "sha256": "5ed5ba6c87325aaf8b77d362f9fbc55b5ab306041cecf55f6d65ff0d03bd0129"
+  },
+  "startup": {
+   "path": "targets/cfs-v7.0.1-native_std-cpu1/cfe_es_startup.scr",
+   "sha256": "9f934bad571a1fbb0645fc8ac654f8e8d70de21b2bfd955e147764ae6b03613f"
+  }
+ },
+ "pass4": {
+  "caller_guard_depth": 3,
+  "content_out_whats": [
+   "table_address"
+  ],
+  "core_entry_evidence": "cfe/cmake/target/inc/target_objtab.h:47-55",
+  "core_entry_fields": {
+   "Name": 0,
+   "TaskMain": 2
+  },
+  "core_entry_global": "^CFE_[A-Z0-9_]+_ModuleEntry$",
+  "drop_zero_alternatives": true,
+  "follow_module_roles": [
+   "lib",
+   "core-lib",
+   "support"
+  ],
+  "follow_resolved_indirect_calls": false,
+  "guard_initial_zero": "drop_when_copy_proven",
+  "guard_values_shown": 8,
+  "guard_writers_shown": 16,
+  "load_source_whats": [
+   "source"
+  ],
+  "max_alts": 64,
+  "max_depth": 12,
+  "max_rows": 256,
+  "table_filedef_evidence": "cfe/modules/core_api/fsw/inc/cfe_tbl_filedef.h:58-113,149-150",
+  "table_filedef_fields": {
+   "Description": 2,
+   "ObjectName": 0,
+   "ObjectSize": 4,
+   "TableName": 1,
+   "TgtFilename": 3
+  },
+  "table_filedef_global": "CFE_TBL_FileDef",
+  "weak_sources": "drop_when_exact_api_out"
+ },
+ "tool": {
+  "name": "resdep",
+  "version": "0.1.0"
+ }
+}

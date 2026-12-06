@@ -1,0 +1,17 @@
+# build_runtime.sh 2026-12-01T05:19:32Z: kairos/runtime at /home/user/Shape-Perf/research/cfs_procrace/kairos/runtime, standalone, /usr/bin/gcc
+build identity: backend="kzgcc 0.3 (gcc-plugin)" compiler="gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0" target="x86_64-linux-gnu -m32" manifest=/home/user/Shape-Perf/research/cfs_procrace/kairos/profiles/c5-cfe-6.4.x/instr/sites-642.draft.kzs sha256 1d17d92d5c984aa9ff83839a44208b04c7f7ce0dfe70940d94eb8ae400daf07e
+tool capacities: the runtime defaults (KZ_RT_DEFINES empty; recorded in the dump's RUN/RUNX records)
+cache CMAKE_BUILD_TYPE:STRING=
+cache CMAKE_C_COMPILER:STRING=/usr/bin/gcc
+cache CMAKE_C_FLAGS:STRING=-m32
+cache CMAKE_CXX_COMPILER:FILEPATH=/usr/bin/c++
+cache CMAKE_CXX_FLAGS:STRING=-m32
+libkzrt.a sha256 7a264feb5d1a5308bac276d52eeacd007047286606af4e18a9ba60512ee36b75
+libkzrt-posix.a sha256 74f36bdd5b12f3bb98bbea3f1a9992254d841870890816da3d8731caaa73ce8b
+CMakeFiles/kzrt-posix-auto.dir/src/kz_rt_posix_auto.c.o sha256 8cee37e95eb4c90d93e480315975e432c5d92b7cb2ac4a81d7c7803118c5305f
+CMakeFiles/kzrt-build-info.dir/src/kz_rt_build_info.c.o sha256 5e9835b4ae500fe07b97517d51f1243d164b907113a5a298e66edc8ee9ce5eac
+kz-rt-dump sha256 74b25512550cb928896c718c322af620399bed573e193c7d8710d78e01e11e10
+CMakeFiles/kzrt-posix-auto.dir/src/kz_rt_posix_auto.c.o format elf32-i386
+CMakeFiles/kzrt-build-info.dir/src/kz_rt_build_info.c.o format elf32-i386
+kz-rt-dump format elf32-i386
+kz-rt-dump needs libstdc++.so.6 libgcc_s.so.1 libc.so.6

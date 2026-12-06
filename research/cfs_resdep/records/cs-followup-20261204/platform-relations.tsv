@@ -1,0 +1,7 @@
+provider	provider_api	provider_site	key	consumer	consumer_api	consumer_site	level	match
+platform	OS_MutSemCreate	psp/fsw/modules/iodriver/src/iodriver.c:35	DriverMutex-01	HS	OS_MutSemTake	psp/fsw/modules/iodriver/src/iodriver.c:117	resource_dependency	may
+platform	OS_MutSemCreate	psp/fsw/modules/iodriver/src/iodriver.c:35	DriverMutex-01	HS	OS_MutSemGive	psp/fsw/modules/iodriver/src/iodriver.c:122	resource_dependency	may
+platform	OS_TimeBaseCreate	psp/fsw/modules/soft_timebase/cfe_psp_soft_timebase.c:53	cFS-Master	SCH_LAB	OS_TimeBaseGetIdByName	apps/sch_lab/fsw/src/sch_lab_app.c:176	resource_dependency	must
+platform	OS_TimeBaseCreate	psp/fsw/modules/soft_timebase/cfe_psp_soft_timebase.c:53	cFS-Master	SCH_LAB	OS_TimerAdd	apps/sch_lab/fsw/src/sch_lab_app.c:184	resource_dependency	must
+platform	OS_TimeBaseCreate	psp/fsw/modules/soft_timebase/cfe_psp_soft_timebase.c:53	cFS-Master	CFE_TIME	OS_TimeBaseGetIdByName	cfe/modules/time/fsw/src/cfe_time_task.c:311	resource_dependency	must
+platform	OS_TimeBaseCreate	psp/fsw/modules/soft_timebase/cfe_psp_soft_timebase.c:53	cFS-Master	CFE_TIME	OS_TimerAdd	cfe/modules/time/fsw/src/cfe_time_task.c:315	resource_dependency	must

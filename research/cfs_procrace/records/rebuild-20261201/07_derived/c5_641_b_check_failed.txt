@@ -1,0 +1,9 @@
+./cFE-6.4.1-OSS-release/build/cpu1/elf2cfetbl/elf2cfetbl: FAILED
+sha256sum: ./cFE-6.4.1-OSS-release/build/cpu1/exe/.cdskeyfile: No such file or directory
+./cFE-6.4.1-OSS-release/build/cpu1/exe/.cdskeyfile: FAILED open or read
+sha256sum: ./cFE-6.4.1-OSS-release/build/cpu1/exe/.reservedkeyfile: No such file or directory
+./cFE-6.4.1-OSS-release/build/cpu1/exe/.reservedkeyfile: FAILED open or read
+sha256sum: ./cFE-6.4.1-OSS-release/build/cpu1/exe/.resetkeyfile: No such file or directory
+./cFE-6.4.1-OSS-release/build/cpu1/exe/.resetkeyfile: FAILED open or read
+sha256sum: WARNING: 3 listed files could not be read
+sha256sum: WARNING: 1 computed checksum did NOT match

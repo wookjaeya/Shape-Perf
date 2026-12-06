@@ -1,0 +1,7 @@
+# first C5 derived build attempt: derive_c5.sh run from the repository path (kairos of 90220b6 bind-mounted over kairos/); kept as evidence, the trees removed
+641 objects_instr.sha256 4eda5df6fdadbc601006e51012fbe4fa6b8ae3ea8dee7184b8d184835dbd5048 objects_instr.nodebug.sha256 9788858fc02099566fbb681871c187cb42749a351dee516396b3ec475da4e2f1
+642 objects_instr.sha256 ffbb7d76a6048458515c404800487fe6633b9e23be0c42d84211549f140f9f43 objects_instr.nodebug.sha256 3f940a4c95e5184a46d7ef54ffa943487e3925c5d230fa8271d0f00ac4af077e
+# recorded (records/c5-20261109-regen-inputs): objects_instr.sha256 641 909f2ab2..., 642 9fd5e240...; the nodebug lists of this attempt equal the recorded ones (stripped objects byte-identical); with the agent worktree path (c5_instr_wt.sh) objects_instr.sha256 = 909f2ab2... (641) and the recorded value (642)
+# the one string that differs, DW_AT_producer of every instrumented-build object:
+#   -fplugin-arg-kzgcc-manifest=/home/user/Shape-Perf/research/cfs_procrace/kairos/profiles/c5-cfe-6.4.x/instr/sites-64V.draft.kzs (repository path)
+#   -fplugin-arg-kzgcc-manifest=/home/user/Shape-Perf/.claude/worktrees/agent-ad69fdf4d231a355d/research/cfs_procrace/kairos/profiles/... (worktree path)

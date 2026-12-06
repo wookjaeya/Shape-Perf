@@ -1,0 +1,17 @@
+# est_inputs.sh 2026-12-01T05:00:31Z: log /home/user/work/c5tools/build/642/build_keep.log sha256 6e1aebc57eb49921f05256c4ffa4b52342a6ba3ce49d424fa3508be8c5e53bff, part from line 78 (## make)
+commands:      58 compile;      1 executable;      5 module;      8 relocatable
+compile_commands.json: 58 entries, sha256 8d0b053cfc756ed6dd8897b7b0a1d7b72d1315f109d0966740885e243eed8c46
+relocatable build/cpu1/cfe/osal/osal.o.link.txt (log line 152) sha256 628c241afe7069b4bec00f417b260dee278f16a764e50f2e97a21a308b06a50c
+relocatable build/cpu1/cfe/psp/psp.o.link.txt (log line 213) sha256 fb4f324dc1ab605e3f2ac62f245eec1f97f9591374a602e9206b93e27b568046
+relocatable build/cpu1/cfe/es/es.o.link.txt (log line 270) sha256 1947efc9dba928fcc340ca81eef6c0390bee6adc4c5ebe0fe53fef2527bd0ff8
+relocatable build/cpu1/cfe/sb/sb.o.link.txt (log line 288) sha256 a2eb0e586b308a33c0156ffef7a1bf581125c1626097b57267cf10e4891eb7c4
+relocatable build/cpu1/cfe/evs/evs.o.link.txt (log line 296) sha256 e8b592f52ced5b093153ef0d60eb9f50ab0f8cb588bef8ecf0dd8a9f300831fd
+relocatable build/cpu1/cfe/tbl/tbl.o.link.txt (log line 308) sha256 bae7b3f77ae6ae90f76b3180f3945d908a9d7fa141a7720e851a8e797c34e2de
+relocatable build/cpu1/cfe/time/time.o.link.txt (log line 320) sha256 ebfa34a5a1da4e4718047554365e4adcd5f6e88e2ee570bc0ad178161093a896
+relocatable build/cpu1/cfe/fs/fs.o.link.txt (log line 327) sha256 f85d3c0916a12bf955efe536a92735a6745734340cdb1e9c5ce61ca460f2e7dd
+executable build/cpu1/cfe/link/core-linux.bin.link.txt (log line 331) sha256 3cb1e893a1bf2ecde1c8c1c511b6add9f631758cd7bb2facb5a40e96129fe11e
+module build/cpu1/sample_lib/sample_lib.so.link.txt (log line 339) sha256 a4e467188161ac5af10cb0b1ac8c27dbea1cdc47d7060dfb66a479d8b0419fae
+module build/cpu1/sample_app/sample_app.so.link.txt (log line 344) sha256 6c56fabc4446959c78471f4ff49621974b74b62277b3e7f098a85da9099fd16a
+module build/cpu1/ci_lab/ci_lab.so.link.txt (log line 363) sha256 ca4060aeee4e309f9f12723bc94cef4c492ef512e03f1973404f3f414d657eb3
+module build/cpu1/to_lab/to_lab.so.link.txt (log line 370) sha256 1010d35d73e197effe0841ee0c07bd02e936e1c80764ef8c78d19f6642d8188c
+module build/cpu1/sch_lab/sch_lab.so.link.txt (log line 379) sha256 e963264c2cd9d2ac8d96daecf24f1730d176ad145754dbe09b683f9a0b28f4e3

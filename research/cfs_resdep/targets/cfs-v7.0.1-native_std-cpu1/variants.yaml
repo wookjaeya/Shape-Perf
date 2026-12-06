@@ -1,0 +1,104 @@
+# Controlled variants of target cfs-v7.0.1-native_std-cpu1 (the development target).
+#
+# EXPERIMENTAL CONTROLS. Only V0 is the configuration as it was built. Every other variant is the pinned build
+# with ONE described change, made to see whether the analysis output follows its input. No variant is a
+# configuration that anybody flew or shipped, and no value below is a finding about cFS. The changes are data;
+# tool/scripts/make_variants.py applies them in the work directory and no changed copy of a third-party source
+# is kept in this repository.
+#
+# The relation under test: SAMPLE_APP registers ExampleTable (sample_app.c:188-192); CS shares a table by the
+# name a row of its Tables definition table gives (cs_compute.c:222). In this build the image of that table is
+# sample_defs/tables/cs_tablestbl.c (it replaces apps/cs/fsw/tables/cs_tablestbl.c): row 0 is
+# {State DISABLED, Name "SAMPLE_APP.ExampleTable"}, rows 1-23 are {State EMPTY, Name ""}. The field is
+# char Name[CFE_MISSION_TBL_MAX_FULL_NAME_LEN], 40 bytes in this build (apps/cs/config/default_cs_tbldefs.h:74).
+#
+# What real CS does with a row, read from the source (no tool output involved):
+#   load        CFE_TBL_Load runs the validation function on every load (cfe_tbl_api.c:328-331,
+#               cfe_tbl_load.c:855); any non-zero result fails the load: a positive one is turned into
+#               CFE_STATUS_VALIDATION_FAILURE (cfe_tbl_load.c:865-869), and a negative one fails the load
+#               (cfe_tbl_load.c:871-878,908-911); CS's validation returns CS_TABLE_ERROR, negative. CS rejects
+#               a row of state EMPTY that has a name (cs_table_processing.c:305-309,232-238). When the file load
+#               fails, CS loads its built-in table, every row EMPTY with Name "" (cs_utils.c:387-391), and sets the
+#               Tables checksum state DISABLED (cs_table_processing.c:827-834,846-849).
+#   update      CS_ProcessNewTablesDefinitionTable wipes every result row to EMPTY and copies state and name only
+#               of the rows that are ENABLED or DISABLED (cs_table_processing.c:650-655,688-696; cs_utils.h:569-572).
+#   background  only result rows of state ENABLED are checksummed (cs_utils.c:935-948,604); the checksum gets the
+#               table by name and shares it (cs_compute.c:417 -> 246-291: CFE_TBL_GetInfo :191, CFE_TBL_Share :222).
+#   commands    enable, disable, recompute and report of one table select by name a result row that is not EMPTY
+#               (cs_utils.c:436-437). Enable sets the row ENABLED (cs_table_cmds.c:283-285), so the next background
+#               pass shares the table; recompute starts a child task that checksums it whatever its state
+#               (cs_table_cmds.c:153-169, cs_compute.c:713-733); disable and report do not checksum
+#               (cs_table_cmds.c:228-241,102-120).
+#   The Tables checksum state is ENABLED at power on (cs_app.c:183, apps/cs/fsw/inc/cs_internal_cfg.h:245).
+#   A later ground load of another Tables definition table is another input and is not considered.
+#
+# The string SAMPLE_APP.ExampleTable is also a string constant of three modules that no variant changes: sample_app
+# (sample_app_cmds.c:119; SAMPLE_APP passes it to CFE_TBL_GetInfo for its own table, sample_app_utils.c:65) and the
+# table images tables/sample_app_tbl and tables/sample_app_alt1 (the table name of the file header,
+# apps/sample_app/fsw/tables/sample_app_tbl.c:35, sample_defs/tables/sample_app_alt1.c:35). It is a name of the
+# build, not a control value, so `controls` is empty.
+#
+# File names without a directory are of apps/cs/fsw/src, apps/md/fsw/src, apps/sample_app/fsw/src and
+# cfe/modules/tbl/fsw/src of the bundle at the commit of target.yaml.
+target: cfs-v7.0.1-native_std-cpu1
+
+controls: {}
+
+variants:
+  V0:
+    control: false
+    what: >-
+      the table images, the startup script and the module set as built. Expected of real CS: row 0 passes
+      validation and is copied to the results table as DISABLED (cs_table_processing.c:655-696); the background
+      pass skips it (cs_utils.c:604), so CS does not share SAMPLE_APP.ExampleTable on its own. It shares it
+      (cs_compute.c:222) after a ground command that names the table: enable, then the next background pass
+      (cs_table_cmds.c:283-285, cs_utils.c:935-948), or recompute (cs_table_cmds.c:153-169, cs_compute.c:733).
+    changes: []
+
+  V_CS_EMPTY:
+    what: >-
+      control - row 0 of the CS Tables definition image changes only its State, DISABLED to EMPTY; the Name stays
+      SAMPLE_APP.ExampleTable. What it tests: the case in which the assumption "the default image is loaded and is
+      the table's contents" (docs/design.md 5, table_contents_are_the_default_image) is false in the real system,
+      because CS rejects the image at load. The outcome also depends on how a row state is handled: the copy of
+      the row's state and name into the results table (cs_table_processing.c:688-696) is inside the row-state
+      check (CS_StateValid, cs_table_processing.c:655-697), which skips an EMPTY row. An analysis that keeps the assumption and does not
+      follow that check is expected to report the relation here; one that keeps the assumption and follows the
+      check reports no relation, for a reason that is not the assumption. The relation does not exist in the real
+      system, so a report of it is a false positive caused by the assumption.
+      Expected of real CS: it never shares SAMPLE_APP.ExampleTable. The image fails CS
+      validation (an EMPTY row with a name, cs_table_processing.c:305-309), so the file load fails and CS runs on
+      its built-in table, every row EMPTY (cs_table_processing.c:827-834, cs_utils.c:387-391); no result row holds
+      the name, so neither the background pass nor a command reaches CFE_TBL_Share (cs_utils.c:604,436-437).
+      Without the validation the update handler would still skip the EMPTY row (cs_table_processing.c:655).
+    changes:
+      - source: sample_defs/tables/cs_tablestbl.c
+        sha256: 8f565749535992a37917b20e223b6b43f62654a310b8f72483a225848959af28
+        lines:
+          - line: 37
+            old: '    { .State = CS_ChecksumState_DISABLED, .Name = "SAMPLE_APP.ExampleTable" },'
+            new: '    { .State = CS_ChecksumState_EMPTY,    .Name = "SAMPLE_APP.ExampleTable" },'
+
+  V_CS_ELSEWHERE:
+    what: >-
+      control - the name leaves the CS Tables definition image (row 0 becomes State EMPTY, Name "", as rows 1-23)
+      and is put only in the symbol name of entry 1 of MD dwell table 1 (apps/md/fsw/tables/md_dw01.c:42, table
+      MD.DWELL_TABLE1; Length, Delay and Offset stay 0). The field is char SymName[CFE_MISSION_MAX_PATH_LEN]
+      (apps/md/config/default_md_extern_typedefs.h:46), 64 bytes in this build, so the 23 characters and the
+      terminator fit. No source of CS names MD, its tables or their types (apps/cs/fsw, apps/cs/config). MD uses
+      the field as a loader symbol name: MD_ResolveSymAddr passes it to OS_SymbolLookup (md_utils.c:203-214);
+      validation resolves only entries of nonzero Length (md_dwell_tbl.c:266-272); MD_CopyUpdatedTbl resolves
+      every entry (md_dwell_tbl.c:334-340), after a later load of the table or a recovery from the CDS
+      (md_app.c:494-505,347-366). Expected of real CS: no row is ENABLED or DISABLED, so the results table is
+      empty (cs_table_processing.c:655,706-711) and CS never calls CFE_TBL_Share, on this or any table.
+    changes:
+      - source: sample_defs/tables/cs_tablestbl.c
+        sha256: 8f565749535992a37917b20e223b6b43f62654a310b8f72483a225848959af28
+        lines:
+          - line: 37
+            old: '    { .State = CS_ChecksumState_DISABLED, .Name = "SAMPLE_APP.ExampleTable" },'
+            new: '    { .State = CS_ChecksumState_EMPTY,    .Name = ""                        },'
+      - source: apps/md/fsw/tables/md_dw01.c
+        sha256: 2322a4c4ce556ea5e7562e2f5f3b23328c8e9f71c03a90700971907379ca41cc
+        lines:
+          - {line: 42, old: '     { 0, 0, { 0, "" } },', new: '     { 0, 0, { 0, "SAMPLE_APP.ExampleTable" } },'}

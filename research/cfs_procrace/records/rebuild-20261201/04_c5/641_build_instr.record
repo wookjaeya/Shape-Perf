@@ -1,0 +1,36 @@
+# derive_c5.sh build 1 instr 2026-12-01T05:20:40Z user=root at /home/user/work/c5tools/build/641/b/cFE-6.4.1-OSS-release; gcc: gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0; make: GNU Make 4.3
+copy of /home/user/work/c5tools/build/641/pristine: tree sha256 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435 (prepare: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435)
+D3 make LOCAL_COPTS=-fplugin=/home/user/work/c5tools/plugin-build/kzgcc.so -fplugin-arg-kzgcc-manifest=/home/user/Shape-Perf/.claude/worktrees/agent-ad69fdf4d231a355d/research/cfs_procrace/kairos/profiles/c5-cfe-6.4.x/instr/sites-641.draft.kzs -fplugin-arg-kzgcc-out=/home/user/work/c5tools/build/641/binds_instr -fplugin-arg-kzgcc-module=2:/home/user/work/c5tools/build/641/b/cFE-6.4.1-OSS-release/apps/sample_app/ -fplugin-arg-kzgcc-default-module=1
+D3' make LIBS=-Wl,--whole-archive /home/user/work/c5tools/build/641/rt32/libkzrt-posix.a /home/user/work/c5tools/build/641/rt32/libkzrt.a -Wl,--no-whole-archive /home/user/work/c5tools/build/641/rt32/CMakeFiles/kzrt-posix-auto.dir/src/kz_rt_posix_auto.c.o /home/user/work/c5tools/build/641/rt32/CMakeFiles/kzrt-build-info.dir/src/kz_rt_build_info.c.o -lm -lpthread -ldl -lrt
+plugin sha256 27a49a6a7d7a561727bb4deeb3ff57026ec4e4dc13177645525e43f74aaf2e20 (kzgcc 0.3) manifest sha256 6bd88dcb4439734da63c77fcfffd60070bb1390ca00eea155f94ab7703dc494a
+runtime # build_runtime.sh 2026-12-01T05:19:21Z: kairos/runtime at /home/user/Shape-Perf/research/cfs_procrace/kairos/runtime, standalone, /usr/bin/gcc
+runtime build identity: backend="kzgcc 0.3 (gcc-plugin)" compiler="gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0" target="x86_64-linux-gnu -m32" manifest=/home/user/Shape-Perf/research/cfs_procrace/kairos/profiles/c5-cfe-6.4.x/instr/sites-641.draft.kzs sha256 6bd88dcb4439734da63c77fcfffd60070bb1390ca00eea155f94ab7703dc494a
+runtime tool capacities: the runtime defaults (KZ_RT_DEFINES empty; recorded in the dump's RUN/RUNX records)
+runtime cache CMAKE_BUILD_TYPE:STRING=
+runtime cache CMAKE_C_COMPILER:STRING=/usr/bin/gcc
+runtime cache CMAKE_C_FLAGS:STRING=-m32
+runtime cache CMAKE_CXX_COMPILER:FILEPATH=/usr/bin/c++
+runtime cache CMAKE_CXX_FLAGS:STRING=-m32
+runtime libkzrt.a sha256 7a264feb5d1a5308bac276d52eeacd007047286606af4e18a9ba60512ee36b75
+runtime libkzrt-posix.a sha256 74f36bdd5b12f3bb98bbea3f1a9992254d841870890816da3d8731caaa73ce8b
+runtime CMakeFiles/kzrt-posix-auto.dir/src/kz_rt_posix_auto.c.o sha256 8cee37e95eb4c90d93e480315975e432c5d92b7cb2ac4a81d7c7803118c5305f
+runtime CMakeFiles/kzrt-build-info.dir/src/kz_rt_build_info.c.o sha256 9bd31004e3155e9ed2fe0421409b9dfe58bf82940e2a0e4ffd7834245edd2d37
+runtime kz-rt-dump sha256 74b25512550cb928896c718c322af620399bed573e193c7d8710d78e01e11e10
+runtime CMakeFiles/kzrt-posix-auto.dir/src/kz_rt_posix_auto.c.o format elf32-i386
+runtime CMakeFiles/kzrt-build-info.dir/src/kz_rt_build_info.c.o format elf32-i386
+runtime kz-rt-dump format elf32-i386
+runtime kz-rt-dump needs libstdc++.so.6 libgcc_s.so.1 libc.so.6
+make config rc=0
+make rc=0
+compiler warnings in the build log: make config 22, make 32 (CB 2.4 counts the make part)
+compile lines (gcc ... -c): 58; with -m32: 58
+compile lines with -DEXCLUDE_CFE_TBL: 0
+compile lines with -fplugin: 58
+core link line: gcc  -o core-linux.bin ../psp/psp.o ../osal/osal.o ../es/es.o ../sb/sb.o ../time/time.o ../evs/evs.o ../fs/fs.o  ../tbl/tbl.o -m32 -Wl,-export-dynamic -Wl,--whole-archive /home/user/work/c5tools/build/641/rt32/libkzrt-posix.a /home/user/work/c5tools/build/641/rt32/libkzrt.a -Wl,--no-whole-archive /home/user/work/c5tools/build/641/rt32/CMakeFiles/kzrt-posix-auto.dir/src/kz_rt_posix_auto.c.o /home/user/work/c5tools/build/641/rt32/CMakeFiles/kzrt-build-info.dir/src/kz_rt_build_info.c.o -lm -lpthread -ldl -lrt
+build/cpu1/exe/core-linux.bin sha256 ad21723204aa4752b05c13abaca4395c61e174f0b6cf974079f4daf033246909 692896 B ELF 32-bit LSB pie executable, Intel 80386
+build/cpu1/exe/cf/apps/sample_app.so sha256 4d62fc3c54ed55b4305947d918a1cb04bacfb027cd72dc03b4fc7cafebba2770 20012 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/sample_lib.so sha256 0ef28ab01c06bb97c56540dc0d4c46ce1f587cf67f565b5941b4f3d6187a3f2e 16384 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/ci_lab.so sha256 4c15e44e83a4b65a7887cb14f03667d421ab5f5644d544974236e255a500ae4b 31448 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/to_lab.so sha256 d87c353e6e9fd95fc2c228a76f155335d39db5f9a64de6a7542c06f1290c7504 25388 B ELF 32-bit LSB shared object, Intel 80386
+build/cpu1/exe/cf/apps/sch_lab.so sha256 e4087a9d764204873948cfb30ba37ea1b22a247d7afcd3fad2848d81b1214287 19160 B ELF 32-bit LSB shared object, Intel 80386
+objects: 66 (also hashed after objcopy --strip-debug: 66)

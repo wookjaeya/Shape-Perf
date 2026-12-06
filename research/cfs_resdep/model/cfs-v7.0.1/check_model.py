@@ -1,0 +1,512 @@
+#!/usr/bin/env python3
+"""Check the API semantic model files of one target version against the target source tree.
+
+Usage: check_model.py <model-dir> <bundle-root> [--fix-codes]
+
+Checks (standard library + PyYAML only):
+  - every file parses, has no duplicate mapping key, and carries the expected top-level sections
+  - every API entry has the required fields with values from the small vocabularies
+  - every state named in pre / post / removes / pre_absent / on_unmet_pre is declared for its resource type
+  - every evidence string is "path:line[-line]", the file exists and the lines are inside it
+  - every API entry cites a .c range that contains the definition of the function
+  - every status code, event ID, macro or counter named in a mapping with evidence appears in the lines cited by
+    that mapping or by an enclosing one
+  - every status code named in the file has an entry in `codes` whose value equals the header value
+  - every printing function (`print_functions`) has a nonnegative `format`, a cited header range whose prototype
+    carries OS_PRINTF(format + 1, format + 2), and a cited .c range that contains its definition
+  - every argument with `extent_arg` (the bytes the function touches through it are [0, that argument)) names
+    another argument whose `what` is a size, and the API cites a .c range with a memset, memcpy, memmove or
+    message-queue send or receive call
+  - `format_functions` and `read_only_functions` (C library functions, libc.yaml) cite sections of the C standard
+    (`standard`), not lines of the bundle: only their form is checked here
+  - `message_size`: every function of set_by and copies_by_size has a cited .c range that contains its
+    definition; every site of copies_by_size is a line with a memcpy or memmove inside a cited range of that
+    function; a function marked reads_only has a cited header line whose prototype passes the message argument
+    as a pointer to const; `field.offset` and `field.bytes` are the place of `field.member` in the structure of
+    the cited header range (members before it: arrays of uint8), `size_offset` is the value of the macro
+    `size_offset_macro` defined in a cited line, and a cited line refuses a size above (field_max + that macro)
+With --fix-codes the `codes:` block (the last top-level section of each file) is rewritten from the headers.
+"""
+import os
+import re
+import sys
+
+import yaml
+
+OPS = {"create", "register", "acquire", "use", "update", "send", "receive", "remove", "bind", "query", "control"}
+ROLES = {"key", "out", "fn", "val"}
+VIA = {"handle", "location"}
+RUNS_IN = {"caller task", "service task", "new task", "timer context"}
+REQUIRED_API = ["resource", "op", "args", "pre", "post", "removes", "success",
+                "on_unmet_pre", "unmet_pre_tolerated", "side_effects", "evidence"]
+EVID = re.compile(r"^([\w./+-]+):(\d+)(?:-(\d+))?$")
+CODE_HEADERS = ["cfe/modules/core_api/fsw/inc/cfe_error.h", "osal/src/os/inc/osapi-error.h"]
+CODE_DEF = re.compile(r"^#define\s+([A-Z0-9_]+)\s+\(\s*(?:\(\s*(?:CFE_Status_t|int32|osal_status_t)\s*\)\s*)?"
+                      r"(-?(?:0x[0-9a-fA-F]+|\d+))\s*\)")
+CODE_ALIAS_HEADERS = ["cfe/modules/core_api/fsw/inc/cfe_msg_api_typedefs.h"]
+CODE_ALIAS = re.compile(r"^#define\s+([A-Z0-9_]+)\s+([A-Z0-9_]+)\b")
+CODE_TOKEN = re.compile(r"\b((?:CFE|OS)_[A-Z0-9_]+)\b")
+
+
+class UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader that rejects a mapping with the same key twice (PyYAML keeps the last one silently)."""
+
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                continue
+            key = self.construct_object(key_node, deep=True)
+            if key in seen:
+                raise yaml.constructor.ConstructorError(
+                    None, None, "duplicate key %r" % (key,), key_node.start_mark)
+            seen.add(key)
+        return super().construct_mapping(node, deep)
+
+
+class Tree:
+    def __init__(self, root):
+        self.root = root
+        self.cache = {}
+
+    def lines(self, rel):
+        if rel not in self.cache:
+            path = os.path.join(self.root, rel)
+            if not os.path.isfile(path):
+                self.cache[rel] = None
+            else:
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    self.cache[rel] = fh.read().split("\n")
+        return self.cache[rel]
+
+    def codes(self):
+        table = {}
+        for rel in CODE_HEADERS:
+            for num, line in enumerate(self.lines(rel) or [], 1):
+                m = CODE_DEF.match(line)
+                if m:
+                    raw = m.group(2)
+                    val = int(raw, 0)
+                    if raw.lower().startswith("0x") and val >= 0x80000000:
+                        val -= 0x100000000
+                    table.setdefault(m.group(1), (val, raw, "%s:%d" % (rel, num), None))
+        for rel in CODE_ALIAS_HEADERS:
+            for num, line in enumerate(self.lines(rel) or [], 1):
+                m = CODE_ALIAS.match(line)
+                if m and m.group(2) in table and m.group(1) not in table:
+                    val, raw, _, _ = table[m.group(2)]
+                    table[m.group(1)] = (val, raw, "%s:%d" % (rel, num), m.group(2))
+        return table
+
+
+def walk(node, path=""):
+    """Yield (path, key, value) for every mapping item in the document."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            yield path, k, v
+            yield from walk(v, "%s/%s" % (path, k))
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            yield from walk(v, "%s[%d]" % (path, i))
+
+
+def check_evidence(tree, where, ev, errors):
+    m = EVID.match(ev) if isinstance(ev, str) else None
+    if not m:
+        errors.append("%s: bad evidence form %r" % (where, ev))
+        return None
+    rel, a, b = m.group(1), int(m.group(2)), int(m.group(3) or m.group(2))
+    lines = tree.lines(rel)
+    if lines is None:
+        errors.append("%s: evidence file not found: %s" % (where, rel))
+        return None
+    if not (1 <= a <= b <= len(lines)):
+        errors.append("%s: evidence lines out of range: %s (file has %d lines)" % (where, ev, len(lines)))
+        return None
+    return rel, a, b
+
+
+def defines_function(tree, rel, a, b, name):
+    pat = re.compile(r"^[A-Za-z_][A-Za-z0-9_ \*]*\b%s\s*\(" % re.escape(name))
+    lines = tree.lines(rel)
+    return any(pat.match(lines[i - 1]) for i in range(a, b + 1))
+
+
+def code_block(names, table):
+    out = ["codes:"]
+    for name in names:
+        val, raw, ev, alias = table[name]
+        hexs = ', hex: "%s"' % raw if raw.lower().startswith("0x") else ""
+        als = ", alias_of: %s" % alias if alias else ""
+        out.append('  %s: {value: %d%s%s, evidence: ["%s"]}' % (name, val, hexs, als, ev))
+    return "\n".join(out) + "\n"
+
+
+def used_codes(text, table):
+    body = text.split("\ncodes:", 1)[0]
+    body = "\n".join(l for l in body.split("\n") if not l.lstrip().startswith("#"))
+    seen = []
+    for tok in CODE_TOKEN.findall(body):
+        if tok in table and tok not in seen:
+            seen.append(tok)
+    return seen
+
+
+NAMED_TOKEN = re.compile(r"\b((?:CFE|OS)_[A-Z0-9_]+(?![A-Za-z0-9_])|[A-Z][A-Za-z]+Counter\b)")
+NAMED_SKIP = re.compile(r"^(CFE_SUCCESS|OS_SUCCESS|CFE_PLATFORM_\w+|CFE_MISSION_\w+|CFE_[A-Z]+)$")
+
+
+def own_scalars(node):
+    """Strings of a mapping, including nested values that carry no evidence of their own."""
+    out = []
+    for k, v in node.items():
+        if k in ("evidence", "key_evidence"):
+            continue
+        items = v if isinstance(v, list) else [v]
+        for x in items:
+            if isinstance(x, str):
+                out.append(x)
+            elif isinstance(x, dict) and "evidence" not in x and "key_evidence" not in x:
+                out.extend(own_scalars(x))
+    return out
+
+
+def check_named_in_evidence(tree, doc, f, errors):
+    """Every status code, event ID, macro or counter named in a mapping with evidence must appear in the
+    lines cited by that mapping or by a mapping that encloses it."""
+    def cited_text(evs):
+        parts = []
+        for ev in evs:
+            m = EVID.match(ev) if isinstance(ev, str) else None
+            lines = tree.lines(m.group(1)) if m else None
+            if lines is not None:
+                a, b = int(m.group(2)), int(m.group(3) or m.group(2))
+                parts.append("\n".join(lines[a - 1:b]))
+        return "\n".join(parts)
+
+    def visit(node, path, outer):
+        if isinstance(node, dict):
+            evs = list(node.get("evidence") or []) + list(node.get("key_evidence") or [])
+            text = outer
+            if evs and isinstance(node.get("evidence") or [], list):
+                text = outer + "\n" + cited_text(evs)
+                for s in own_scalars(node):
+                    for tok in sorted(set(NAMED_TOKEN.findall(s))):
+                        if not NAMED_SKIP.match(tok) and tok not in text:
+                            errors.append("%s%s: %s is not in the cited lines" % (f, path, tok))
+            for k, v in node.items():
+                visit(v, "%s/%s" % (path, k), text)
+        elif isinstance(node, list):
+            for i, v in enumerate(node):
+                visit(v, "%s[%d]" % (path, i), outer)
+
+    for section, body in doc.items():
+        if section != "codes":
+            visit(body, "/" + section, "")
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    fix_codes = "--fix-codes" in sys.argv
+    model_dir, root = args[0], args[1]
+    tree = Tree(root)
+    table = tree.codes()
+    files = sorted(f for f in os.listdir(model_dir) if f.endswith(".yaml"))
+    docs, errors, stats = {}, [], {}
+
+    if fix_codes:
+        for f in files:
+            path = os.path.join(model_dir, f)
+            text = open(path, encoding="utf-8").read()
+            head = text.split("\ncodes:", 1)[0].rstrip("\n") + "\n\n"
+            new = head + code_block(used_codes(text, table), table)
+            if new != text:
+                open(path, "w", encoding="utf-8").write(new)
+                print("rewrote codes block of", f)
+
+    for f in files:
+        try:
+            docs[f] = yaml.load(open(os.path.join(model_dir, f), encoding="utf-8"), Loader=UniqueKeyLoader)
+        except yaml.YAMLError as exc:
+            errors.append("%s: YAML error: %s" % (f, exc))
+    types = {}
+    for f, doc in docs.items():
+        for tname, t in (doc.get("resource_types") or {}).items():
+            if tname in types:
+                errors.append("%s: resource type %s is also defined in %s" % (f, tname, types[tname][0]))
+            types[tname] = (f, t)
+
+    for f, doc in docs.items():
+        meta = doc.get("meta") or {}
+        for k in ("cfe", "osal", "bundle"):
+            if k not in meta:
+                errors.append("%s: meta.%s missing" % (f, k))
+        n_ev = 0
+        for path, key, val in walk(doc):
+            if key in ("evidence", "key_evidence"):
+                if not isinstance(val, list) or not val:
+                    errors.append("%s%s/%s: must be a non-empty list" % (f, path, key))
+                    continue
+                for ev in val:
+                    n_ev += 1
+                    check_evidence(tree, "%s%s" % (f, path), ev, errors)
+        for tname, t in (doc.get("resource_types") or {}).items():
+            where = "%s/resource_types/%s" % (f, tname)
+            for k in ("key", "owner_service", "states", "state_ops", "initial_state"):
+                if k not in t:
+                    errors.append("%s: %s missing" % (where, k))
+            states = t.get("states") or []
+            ops = t.get("state_ops") or {}
+            for s in states:
+                if s not in ops:
+                    errors.append("%s: state_ops.%s missing" % (where, s))
+                else:
+                    for k in ("created_by", "removed_by", "evidence"):
+                        if k not in ops[s]:
+                            errors.append("%s: state_ops.%s.%s missing" % (where, s, k))
+            for s in ops:
+                if s not in states:
+                    errors.append("%s: state_ops.%s is not in states" % (where, s))
+            init = t.get("initial_state") or {}
+            if "evidence" not in init:
+                errors.append("%s: initial_state.evidence missing" % where)
+            known = set((doc.get("apis") or {}).keys()) | set((t.get("non_api_ops") or {}).keys())
+            for d in docs.values():
+                known |= set((d.get("apis") or {}).keys())
+                for t2 in (d.get("resource_types") or {}).values():
+                    known |= set((t2.get("non_api_ops") or {}).keys())
+            for s, so in ops.items():
+                for k in ("created_by", "removed_by"):
+                    for name in so.get(k) or []:
+                        if name not in known:
+                            errors.append("%s: state_ops.%s.%s names %s, which is not a modelled API or non_api_op"
+                                          % (where, s, k, name))
+        apis = doc.get("apis") or {}
+        for name, api in apis.items():
+            where = "%s/apis/%s" % (f, name)
+            for k in REQUIRED_API:
+                if k not in api:
+                    errors.append("%s: %s missing" % (where, k))
+            if api.get("op") not in OPS:
+                errors.append("%s: op %r not in vocabulary" % (where, api.get("op")))
+            rtype = api.get("resource")
+            if rtype not in types:
+                errors.append("%s: resource type %r is not defined" % (where, rtype))
+                states = set()
+            else:
+                states = set(types[rtype][1].get("states") or [])
+            idx = []
+            for arg in api.get("args") or []:
+                idx.append(arg.get("index"))
+                if arg.get("role") not in ROLES:
+                    errors.append("%s: arg %s role %r" % (where, arg.get("index"), arg.get("role")))
+                if arg.get("role") == "key" and "normalize" not in arg and "via" not in arg:
+                    errors.append("%s: key arg %s needs normalize or via" % (where, arg.get("index")))
+                if "via" in arg and arg["via"] not in VIA:
+                    errors.append("%s: arg %s via %r" % (where, arg.get("index"), arg["via"]))
+                if arg.get("role") == "fn" and arg.get("runs_in") not in RUNS_IN:
+                    errors.append("%s: fn arg %s runs_in %r" % (where, arg.get("index"), arg.get("runs_in")))
+                if "resource" in arg and arg["resource"] not in types:
+                    errors.append("%s: arg %s resource %r is not defined" % (where, arg.get("index"), arg["resource"]))
+            if idx != sorted(set(i for i in idx if isinstance(i, int))):
+                errors.append("%s: arg indexes not ascending integers: %r" % (where, idx))
+            for k in ("pre", "post", "removes", "pre_absent"):
+                for s in api.get(k) or []:
+                    if s not in states:
+                        errors.append("%s: %s state %r not declared for %s" % (where, k, s, rtype))
+            oup = api.get("on_unmet_pre")
+            if not isinstance(oup, dict):
+                errors.append("%s: on_unmet_pre must be a mapping keyed by state" % where)
+                oup = {}
+            for s in api.get("pre") or []:
+                if s not in oup:
+                    errors.append("%s: on_unmet_pre.%s missing" % (where, s))
+            for s, o in oup.items():
+                if s not in (api.get("pre") or []):
+                    errors.append("%s: on_unmet_pre.%s is not a pre state" % (where, s))
+                if not isinstance(o, dict) or "tolerated" not in o or "evidence" not in o:
+                    errors.append("%s: on_unmet_pre.%s needs tolerated and evidence" % (where, s))
+            tol = api.get("unmet_pre_tolerated")
+            if not isinstance(tol, bool):
+                errors.append("%s: unmet_pre_tolerated must be a boolean" % where)
+            elif oup and tol != all(isinstance(o, dict) and o.get("tolerated") is True for o in oup.values()):
+                errors.append("%s: unmet_pre_tolerated disagrees with the per-state values" % where)
+            for s in (api.get("on_present") or {}):
+                if s != "evidence" and s not in (api.get("pre_absent") or []):
+                    errors.append("%s: on_present.%s is not in pre_absent" % (where, s))
+            for i, pi in enumerate(api.get("post_if") or []):
+                if pi.get("state") not in states:
+                    errors.append("%s: post_if[%d] state %r not declared" % (where, i, pi.get("state")))
+                if "evidence" not in pi or "when" not in pi:
+                    errors.append("%s: post_if[%d] needs when and evidence" % (where, i))
+            for i, al in enumerate(api.get("also") or []):
+                at = al.get("resource")
+                if at not in types:
+                    errors.append("%s: also[%d] resource %r is not defined" % (where, i, at))
+                    continue
+                ast = set(types[at][1].get("states") or [])
+                for k in ("pre", "post", "removes", "pre_absent"):
+                    for s in al.get(k) or []:
+                        if s not in ast:
+                            errors.append("%s: also[%d] %s state %r not declared for %s" % (where, i, k, s, at))
+                if al.get("op") not in OPS:
+                    errors.append("%s: also[%d] op %r" % (where, i, al.get("op")))
+                if "evidence" not in al or "key" not in al:
+                    errors.append("%s: also[%d] needs key and evidence" % (where, i))
+            if not isinstance(api.get("side_effects"), list):
+                errors.append("%s: side_effects must be a list" % where)
+            else:
+                for i, se in enumerate(api["side_effects"]):
+                    if not isinstance(se, dict) or "kind" not in se:
+                        errors.append("%s: side_effects[%d] needs kind" % (where, i))
+            found = False
+            for ev in api.get("evidence") or []:
+                m = EVID.match(ev) if isinstance(ev, str) else None
+                if m and m.group(1).endswith(".c") and tree.lines(m.group(1)) is not None:
+                    a, b = int(m.group(2)), int(m.group(3) or m.group(2))
+                    if b <= len(tree.lines(m.group(1))) and defines_function(tree, m.group(1), a, b, name):
+                        found = True
+            if not found:
+                errors.append("%s: no cited .c range contains the definition of %s" % (where, name))
+            by_index = {a.get("index"): a for a in api.get("args") or [] if isinstance(a, dict)}
+            for a in api.get("args") or []:
+                if not isinstance(a, dict) or "extent_arg" not in a:
+                    continue
+                k = a["extent_arg"]
+                if type(k) is not int or k == a.get("index") or k not in by_index or \
+                        "size" not in str(by_index[k].get("what") or ""):
+                    errors.append("%s: args[%s].extent_arg must name another argument whose what is a size" % (where, a.get("index")))
+                copy_call = re.compile(r"\b(memset|memcpy|memmove|mq_(?:timed)?(?:send|receive))\s*\(")
+                cited = False
+                for ev in api.get("evidence") or []:
+                    m = EVID.match(ev) if isinstance(ev, str) else None
+                    lines = tree.lines(m.group(1)) if m and m.group(1).endswith(".c") else None
+                    if lines is not None:
+                        a0, b0 = int(m.group(2)), int(m.group(3) or m.group(2))
+                        cited |= any(copy_call.search(l) for l in lines[a0 - 1:b0])
+                if not cited:
+                    errors.append("%s: args[%s].extent_arg: no cited .c range has a memset, memcpy, memmove or message-queue call" % (where, a.get("index")))
+        for name, pf in (doc.get("print_functions") or {}).items():
+            where = "%s/print_functions/%s" % (f, name)
+            fmt = pf.get("format") if isinstance(pf, dict) else None
+            if type(fmt) is not int or fmt < 0:
+                errors.append("%s: format must be a nonnegative integer" % where)
+                continue
+            attr = re.compile(r"OS_PRINTF\(\s*%d\s*,\s*%d\s*\)" % (fmt + 1, fmt + 2))
+            proto = defined = False
+            for ev in pf.get("evidence") or []:
+                m = EVID.match(ev) if isinstance(ev, str) else None
+                lines = tree.lines(m.group(1)) if m else None
+                if lines is None:
+                    continue
+                a, b = int(m.group(2)), int(m.group(3) or m.group(2))
+                if b > len(lines):
+                    continue
+                if m.group(1).endswith(".h"):
+                    # the prototype of this function (its name as a whole word, up to the ';') carries the attribute
+                    text_h = "\n".join(lines[a - 1:b])
+                    for pm in re.finditer(r"\b%s\s*\(" % re.escape(name), text_h):
+                        end = text_h.find(";", pm.end())
+                        proto |= end >= 0 and attr.search(text_h[pm.end():end]) is not None
+                elif m.group(1).endswith(".c"):
+                    defined |= defines_function(tree, m.group(1), a, b, name)
+            if not proto:
+                errors.append("%s: no cited header range has the prototype with OS_PRINTF(%d, %d)" % (where, fmt + 1, fmt + 2))
+            if not defined:
+                errors.append("%s: no cited .c range contains the definition of %s" % (where, name))
+        ms = doc.get("message_size")
+        if isinstance(ms, dict):
+            def cited(spec):
+                for ev in spec.get("evidence") or []:
+                    m = EVID.match(ev) if isinstance(ev, str) else None
+                    lines = tree.lines(m.group(1)) if m else None
+                    if lines is not None:
+                        a, b = int(m.group(2)), int(m.group(3) or m.group(2))
+                        if b <= len(lines):
+                            yield m.group(1), a, b, lines
+            # the size field and its constants, read from the cited header and source lines
+            texts = [(p, "\n".join(lines[a - 1:b])) for p, a, b, lines in cited(ms)]
+            fld = ms.get("field") or {}
+            member, off_found = fld.get("member"), None
+            for p, text in texts:
+                if not p.endswith(".h") or not member:
+                    continue
+                for sm in re.finditer(r"struct\s*\w*\s*\{(.*?)\}", text, re.S):
+                    body = re.sub(r"/\*.*?\*/", "", sm.group(1), flags=re.S)
+                    off = 0
+                    for decl in [d.strip() for d in body.split(";") if d.strip()]:
+                        dm = re.fullmatch(r"uint8\s+(\w+)\s*\[\s*(\d+)\s*\]", decl)
+                        if not dm:
+                            break
+                        if dm.group(1) == member:
+                            off_found = (off, int(dm.group(2)))
+                            break
+                        off += int(dm.group(2))
+            if off_found != (fld.get("offset"), fld.get("bytes")):
+                errors.append("%s/message_size: field %s is not at offset %r with %r bytes in a cited header structure "
+                              "(found %r)" % (f, member, fld.get("offset"), fld.get("bytes"), off_found))
+            macro, so = ms.get("size_offset_macro"), ms.get("size_offset")
+            defined = bool(macro) and isinstance(so, int) and any(
+                re.search(r"#define\s+%s\s+\(?\s*%d\b" % (re.escape(str(macro)), so), t) for _, t in texts)
+            if not defined:
+                errors.append("%s/message_size: no cited line defines %s as size_offset %r" % (f, macro, so))
+            refuses = False
+            for _, t in texts:
+                for rm in re.finditer(r"Size\s*>\s*\(\s*(0[xX][0-9A-Fa-f]+|\d+)\s*\+\s*%s\s*\)" % re.escape(str(macro)), t):
+                    refuses |= int(rm.group(1), 0) == ms.get("field_max")
+            if not refuses:
+                errors.append("%s/message_size: no cited line refuses a size above (%r + %s)" % (f, ms.get("field_max"), macro))
+            for section in ("set_by", "copies_by_size"):
+                for name, spec in (ms.get(section) or {}).items():
+                    where = "%s/message_size/%s/%s" % (f, section, name)
+                    ranges = list(cited(spec)) if isinstance(spec, dict) else []
+                    if not any(p.endswith(".c") and defines_function(tree, p, a, b, name) for p, a, b, _ in ranges):
+                        errors.append("%s: no cited .c range contains the definition of %s" % (where, name))
+                    if section != "copies_by_size":
+                        continue
+                    for site in spec.get("sites") or []:
+                        sp, _, sl = site.rpartition(":")
+                        lines = tree.lines(sp)
+                        if not lines or not sl.isdigit() or int(sl) > len(lines) or \
+                                not re.search(r"\bmem(cpy|move)\s*\(", lines[int(sl) - 1]) or \
+                                not any(p == sp and a <= int(sl) <= b for p, a, b, _ in ranges):
+                            errors.append("%s: site %s is not a memcpy or memmove line inside a cited range" % (where, site))
+                    if spec.get("reads_only"):
+                        k = spec.get("message_arg")
+                        const = False
+                        for p, a, b, lines in ranges:
+                            if p.endswith(".h"):
+                                text_h = "\n".join(lines[a - 1:b])
+                                for pm in re.finditer(r"\b%s\s*\(([^;]*)\)\s*;" % re.escape(name), text_h):
+                                    params = [x.strip() for x in pm.group(1).split(",")]
+                                    const |= type(k) is int and k < len(params) and params[k].startswith("const ") and "*" in params[k]
+                        if not const:
+                            errors.append("%s: reads_only needs a cited prototype whose argument %s is a pointer to const" % (where, k))
+        text = open(os.path.join(model_dir, f), encoding="utf-8").read()
+        codes = doc.get("codes") or {}
+        for tok in used_codes(text, table):
+            if tok not in codes:
+                errors.append("%s: status code %s is used but not listed in codes" % (f, tok))
+        for cname, c in codes.items():
+            if cname not in table:
+                errors.append("%s: codes.%s is not defined in the headers" % (f, cname))
+            elif c.get("value") != table[cname][0]:
+                errors.append("%s: codes.%s value %r differs from header value %r" % (f, cname, c.get("value"), table[cname][0]))
+        check_named_in_evidence(tree, doc, f, errors)
+        stats[f] = {"apis": len(apis), "resource_types": len(doc.get("resource_types") or {}),
+                    "evidence_strings": n_ev, "codes": len(codes)}
+
+    for f in files:
+        if f in stats:
+            print("%-10s %s" % (f, stats[f]))
+    if errors:
+        print("%d problem(s):" % len(errors))
+        for e in errors:
+            print("  " + e)
+        return 1
+    print("OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

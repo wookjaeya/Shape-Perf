@@ -37,8 +37,10 @@
  * reason. The moved pointer stored in a static and read back before the write (146), or its integer stored and
  * read back (147): the write's own address shows no step, but a moved pointer is in memory: not bound. The
  * integer of a member's address stored, read back as an integer, moved and stored again (148): an integer as
- * wide as a pointer read from memory may be a pointer's integer when the module stores one: not bound; a 32-bit
- * counter incremented there is not counted as a moved pointer. */
+ * wide as a pointer read from memory may be a pointer's integer: not bound; a 32-bit counter incremented there is
+ * not counted as a moved pointer. The same with pointer bytes that reach an integer without a conversion in the
+ * module's code: a pointer stored in a union and read as its integer member (149), a pointer copied into an
+ * integer by memcpy (150), the integer of a member address in a static initializer (151): not bound. */
 #include "cfe_stub.h"
 #include "zc_types.h"
 
@@ -100,11 +102,25 @@ void KeepSelfHalf(uint32 **P);
 static uintptr *KeptW; /* a kept address of a member */
 static uint32  *KeptC;
 #endif
-#if VARIANT >= 146 && VARIANT <= 148
+#if VARIANT >= 146 && VARIANT <= 151
 static App_t  *StashA; /* a moved pointer kept in memory */
 static uintptr StashI; /* its integer kept in memory */
 static uintptr StashJ;
 static uint32  Count32;
+#endif
+#if VARIANT == 149
+static union
+{
+    uintptr *P;
+    uintptr  I;
+} Pun; /* a pointer stored, read back as an integer */
+#endif
+#if VARIANT == 150
+void          *memcpy(void *d, const void *s, unsigned long n);
+static uintptr CopyI; /* the bytes of a pointer copied into an integer */
+#endif
+#if VARIANT == 151
+static uintptr InitI = (uintptr)&AppData.Wide; /* the integer of a member address, in an initializer */
 #endif
 
 void Dispatch(Wrap_t *W)
@@ -246,6 +262,20 @@ void Setup(void)
     StashJ = StashI - __builtin_offsetof(App_t, Wide);  /* read back as an integer, moved, kept again */
     ++Count32;                                          /* narrower than a pointer: not an address */
     ((App_t *)StashJ)->Tbl[1].Fn = HandC;
+#elif VARIANT == 149
+    Pun.P                        = &AppData.Wide;                            /* a pointer stored */
+    StashI                       = Pun.I - __builtin_offsetof(App_t, Wide); /* read as an integer, moved */
+    ((App_t *)StashI)->Tbl[1].Fn = HandC;
+#elif VARIANT == 150
+    {
+        uintptr *K = &AppData.Wide;
+        memcpy(&CopyI, &K, sizeof K); /* the pointer's bytes copied into an integer */
+    }
+    StashI                       = CopyI - __builtin_offsetof(App_t, Wide); /* moved */
+    ((App_t *)StashI)->Tbl[1].Fn = HandC;
+#elif VARIANT == 151
+    StashI                       = InitI - __builtin_offsetof(App_t, Wide); /* moved */
+    ((App_t *)StashI)->Tbl[1].Fn = HandC;
 #endif
     W = AppData.Tbl;
     for (i = 0; i < 2; ++i)

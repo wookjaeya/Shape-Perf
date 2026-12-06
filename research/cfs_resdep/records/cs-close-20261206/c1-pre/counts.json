@@ -364,7 +364,7 @@
   },
   "failed": [],
   "modules": 35,
-  "wall_seconds": 159.25
+  "wall_seconds": 169.19
  },
  "relations": {
   "actor_pairs_with_dependency": 46,

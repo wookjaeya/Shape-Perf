@@ -1778,15 +1778,19 @@ class ToolTests(unittest.TestCase):
         # back before the write (146), or its integer stored and read back (147): the write's own address shows no
         # step, but a moved pointer is in memory (moved_pointers_stored): not bound (verification of the H1 answer).
         # The integer of a member's address stored, read back as an integer, moved and stored again (148): an
-        # integer as wide as a pointer read from memory may be a pointer's integer when the module stores one: not
-        # bound; the 32-bit counter incremented there is not counted.
-        for v in (140, 141, 142, 143, 144, 145, 146, 147, 148):
+        # integer as wide as a pointer read from memory may be a pointer's integer: not bound; the 32-bit counter
+        # incremented there is not counted. Pointer bytes that reach an integer with no conversion in the module's
+        # code (a union member, 149; a memcpy into an integer, 150; a conversion in a static initializer, 151) are
+        # counted the same way: not bound, the moved integer's store counted (the tool before the pointer-integer
+        # gate was dropped bound 149 and 150 and counted none of the three stores).
+        stored = (146, 147, 148, 149, 150, 151)
+        for v in (140, 141, 142, 143, 144, 145) + stored:
             d, call, _ = self.zc_facts(v)
             ic = d["params"]["indirect_calls"]
             uw = ic["unplaced_writes"]
-            if v in (146, 147, 148):
+            if v in stored:
                 self.assertNotIn("bound", call, v)
-            self.assertEqual(uw.get("moved_pointers_stored", 0), 1 if v in (146, 147, 148) else 0, v)
+            self.assertEqual(uw.get("moved_pointers_stored", 0), 1 if v in stored else 0, v)
             if v == 143:
                 self.assert_zc_bound(call, v)
                 self.assertEqual(uw["moved_by_bytes"], 0, v)
@@ -1796,10 +1800,13 @@ class ToolTests(unittest.TestCase):
             else:
                 self.assertNotIn("bound", call, v)
                 self.assertEqual((ic["unresolved_by_reason"]["writes_not_placed"], uw["moved_by_bytes"]), (1, 1), v)
-        uw = self.zc_facts(146)[0]["params"]["indirect_calls"]["unplaced_writes"]
-        self.assertEqual((uw["moved_pointer_store_sites"], uw["moved_write_sites"]), (["fixtures/zc_close.c:238"], []))
+        for v, text in ((146, "StashA            ="), (149, "Pun.I -"), (150, "CopyI -"), (151, "InitI -")):
+            uw = self.zc_facts(v)[0]["params"]["indirect_calls"]["unplaced_writes"]
+            site = f"fixtures/zc_close.c:{self.fixture_line('zc_close.c', text)}"
+            self.assertEqual((uw["moved_pointer_store_sites"], uw["moved_write_sites"]), ([site], []), v)
         uw = self.zc_facts(140)[0]["params"]["indirect_calls"]["unplaced_writes"]
-        self.assertEqual((uw["moved_pointer_store_sites"], uw["moved_write_sites"]), ([], ["fixtures/zc_close.c:211"]))
+        site = f"fixtures/zc_close.c:{self.fixture_line('zc_close.c', 'A->Tbl[1].Fn = HandC;')}"  # variant 140
+        self.assertEqual((uw["moved_pointer_store_sites"], uw["moved_write_sites"]), ([], [site]))
 
     def test_bad_arguments_are_refused(self):
         r = subprocess.run([EXTRACT, "--module", "x"], capture_output=True)

@@ -2280,9 +2280,10 @@ void Engine::pointerObjects(const Value *P, std::set<const Value *> &objs, bool 
 // A step of zero bytes and a pointer converted to an integer and back unchanged do not move it.
 // From an integer (`fromInteger`: a value stored in memory, movedStores) the walk goes back through the
 // integer's computation; an integer that is not the integer of a pointer met on the way (read from memory,
-// a parameter, a call's result) counts as one whose object is not known only when it is as wide as a pointer
-// and the module stores the integer of a pointer somewhere (pointerIntegersStored): only then can memory hold
-// one. An integer narrower than a pointer carries no address (design.md 5, the same reading as elsewhere).
+// a parameter, a call's result) counts as one whose object is not known when it is as wide as a pointer: a
+// pointer's bytes reach integer memory in ways a store of the module's own conversion does not show (a union
+// member, a copy into an integer, a conversion in a static initializer, another module's code). An integer
+// narrower than a pointer carries no address (design.md 5, the same reading as elsewhere).
 bool Engine::byteMoved(const Value *P, bool fromInteger) {
   const unsigned ptrBits = DL.getPointerSizeInBits();
   auto wide = [&](const Value *V) { return V->getType()->isIntegerTy() && V->getType()->getIntegerBitWidth() >= ptrBits; };
@@ -2308,9 +2309,9 @@ bool Engine::byteMoved(const Value *P, bool fromInteger) {
                                                                           bool p = false) {
       work.push_back({X, stepped || s, viaInt || i, sawPtr || p});
     };
-    // an integer whose object is not known: the integer of a pointer (met on the way), or any integer when
-    // the module stores the integer of a pointer
-    bool unknownCounts = sawPtr || !V->getType()->isIntegerTy() || (wide(V) && pointerIntegersStored());
+    // an integer whose object is not known: the integer of a pointer (met on the way), or any integer as wide
+    // as a pointer
+    bool unknownCounts = sawPtr || !V->getType()->isIntegerTy() || wide(V);
     if (isa<GlobalVariable>(V) || isa<AllocaInst>(V)) {
       // an object of the module: a step by bytes over it is byteStepObjects'; the integer of its address
       // moved by a distance and made a pointer again is a pointer whose object is not known here
@@ -2376,43 +2377,6 @@ bool Engine::byteMoved(const Value *P, bool fromInteger) {
     }
   }
   return false;
-}
-
-// Whether the module stores the integer of a pointer in memory (byteMoved): a store of an integer as wide as a
-// pointer whose value, on its way back through integer arithmetic, casts, phis and selects, is the conversion
-// of a pointer to an integer.
-bool Engine::pointerIntegersStored() {
-  if (ptrIntsKnown_)
-    return ptrIntsStored_;
-  ptrIntsKnown_ = true;
-  const unsigned ptrBits = DL.getPointerSizeInBits();
-  auto fromPointer = [](const Value *V) {
-    std::vector<const Value *> work{V};
-    std::set<const Value *> seen;
-    while (!work.empty()) {
-      const Value *X = work.back();
-      work.pop_back();
-      if (!seen.insert(X).second)
-        continue;
-      if (isa<PtrToIntOperator>(X))
-        return true;
-      if (isa<ZExtInst>(X) || isa<SExtInst>(X) || isa<TruncInst>(X) || isa<FreezeInst>(X) || isa<BinaryOperator>(X))
-        for (const Value *Op : cast<User>(X)->operands())
-          work.push_back(Op);
-      else if (const auto *PN = dyn_cast<PHINode>(X))
-        work.insert(work.end(), PN->incoming_values().begin(), PN->incoming_values().end());
-      else if (const auto *SL = dyn_cast<SelectInst>(X))
-        work.insert(work.end(), {SL->getTrueValue(), SL->getFalseValue()});
-    }
-    return false;
-  };
-  for (const Function &F : M)
-    if (!F.isDeclaration())
-      for (const Instruction &I : instructions(F))
-        for (const Value *V : storedValues(&I))
-          if (V->getType()->isIntegerTy() && V->getType()->getIntegerBitWidth() >= ptrBits && fromPointer(V))
-            return ptrIntsStored_ = true;
-  return ptrIntsStored_ = false;
 }
 
 // The values an instruction stores in memory: the value of a store, an atomic exchange or a compare-and-

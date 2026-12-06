@@ -21,7 +21,7 @@
 
 막는 것은 갱신 콜백 호출 `cs_table_processing.c:252`(`tw->UpdateHandler(tw)`)이 묶이지 않는 것이다. 이 호출이 묶여야 처리기가 결과 행에 옮긴 이름이 공유 호출에 닿는다. 지금 `facts/cs.json` 의 까닭은 `writers_of_unknown_extent` 1 과 `writes_not_placed` 1 이다. 사슬은 `docs/design.md` 5 절에 있다. 뒤의 고리는 앞의 고리를 진단 빌드(저장소 밖)로 건너뛰어야 보인다.
 
-1. HK 패킷의 송신 `CFE_SB_TransmitMsg(CFE_MSG_PTR(CS_AppData.HkPacket.TelemetryHeader), true)`(`cs_cmds.c:52`)에서 메시지 크기 칸을 보이지 못한다. 그 칸을 `memset(&CS_AppData, 0, sizeof(CS_AppData))`(`cs_app.c:168`)와 `CFE_SB_TimeStampMsg`(`cs_cmds.c:51`)도 쓴다. 초기값 표의 행은 HK 패킷 안 칸의 주소를 담는다(`cs_init.c:107-162`). 그 주소를 거친 쓰기(`*tw->GlobalState = ...`)는 자리를 정하지 못한다.
+1. HK 패킷의 송신 `CFE_SB_TransmitMsg(CFE_MSG_PTR(CS_AppData.HkPacket.TelemetryHeader), true)`(`cs_cmds.c:52`)에서 메시지 크기 칸을 보이지 못한다. 그 칸을 `memset(&CS_AppData, 0, sizeof(CS_AppData))`(`cs_app.c:168`)도 쓴다. 바로 앞의 `CFE_SB_TimeStampMsg`(`cs_cmds.c:51`)는 크기 칸을 쓰지 않는다. 그 함수는 `CFE_MSG_SetMsgTime` 만 부르고(`cfe_sb_util.c:120-123`), 그 함수는 2차 머리말의 시각만 쓴다(`cfe_msg_sechdr_time.c:60-65`). 한계는 도구 쪽이다. 요약이 읽기와 쓰기를 나누지 않아, 그 함수가 크기 칸을 쓰지 않는다는 것을 보이지 못한다. 초기값 표의 행은 HK 패킷 안 칸의 주소를 담는다(`cs_init.c:107-162`). 그 주소를 거친 쓰기(`*tw->GlobalState = ...`)는 자리를 정하지 못한다.
 2. `CFE_SB_TransmitMsg` 안에서 `CFE_SB_TransmitTxn_Init` 이 지역 객체의 주소를 그 객체 안에 담는다(`cfe_sb_priv.c:536-548`, `969-971`). 그래서 받은 주소를 넘기는 함수로 본다.
 3. `CFE_SB_MessageTxn_GetEventDetails` 가 그 주소를 매개변수로 받은 버퍼에 서식화한다(`cfe_sb_priv.c:733`). 규칙 G3 은 함수 자신의 지역 버퍼만 받는다.
 4. `CFE_TBL_Load(tw->DefHandle, CFE_TBL_SRC_ADDRESS, tw->DefaultDefinitionPtr)`(`cs_table_processing.c:832`)의 복사 길이를 모른다.
@@ -42,14 +42,14 @@
 
 **점검 답** (이번, 커밋 전 작업 트리). 점검 넷(임의 설정, 논리의 비약, 과적합, 대조 실험)과 그 종합, 반론 검토가 끝난 뒤 PI 가 H1–H7 로 답했다.
 
-- H1: 메모리에서 다시 읽은 포인터를 바이트 거리로 움직여 쓰면, 그 멤버를 담은 변수 어디에나 닿을 수 있다고 본다. 객체를 모르는 포인터 모두에 쓴다(보수적인 쪽). 움직인 포인터나 그 정수를 메모리에 저장한 모듈에서는 객체를 모르는 포인터를 거친 쓰기를 모두 이렇게 센다. D3 의 범위를 모르는 쓰기도 멤버 X 를 뺀 변수 전체에 남긴다. PI 의 기준은 "관계가 하나라도 바뀌면 멈춘다"였다. 개발 대상과 C1 의 두 빌드에서 관계가 바뀌지 않아 넣었다. `moved_by_bytes` 는 개발 대상 685, C1 의 빌드마다 646 이다.
+- H1: 메모리에서 다시 읽은 포인터를 바이트 거리로 움직여 쓰면, 그 멤버를 담은 변수 어디에나 닿을 수 있다고 본다. 객체를 모르는 포인터 모두에 쓴다(보수적인 쪽). 움직인 포인터나 그 정수를 메모리에 저장한 모듈에서는 객체를 모르는 포인터를 거친 쓰기를 모두 이렇게 센다. 메모리, 매개변수, 호출의 결과에서 온 포인터만큼 넓은 정수는 모두 포인터의 정수일 수 있다고 본다. D3 의 범위를 모르는 쓰기도 멤버 X 를 뺀 변수 전체에 남긴다. PI 의 기준은 "관계가 하나라도 바뀌면 멈춘다"였다. 개발 대상과 C1 의 두 빌드에서 관계가 바뀌지 않아 넣었다. `moved_by_bytes` 는 개발 대상 809, C1 의 빌드마다 658 이다.
 - H2, H3: 쓰인 대로 둔다. 문서에 열린 한계로 적혀 있다.
 - H4: "기본 이미지가 없는 테이블은 프로그램이 쓴 것을 내용으로 본다"는 조항(1단계에서 들어옴)을 뺐다. 개발 대상과 C1 에서 0 번 쓰였다. 테이블의 내용은 기본 이미지뿐이다.
 - H5: `__func__` 같은 컴파일러가 만든 함수 이름 문자열도 닫힌 세계의 문자열 훑기에서 센다. OSAL 의 `named_by_strings` 0 → 51 이고, `es#4`·`es#5` 의 조건만 바뀌었다.
 - H6: 문자열 훑기의 이름 길이 한계를 없앴다. 개수 한계(초기값마다 65536)에 닿으면 그 모듈이 이름 댈 수 있는 정의를 모두 이름 붙은 것으로 보고 닿은 수를 센다. 닿은 수는 0 이다.
 - H7: 추출기의 모든 수 한계를 값과 닿은 수로 적는다(`extract_run.json` 의 `limits` 24 개와 `reach_limits` 6 개). 닿은 것은 `store_gap_blocks`(개발 대상 3, C1 의 빌드마다 4)와 `reach_widen`(개발 대상 15, C1 13)이다. `reach_widen` 으로 잘린 요약(개발 대상 22, C1 23)에는 `lo_hi_partial` 을 붙인다. `reach_calls` 는 64 → 128 로 올렸다. 출력이 같고 128 에는 닿지 않는다. 그 밖에 실제 코드로 확인되지 않은 규칙(아래), 표 꼴의 한계와 그 fixture, 모델 목록의 선택 기준(`model/README.md`), `variants.yaml` 의 V_CS_EMPTY 글을 고쳤다.
 - 반론 검토가 남긴 사실 고침(A1–A13)은 `docs/design.md`, `model/`, `variants.yaml`, `tool/resdep/resolve.py` 의 글에 넣었다. A8(이 상태 글)과 A14(C1 의 사건 차이)는 이 기록에서 했다.
-- 검증이 두 번 돌았다. 첫째 검증이 찾은 결함 넷(움직인 포인터를 저장했다 다시 읽는 것, H1 아래의 D3 쓰는 이, `lo_hi_partial` 의 전달, 기록되지 않던 한계 일곱)을 고쳤다. 각 고침에는 고치기 전 도구에서 실패하는 시험이 있다. 둘째 검증은 둘을 더 찾았다. 이 기록을 쓸 때까지 고치지 않았다(아래 "열린 한계"의 처음 두 항목).
+- 검증이 두 번 돌았다. 첫째 검증이 찾은 결함 넷(움직인 포인터를 저장했다 다시 읽는 것, H1 아래의 D3 쓰는 이, `lo_hi_partial` 의 전달, 기록되지 않던 한계 일곱)을 고쳤다. 각 고침에는 고치기 전 도구에서 실패하는 시험이 있다. 둘째 검증은 둘을 더 찾았다. lead 결정에 따라 둘 다 고쳤다(아래 "둘째 검증 뒤에 고친 것").
 
 ## 그대로인 것
 
@@ -65,15 +65,17 @@
 - **사건 324 개가 바뀌었다.** 키가 바뀐 것은 `cs#40` 의 대안 순서뿐이다.
   - HS 101(조건 82, `resource.counts` 74, `activity.other_writers` 19), TO_LAB 86(`resource.counts` 82, `unresolved_parts` 37, 조건 4), DS 80(조건 76, `resource.counts` 62): `CFE_SB_CreatePipe` 의 쓰기가 파이프 ID 멤버로 좁아졌다(E1, D3. `hs_app.c:372`, `to_lab_app.c:215`, `ds_app.c:209`). 그 전역의 다른 멤버를 읽는 곳에서 약한 쓰는 이가 빠졌다.
   - HK 34(조건 19, `resource.counts` 30), MM 3(`resource.counts` 3): HK 패킷에 대한 `CFE_MSG_Init`·`CFE_SB_TimeStampMsg` 의 쓰기가 그 멤버로 좁아졌다(D3).
-  - CS 14. `cs#16`·`cs#16+also0` 은 조건만 바뀐다. 행 고정(D1)으로 `Tbl[4].ResAddr` 가 `INIT[4].ResAddr`(NULL, `cs_init.c:146-157`)만 읽는다. `cs#40/k0`–`k3` 은 대안의 순서가 바뀐다(키 집합은 같다). `cs#41`, `cs#43`–`cs#48`, `cs#48+also0` 여덟은 까닭 글만 바뀐다. `handle written by (indirect)` 와 `CS.ResEepromTbl`·`CS.ResMemoryTbl` 의 이미지 이름이 빠졌다(`key_at` 과 행 4 고정, `cs_utils.h:683`).
+  - CS 14. `cs#16`·`cs#16+also0` 은 조건만 바뀐다. 행 복사의 행 고정(`copy_rows_pinned`)으로 `Tbl[4].ResAddr` 가 `INIT[4].ResAddr`(NULL, `cs_init.c:146-157`)만 읽는다. `cs#40/k0`–`k3` 은 대안의 순서가 바뀐다(키 집합은 같다). `cs#41`, `cs#43`–`cs#48`, `cs#48+also0` 여덟은 까닭 글만 바뀐다. `handle written by (indirect)` 와 `CS.ResEepromTbl`·`CS.ResMemoryTbl` 의 이미지 이름이 빠졌다(`key_at` 과 행 4 고정, `cs_utils.h:683`).
   - ES 6(`es#4`–`es#7`, `es#37`, `es#42`): 조건만 바뀐다. 닫힌 세계(D2)로 `cfe_es_backgroundtask.c:164` 가 묶여 그 인자가 작업 표의 값이 되었다(`cfe_es_backgroundtask.c:75-95`). `es#4`·`es#5` 는 H5 로 한 번 더 바뀌었다.
 - 관계 113 행은 등급과 키 밖의 필드만 바뀐다. HS 가 낀 105 행의 `activity.other_writers`(위의 좁아진 쓰기)와, CS 가 사용 쪽인 unknown 8 행의 `why_unknown` 글이다.
-- same_actor 12 행은 `cs#40` 의 대안 번호가 바뀌어 다른 번호로 나온다. 키 집합은 같다.
+- same_actor 15 행(서로 다른 쌍 12)은 `cs#40` 의 대안 번호가 바뀌어 다른 번호로 나온다. 키 집합은 같다.
 - `unresolved.tsv`: 결과 테이블의 "no default table image" 까닭이 32 → 8 이다(`CS.ResTablesTbl` 4, `CS.ResAppTbl` 4. `key_at` 과 행 고정). `table of cs#5: handle written by (indirect)` 는 8 → 0 이다. 실행 중 값 까닭은 597 → 560 이다(TO_LAB 37).
 - 한계(`bounds.tsv`): 추출기 `guard_depth` 에 닿은 수 173 → 225. ES 25 → 75(2단계에서 55, 점검 답 고침에서 75), CS 41 → 43(2단계)이다. Pass 4 의 `weak_sources_dropped` 는 364 → 246 이다(약한 쓰는 이 자체가 줄었다). 조건 쪽은 `guard_depth` 로 잘린 호출 72 → 75, 잘린 조건 96 → 103, 조건에서 뺀 약한 원천 117 → 62 이다.
-- 간접 호출(`extract_run.json` 의 `rule_counts`): 93 곳 가운데 묶인 것 1(ES `cfe_es_backgroundtask.c:164`)이다. 1단계는 0 이었다. 묶지 못한 까닭(한 곳에 여럿일 수 있음): 값이 함수가 아님 61, 묶을 수 있는 대상이 없음 19(1단계 6), 놓지 못한 쓰기 19(새 까닭), 다른 모듈의 호출자 14(1단계 30. 닫힌 세계), 범위를 모르는 쓰기 10. 주소가 샘 18 → 40, 묶지 않은 호출이 닿음 2 → 22, 정의가 없는 대상 4 → 5 다. 2단계부터 샘 판정에 더한 규칙(요약이 완전하지 않은 다른 모듈 함수에 넘긴 주소, 받은 바이트에서 읽은 포인터, 링크 때 바뀔 수 있는 함수 따위)이 더 많은 함수를 샌 것으로 본다. 늘어난 곳을 하나씩 소스와 맞추지는 않았다.
+- 간접 호출(`extract_run.json` 의 `rule_counts`): 93 곳 가운데 묶인 것 1(ES `cfe_es_backgroundtask.c:164`)이다. 1단계는 0 이었다.
+  - 묶지 못한 까닭(한 곳에 여럿일 수 있음): 값이 함수가 아님 61, 묶을 수 있는 대상이 없음 19(1단계 6), 놓지 못한 쓰기 19(새 까닭), 다른 모듈의 호출자 14(1단계 30. 닫힌 세계), 범위를 모르는 쓰기 10.
+  - 주소가 샘 18 → 40, 묶지 않은 호출이 닿음 2 → 22, 정의가 없는 대상 4 → 5 다. 2단계부터 샘 판정에 더한 규칙이 더 많은 함수를 샌 것으로 본다. 요약이 완전하지 않은 다른 모듈 함수에 넘긴 주소, 받은 바이트에서 읽은 포인터, 링크 때 바뀔 수 있는 함수 따위다. 늘어난 곳을 하나씩 소스와 맞추지는 않았다.
 - 가정 기록(`run.json` 의 `assumptions`): 1단계의 `table_contents_are_the_default_image` 하나에 `member_extent_of_calls_to_other_modules`, `c_type_rule_for_reads_not_placed`, `closed_world_does_not_see_names_looked_up_at_run_time` 이 더해졌다.
-- 새 수: `member_extent`(가정을 쓴 호출 12, 찍기만 하는 변환이 쓰인 것 5, H1 로 넓힌 것 3), `closed_world`(외부 정의 2318 가운데 내부로 본 것 1623, 그것으로 정해진 것 51, 문자열이 이름을 댄 것 215), `type_rule`(0), `unplaced_writes`(놓지 못한 쓰기 1043, 그 가운데 `moved_by_bytes` 685, 움직인 포인터의 저장 97).
+- 새 수: `member_extent`(가정을 쓴 호출 12, 찍기만 하는 변환이 쓰인 것 5, H1 로 넓힌 것 3), `closed_world`(외부 정의 2318 가운데 내부로 본 것 1623, 그것으로 정해진 것 51, 문자열이 이름을 댄 것 215), `type_rule`(0), `unplaced_writes`(놓지 못한 쓰기 1043, 그 가운데 `moved_by_bytes` 809, 움직인 포인터의 저장 132).
 - 모델: `evs.yaml`(새 파일)과 `es.yaml`·`osal.yaml` 의 `print_functions`, `libc.yaml`(새 파일, `snprintf`·`strlen`), `sb.yaml` 의 `message_size`, `extent_arg`(`OS_QueuePut`·`OS_QueueGet`·`CFE_MSG_Init`).
 - 매개변수(`params.json`): `member_extent_unsummarised: not_applied` 가 더해졌다.
 - 시험: 실행 267 → 328, 건너뜀 1(추출기 34 → 88, resdep 209 → 216, 기준선 23, facts 형식 1).
@@ -81,12 +83,12 @@
 
 ## 실제 코드로 확인되지 않은 규칙
 
-아래 규칙은 CS 작업에서 더한 것이다. 개발 대상(77 모듈)과 C1 의 두 빌드(35 모듈)에서 CS 에서만 돌았거나 한 번도 돌지 않았다. fixture 로만 시험했다. 실제 코드로 확인된 것으로 읽지 않는다(`docs/design.md` 7 절).
+아래 규칙은 CS 작업에서 더한 것이다. 첫 두 항목의 규칙은 개발 대상(77 모듈)과 C1 의 두 빌드(35 모듈)에서 CS 에서만 돌았거나 한 번도 돌지 않았다. fixture 로만 시험했다. 뒤의 두 항목의 규칙은 실제 코드에서 돌았다. 그러나 돌았다는 것이 맞다는 증거는 아니다. 어느 것도 실제 코드로 확인된 것으로 읽지 않는다(`docs/design.md` 7 절).
 
-- CS 에서만 돈 것(개발 대상. C1 에서는 0): 행 복사의 행 고정 `copy_rows_pinned` 51, 쓴 호출의 키 `api_out_key_at` 40, `cell: "may"` 쓰기 123. 모두 `facts/cs.json` 에만 있다. `cs#40` 의 키 넷은 그대로이고, 사건에 `cell_may_writers` 가 붙은 것은 없다.
+- CS 에서만 돈 것(개발 대상. C1 에서는 0. fixture 로만 시험했고 실제 코드로 확인되지 않았다): 행 복사의 행 고정 `copy_rows_pinned` 51, 쓴 호출의 키 `api_out_key_at` 40, `cell: "may"` 쓰기 123. 모두 `facts/cs.json` 에만 있다. `cs#40` 의 키 넷은 그대로이고, 사건에 `cell_may_writers` 가 붙은 것은 없다.
 - 세 빌드 모두 0 번인 것: 받는 쪽 행 고정(`receiver_selected`, `receiver_pinned`, `receiver_not_pinned`), `alternatives_set_aside`, `escapes_by_pointer_distance`, `not_settled`, `deref_cells_generalised`, `views_not_reconciled`, G1(`type_rule.reads`, `discarded_pass_reads`), G2(`applied_with_message_size`), G3(`applied_with_formatted_conversions`. 빌드 전체에서 받은 것 0, 받지 않은 것 2), G5(크기 때문에 가정을 쓰지 않은 것), 다른 적재 경로(`events_with_other_load_paths`). 뺀 조항(H4)도 0 번이었다.
-- 실제 코드에서 돌았으나 관계를 바꾸지 않은 것(위 둘과 달리 출력을 바꾼다): H1(`moved_by_bytes` 개발 대상 685, C1 646). 묶음은 바뀌지 않았다. 넓힌 쓰기로 마감 커밋(`81d4982`)과 견주어 개발 대상의 사건 53 개(LC 38, SC 12, SB 3)는 조건과 수가, C1 의 사건 3 개(`sb#20`, `sb#21`, `sb#21+also0`)는 조건만 달라졌다.
-- 일반화된 것(견줌): 멤버 범위 가정(D3)과 찍기만 하는 변환(E1)은 개발 대상의 12 호출(10 모듈), C1 의 5 호출(5 모듈)에 쓰였다. 모두 변수의 시작(멤버 0)이다. 묶음(P1)은 두 대상 모두 ES 의 `cfe_es_backgroundtask.c:164` 하나다. 행 복사의 필드 거리(1단계)는 C1 에서 BP↔CF 의 `sb_route` 관계 18 개를 더 냈다(아래).
+- 실제 코드에서 돌았으나 관계를 바꾸지 않은 것(위 둘과 달리 출력을 바꾼다): H1(`moved_by_bytes` 개발 대상 809, C1 658). 묶음은 바뀌지 않았다. 넓힌 쓰기로 마감 커밋(`81d4982`)과 견주어 개발 대상의 사건 53 개(LC 38, SC 12, SB 3)는 조건과 수가, C1 의 사건 3 개(`sb#20`, `sb#21`, `sb#21+also0`)는 조건만 달라졌다.
+- CS 밖에서 쓰인 것(견줌): 멤버 범위 가정(D3)과 찍기만 하는 변환(E1)은 개발 대상의 12 호출(10 모듈), C1 의 5 호출(5 모듈)에 쓰였다. 모두 변수의 시작(멤버 0)이다. 쓰였다는 것이 맞다는 증거는 아니다. 묶음(P1)은 두 대상 모두 ES 의 것 하나다(개발 대상 `cfe_es_backgroundtask.c:164`, C1 `cfe_es_backgroundtask.c:134`). 행 복사의 필드 거리(1단계)는 C1 에서 BP↔CF 의 `sb_route` 관계 18 개를 더 냈다(아래).
 
 ## 대조 실험
 
@@ -102,7 +104,10 @@
 
 왜 판별하지 못하는가:
 
-- V0 에도 관계가 없다. 그래서 V_CS_EMPTY 에서 가정의 거짓 양성이 나타날 수 없다. `cs#45` 의 까닭은 결과 표의 읽기(`no default table image named CS.ResTablesTbl`)에서 멈춘다. 통제가 바꾼 정의 이미지를 읽는 사건은 0 이다. 이 통제를 가정의 증거로 세지 않는다. 또 이 통제의 결과는 행 상태 검사에도 걸린다. 결과 행으로의 복사(`cs_table_processing.c:688-696`)가 행 상태 검사(`:655-697`) 안에 있다. 가정만 따로 보려면 0 행은 DISABLED 와 이름을 두고 다른 행을 무효로 만드는 변형이 필요하다(CS 를 다시 열 때).
+- V0 에도 관계가 없다. 그래서 V_CS_EMPTY 에서 가정의 거짓 양성이 나타날 수 없다.
+  - `cs#45` 의 까닭은 결과 표의 읽기(`no default table image named CS.ResTablesTbl`)에서 멈춘다. 통제가 바꾼 정의 이미지를 읽는 사건은 0 이다. 이 통제를 가정의 증거로 세지 않는다.
+  - 이 통제의 결과는 행 상태 검사에도 걸린다. 결과 행으로의 복사(`cs_table_processing.c:688-696`)가 행 상태 검사(`:655-697`) 안에 있다.
+  - 가정만 따로 보려면 다른 변형이 필요하다. 0 행은 DISABLED 와 이름을 두고 다른 행을 무효로 만든다(CS 를 다시 열 때).
 - V_CS_ELSEWHERE 는 기대대로 관계가 없다. 그러나 V0 에도 없으므로 판별 시험이 아니다. MD 의 `OS_SymbolLookup`(`md_utils.c:214`)은 모델에 없다. 그래서 facts 에 인자 없는 호출로만 남고 사건이 되지 않는다. 이름은 MD 이미지의 초기값에만 있다. 이름에 `.` 이 있어 닫힌 세계의 문자열 훑기가 식별자로 보지 않는다(`build_symbols.json` 이 같다).
 - V_CS_ELSEWHERE 에서 IR 의 형이 바뀌었다. clang 은 `MD_Default_Dwell1_Tbl` 을 이름 없는 구조체(4 바이트 `undef` 채움과 묶인 25 원소)로, `CS_TablesTable` 을 `[24 x ...] zeroinitializer` 로 냈다. facts 는 디버그 정보로 같은 꼴을 낸다(크기 2040, 필드 셋, 원소 25).
 - 문자열 `SAMPLE_APP.ExampleTable` 의 다른 쓰임(SAMPLE_APP 이 자기 테이블에 부르는 `CFE_TBL_GetInfo`, `sample_app_cmds.c:119` → `sample_app_utils.c:65`. 테이블 파일 머리말)은 같은 앱 안의 행만 낸다(same_actor 8 행, 모두 SAMPLE_APP → SAMPLE_APP). 세 변형과 두 도구에서 같다.
@@ -122,20 +127,32 @@ C1 의 두 빌드(`targets/c1-bpxfer-pre-1df262a-tx`, `targets/c1-bpxfer-post-1d
 
 - 두 빌드는 같은 차이를 보인다. 중심 결과는 그대로다. BP 의 생성(`bp_flow.c:132`) → CF 의 조회, 키 `BP0_tsem`·`BP1_tsem`, 켜짐이다. 수정 전 빌드는 required_candidate(`cf_cfdp.c:993`), 수정 뒤 빌드는 resource_dependency(`cf_cfdp.c:1003`)다.
 - `92c80ef` → `26684b2`(1단계의 행 복사 필드 거리): 관계 447 → 465 다. 더해진 18 개는 모두 BP↔CF 의 `sb_route` 다(association 14, resource_dependency 4. 키 2090 이 12, 6186 이 6). 빠진 관계는 없다. unprovided 63 → 61 은 CF 의 두 행(`cf_cfdp_sbintf.c:159` 의 송신, `:186` 의 수신)에 제공자가 생긴 것이다. 사건은 18 개가 바뀐다(BP 17, OSAL 1).
-  - **BP 키 고침.** BP 사건 8 개의 키가 `'CFDP'` 에서 2090(6 개)과 6186(2 개)으로 바뀌었다. 옛 키는 흐름 표 행의 첫 필드 `Name = "CFDP"`(`bp_flowtable.c:46`)를 읽은 것이라 틀렸다. 행은 `memcpy(&FlowPtr->Config, StagingEntryPtr, sizeof(BP_FlowTblEntry_t))`(`bp_flow.c:635`)로 복사된다. 새 키는 `PktTbl` 의 메시지 ID 0x082a(= 2090, `bp_flowtable.c:58`)와 `RecvStreamId` 0x182a(= 6186, `:59`)다. CF 쪽은 `cf_def_config.c:36-37`(0x182a, 0x082a)이다. 소스와 맞는다.
-  - BP 의 `bp#24`·`bp#26` 과 그 `+also` 11 사건은 조건 없음에서 판단 못 함이 된다. 구독 루프의 조건 `FlowPtr->Config.PktTbl[i].BuffLim == 0`(`bp_flow.c:763`)이 이제 복사된 테이블 값(0, 10)을 읽지만 키의 행과 묶이지 않는다. 그 사건의 SB 서비스 관계 5 행도 판단 못 함이 된다.
+  - **BP 키 고침.** BP 사건 8 개의 키가 `'CFDP'` 에서 2090(6 개)과 6186(2 개)으로 바뀌었다. 옛 키는 흐름 표 행의 첫 필드 `Name = "CFDP"`(`bp_flowtable.c:47`)를 읽은 것이라 틀렸다. 행은 `memcpy(&FlowPtr->Config, StagingEntryPtr, sizeof(BP_FlowTblEntry_t))`(`bp_flow.c:635`)로 복사된다. 새 키는 `PktTbl` 의 메시지 ID 0x082a(= 2090, `bp_flowtable.c:58`)와 `RecvStreamId` 0x182a(= 6186, `:59`)다. CF 쪽은 `cf_def_config.c:36-37`(0x182a, 0x082a)이다. 소스와 맞는다.
+  - BP 의 `bp#24`·`bp#26` 과 그 `+also` 11 사건은 조건 없음에서 판단 못 함이 된다. 조건 `FlowPtr->Config.PktTbl[i].BuffLim == 0` 이 이제 복사된 테이블 값(0, 10)을 읽지만 키의 행과 묶이지 않는다. `bp#24` 쪽은 `bp_flow.c:763`, `bp#26` 쪽은 `bp_flow.c:847` 의 조건이다. 그 사건의 SB 서비스 관계 5 행도 판단 못 함이 된다.
   - OSAL 1(`osal#3`, `OS_TimeBaseDelete`)은 까닭 글만 바뀐다. 개발 대상의 1단계 기록과 같이 인자가 토큰 복사(`osapi-idmap.c:1232`)를 따라간다.
 - `26684b2` → 이번: 관계의 키와 등급, unprovided 는 같다. 관계 9 행과 same_actor 8 행의 `activity.other_writers` 만 다르다. 사건은 74 개가 다르다(BP 65, ES 6, TO_LAB 3. 조건 64, `unresolved_parts` 49, `resource.counts` 34, `activity.other_writers` 11). BP 의 65 개는 모두 `CFE_SB_CreatePipe`(`bp_app.c:167`)의 쓰기가 파이프 ID 멤버로 좁아진 것이다(E1, D3). 중심 사건 `bp#15`·`bp#16` 의 풀지 못한 부분 "contents behind a pointer written by CFE_SB_CreatePipe (bp#8)" 도 이것으로 빠졌다. TO_LAB 3 은 `to_lab_app.c:195` 의 같은 좁힘, ES 6 은 개발 대상과 같은 D2·H5 다. SB 의 3 사건은 마감 커밋에서 달랐으나 H1 로 1단계와 다시 같아졌다.
 - 옛 기록 `../c1-run-20261203/` 은 그때의 도구로 관계 443 을 보인다. 이 기록의 수가 이번 도구의 것이다.
-- 추출 시간은 빌드마다 158–159 초다(`c1-pre/times.tsv`, `c1-post/times.tsv`). 이번에 다시 돈 `92c80ef` 는 116–117 초였으나 다른 실행과 같이 돌아 견주기 어렵다.
-- CS 를 위해 만든 규칙이 보류 대상에서 키를 바꾼 것은 이것(행 복사의 필드 거리)뿐이다. D3·E1 은 C1 에서 사건의 조건과 수만 바꾼다.
+- 추출 시간은 빌드마다 169–170 초다(`c1-pre/times.tsv`, `c1-post/times.tsv`). 정수 관문을 빼기 전의 도구도 같은 기계에서 다른 실행 없이 170 초였다. 그 전 실행의 158–159 초와의 차이는 관문 때문이 아니다. 이번에 다시 돈 `92c80ef` 는 116–117 초였으나 다른 실행과 같이 돌아 견주기 어렵다.
+- CS 를 위해 만든 규칙이 보류 대상에서 키를 바꾼 것은 이것(행 복사의 필드 거리)뿐이다. D3·E1 은 C1 에서 관계의 키와 등급을 바꾸지 않는다. 사건에서는 조건과 수 말고도 `resource.unresolved_parts`(BP 49)와 `activity.other_writers`(11)가 바뀐다(위).
 
-## 열린 한계와 정하지 않은 질문
+## 열린 한계와 lead 가 정한 것
 
-둘째 검증이 찾았고 이 기록을 쓸 때까지 고치지 않은 것(도구와 `docs/design.md` 는 그대로다):
+### 둘째 검증 뒤에 고친 것
 
-- **H1 의 정수 관문이 건전하지 않다.** 메모리에서 읽은 포인터만큼 넓은 정수를 포인터의 정수로 세는 것은, 모듈 자신이 포인터를 정수로 바꿔(`ptrtoint`) 저장할 때뿐이다(`pointerIntegersStored`). 그러나 포인터의 바이트는 다른 길로도 정수 칸에 들어간다. 공용체의 멤버, 정수 칸으로의 `memcpy`, 정적 초기값 안의 변환, 다른 모듈의 코드다. 실제 예는 MD 의 `md_utils.c:214-217` 이다. `OS_SymbolLookup` 이 기호 주소를 쓰고, `*ResolvedAddr += SymAddr->Offset` 이 그것을 움직여 다시 저장한다. MD 는 포인터를 정수로 바꿔 저장하지 않으므로 이 저장을 세지 않는다. 검증의 진단 빌드(관문을 뺌)에서 사건·관계·same_actor·unprovided·묶음은 개발 대상과 C1 에서 같았고 수만 바뀌었다(`moved_by_bytes` 개발 대상 685 → 809, C1 646 → 658). 그래서 아래 질문 2 의 "건전하다"는 맞지 않는다. 검증의 제안은 관문을 빼는 것이다(출력이 같다).
-- **`docs/design.md` 7 절의 머리 문장.** "실제 코드에서 확인되지 않은 규칙" 목록의 머리는 목록의 규칙이 출력을 바꾸지 않았다고 쓴다. 그러나 그 아래 H1 항목은 개발 대상의 사건 53 개가 바뀌었다고 쓴다. C1 의 사건 3 개는 "조건과 수"가 아니라 조건만 바뀌었다. 이 기록의 같은 절은 맞게 적었다.
+- **H1 의 정수 관문을 뺐다(lead 결정).** 전에는 메모리에서 읽은 포인터만큼 넓은 정수를 포인터의 정수로 세는 것이, 모듈 자신이 포인터를 정수로 바꿔(`ptrtoint`) 저장할 때뿐이었다(`pointerIntegersStored`). 이 관문은 건전하지 않았다. 포인터의 바이트는 다른 길로도 정수 칸에 들어간다. 공용체의 멤버, 정수 칸으로의 `memcpy`, 정적 초기값 안의 변환, 다른 모듈의 코드다.
+  - 실제 예는 MD 의 `md_utils.c:214-217` 이다. `OS_SymbolLookup` 이 기호 주소를 쓰고, `*ResolvedAddr += SymAddr->Offset` 이 그것을 움직여 다시 저장한다. MD 는 포인터를 정수로 바꿔 저장하지 않으므로 관문이 이 저장을 세지 않았다.
+  - 이제 메모리, 매개변수, 호출의 결과에서 온 포인터만큼 넓은 정수는 모두 포인터의 정수일 수 있다고 본다. 시험 예제 `zc_v149.c`(공용체), `zc_v150.c`(`memcpy`), `zc_v151.c`(초기값)를 더했다. 관문이 있던 도구는 149, 150 을 묶었다.
+  - 이번 실행으로 잰 결과: 사건, 관계, same_actor, unprovided, 묶음은 개발 대상과 C1 의 두 빌드에서 바이트까지 같다. facts 에서는 수와 저장한 곳의 목록만 바뀌었다. `moved_by_bytes` 는 개발 대상 685 → 809, C1 의 빌드마다 646 → 658 이다. 움직인 포인터의 저장은 97 → 132, 190 → 216 곳이다. 더해진 저장 가운데 주소인 것은 MD 의 `md_utils.c:217` 이고, 나머지는 크기나 시간의 계산이다.
+- **`docs/design.md` 7 절의 머리 문장을 고쳤다.** 머리는 목록의 규칙이 출력을 바꾸지 않았다고 썼다. 그러나 그 아래 H1 항목은 사건을 바꾸었다. 이제 머리는 처음 두 항목만 CS 에서만 돌았거나 한 번도 돌지 않았다고 쓴다. H1 항목은 C1 의 사건 3 개가 조건만 바뀌었다고 쓴다.
+
+### lead 가 정한 것
+
+PI 에게 남겼던 H1 의 두 질문은 lead 가 보수적인 쪽으로 정했다. 관계는 바뀌지 않는다.
+
+- H1 의 범위: 메모리에서 읽은 포인터만이 아니라 객체를 모르는 포인터 모두에 쓴다(좁히지 않음). 처음 재었을 때 좁힌 쪽과 출력이 같았다. 지금 규칙에서 좁힌 쪽은 재지 않았다.
+- 포인터만큼 넓은 정수의 관문: 뺐다(위). 비용은 수뿐이다(`moved_by_bytes` 개발 대상 +124, C1 +12).
+
+### 열린 한계
 
 `docs/design.md` 5 절의 "열린 한계"를 줄여 적는다.
 
@@ -145,15 +162,10 @@ C1 의 두 빌드(`targets/c1-bpxfer-pre-1df262a-tx`, `targets/c1-bpxfer-post-1d
 - `CFE_SB_TransmitMsg` 의 트랜잭션이 `MsgPtr` 을 사건 글에만 쓴다는 것, `CFE_TBL_Load` 의 복사 길이(등록한 크기), `CFE_ES_CalculateCRC` 의 데이터 인자가 읽기만 한다는 것을 모델에 적지 않았다.
 - 마감 고침의 "끝 다음 멤버"는 상수 거리만 본다. 그래서 담긴 멤버 시작의 주소마다 앞 멤버도 센다(사슬 6).
 - 배열 끝 다음 주소를 코드가 없는 다른 모듈의 함수에 바로 넘기는 것(H3), 맞지 않는 보기에도 G1 을 쓰는 것(H2)은 쓰인 대로 둔다.
-- H1 이 보지 못하는 것: 다른 모듈의 코드가 메모리에 둔 움직인 포인터, 포인터보다 좁게 잘랐다가 다시 넓힌 정수.
+- H1 이 보지 못하는 것: 다른 모듈의 코드가 움직여 메모리에 둔 포인터, 포인터보다 좁게 잘랐다가 다시 넓힌 정수.
 - 표 꼴의 한계(점검의 합성 사례 25 개): 행 안 배열 이름(`char Name[24]`)은 묶지 않는다. 행 고정은 같은 첨자의 통째 복사와 포인터·카운터가 나란히 걷는 것에서만 된다. 표를 채우는 모듈과 부르는 모듈이 다르면 묶지 않는다. `strncpy` 로 옮긴 이름에는 정적 0 초기값에서 온 키 `'0'` 이 붙는다(전부터 있던 것). 지금 동작을 `zs_*` fixture 로 고정했다.
 
-PI 에게 남은 질문(이번 고침 보고):
-
-1. H1 의 범위. 지금은 메모리에서 읽은 포인터만이 아니라 객체를 모르는 포인터 모두에 쓴다. (가) 그대로 둔다, (나) 좁힌다. 권고는 (가)다. 좁힌 쪽은 지금 규칙에서 재지 않았다.
-2. 포인터만큼 넓은 정수를 포인터로 볼 수 있다고 보는 것. 모듈이 어떤 포인터의 정수를 저장하면 메모리에서 읽은 64 비트 정수를 모두 그렇게 본다. 실제로는 `size_t` 나 시간 값도 들어간다(ES 의 `CDS->DataSize -= ...` 따위). 고침 보고의 선택은 (가) 그대로 둔다, (나) `cpuaddr`·`uintptr` 같은 디버그 형 이름으로 좁힌다(새 형 기반 판단)였고 권고는 (가)였다. 둘째 검증으로 (가)도 건전하지 않다는 것이 드러났다(위). 그래서 선택지에 (다) 관문을 빼고 포인터만큼 넓은 정수를 모두 셈(검증이 잰 바로는 출력이 같고 수만 늘어남)을 더해야 한다. 이 기록은 정하지 않는다. 보수적인 쪽은 (다)다.
-
-CS 를 다시 열 때는 `docs/design.md` 5 절의 열린 한계와 위 질문에서 시작한다. V_CS_EMPTY 를 가정만 보는 변형으로 바꾸는 것도 그때 정한다.
+CS 를 다시 열 때는 `docs/design.md` 5 절의 열린 한계에서 시작한다. V_CS_EMPTY 를 가정만 보는 변형으로 바꾸는 것도 그때 정한다.
 
 ## 다시 만드는 법
 

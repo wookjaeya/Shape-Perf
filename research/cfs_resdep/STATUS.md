@@ -115,14 +115,20 @@ CF 가 BP 의 계수 세마포어를 이름으로 찾는 구성을 수정 전·�
 - 배운 것:
   - CS 의 이름은 정적 초기값 표 → 앱 전역의 표 → 콜백 → 결과 행 → 공유 호출로 간다. 앱 전역 하나에 HK 패킷, 처리기 표, 그 칸을 가리키는 포인터가 함께 있다. 그래서 다른 모듈의 API 하나(`CFE_SB_TransmitMsg`)의 요약이 모자라면 처리기 표 전체의 자리를 정하지 못한다.
   - 1단계의 행 복사 필드 거리는 CS 밖에서 맞는 키를 냈다. C1 에서 BP 사건 8 개의 키가 틀린 `'CFDP'`(행의 첫 필드)에서 메시지 ID 2090·6186 이 되었다(`bp_flowtable.c:58-59`, `cf_def_config.c:36-37`). BP↔CF 관계 18 개가 더해졌다.
-  - 멤버 범위 가정(D3)과 찍기만 하는 변환(E1)은 CS 밖에서도 쓰였다(개발 대상 12 호출, C1 5 호출, 모두 변수의 시작). 사건의 조건과 수만 바뀌고 관계의 키와 등급은 바뀌지 않았다.
+  - 멤버 범위 가정(D3)과 찍기만 하는 변환(E1)은 CS 밖에서도 쓰였다(개발 대상 12 호출, C1 5 호출, 모두 변수의 시작). 관계의 키와 등급은 바뀌지 않았다. 사건은 조건과 수 말고도 바뀌었다.
+    - 개발 대상(1단계와 견줌): `resource.unresolved_parts`(TO_LAB 37)와 `activity.other_writers`(HS 19)가 다르다. 관계 105 행의 `activity.other_writers` 도 다르다.
+    - C1(`26684b2` 와 견줌): `resource.unresolved_parts`(BP 49)와 `activity.other_writers`(11)가 다르다. 중심 사건 `bp#15/k0`·`bp#16/k0` 은 풀지 못한 부분 "contents behind a pointer written by CFE_SB_CreatePipe (bp#8)" 이 빠졌다.
 - 규칙의 확인 상태(개발 대상 77 모듈, C1 의 두 빌드 35 모듈):
-  - CS 에서만 돈 것: 행 고정 `copy_rows_pinned` 51, `api_out_key_at` 40, `cell: "may"` 쓰기 123. C1 에서는 0 이다.
-  - 세 빌드 모두 0 번인 것: 받는 쪽 행 고정, `alternatives_set_aside`, `escapes_by_pointer_distance`, `not_settled`, `deref_cells_generalised`, `views_not_reconciled`, G1, G2, G3, G5, 다른 적재 경로. fixture 로만 시험했다. 실제 코드로 확인된 것으로 읽지 않는다.
-  - 실제 코드에서 돈 것: 바이트 거리로 움직인 포인터(H1, `moved_by_bytes` 개발 대상 685, C1 646. 관계는 같다), D3·E1(위), 간접 호출 묶음(ES `cfe_es_backgroundtask.c:164` 하나, 두 대상 모두).
+  - CS 에서만 돈 것: 행 고정 `copy_rows_pinned` 51, `api_out_key_at` 40, `cell: "may"` 쓰기 123. C1 에서는 0 이다. 시험 예제로만 시험했다. 실제 코드로 확인되지 않았다.
+  - 세 빌드 모두 0 번인 것: 받는 쪽 행 고정, `alternatives_set_aside`, `escapes_by_pointer_distance`, `not_settled`, `deref_cells_generalised`, `views_not_reconciled`, G1, G2, G3, G5, 다른 적재 경로. 시험 예제로만 시험했다. 실제 코드로 확인되지 않았다.
+  - 실제 코드에서 돈 것: 바이트 거리로 움직인 포인터(H1, `moved_by_bytes` 개발 대상 809, C1 658. 관계는 같다), D3·E1(위), 간접 호출 묶음(ES 의 하나, 두 대상 모두. 개발 대상 `cfe_es_backgroundtask.c:164`, C1 `:134`).
 - 대조 실험: V_CS_EMPTY, V_CS_ELSEWHERE 를 이번 도구와 1단계 도구로 돌렸다. 두 통제 모두 사건·관계가 V0 과 바이트까지 같다. V0 에도 관계가 없으므로 판별하지 못한다. 가정의 증거로 세지 않는다.
-- C1: 두 빌드 모두 관계 447(`92c80ef`) → 465, same_actor 211 → 209, unprovided 63 → 61 이다. 1단계(`26684b2`)와 견주면 관계의 키와 등급이 같고 사건 74 개의 조건·수만 다르다. BP 의 생성 → CF 의 조회(`BP0_tsem`, `BP1_tsem`)는 그대로다.
-- 점검 넷과 반론 검토에 대한 PI 의 답(H1–H7)과 사실 고침을 넣었다. 마감 커밋(`81d4982`)과 견주어 관계 파일은 바이트까지 같다. 둘째 검증이 찾은 둘은 아직 고치지 않았다: H1 의 정수 관문이 건전하지 않다(관문을 빼도 출력은 같고 수만 는다), `docs/design.md` 7 절 목록의 머리 문장이 H1 항목과 맞지 않는다.
+- C1: 두 빌드 모두 관계 447(`92c80ef`) → 465, same_actor 211 → 209, unprovided 63 → 61 이다. 1단계(`26684b2`)와 견주면 관계의 키와 등급이 같다. 사건 74 개가 다르다(조건 64, `resource.counts` 34, `unresolved_parts` 49, `activity.other_writers` 11). BP 의 생성 → CF 의 조회(`BP0_tsem`, `BP1_tsem`)는 그대로다.
+- 점검 넷과 반론 검토에 대한 PI 의 답(H1–H7)과 사실 고침을 넣었다. 마감 커밋(`81d4982`)과 견주어 관계 파일은 바이트까지 같다.
+- 둘째 검증이 찾은 둘도 고쳤다.
+  - H1 의 정수 관문은 건전하지 않았다. 공용체, `memcpy`, 초기값, 다른 모듈의 코드(`md_utils.c:214-217`)로 정수 칸에 든 포인터를 놓쳤다. lead 결정으로 관문을 뺐다.
+  - 이번 실행으로 재었다. 사건, 관계, same_actor, unprovided 는 바이트까지 같다. 수만 늘었다: `moved_by_bytes` 개발 대상 685 → 809, C1 646 → 658. 움직인 포인터의 저장은 97 → 132, 190 → 216 곳이다.
+  - `docs/design.md` 7 절 목록의 머리 문장을 H1 항목과 맞게 고쳤다.
 - 시험 328 개 실행·1 개 건너뜀(추출기 88, resdep 216, 기준선 23, facts 형식 1). [마감 기록](records/cs-close-20261206/README.md)
 
 ## 다음
@@ -140,6 +146,10 @@ CS 는 닫았다. 다시 열 때는 `docs/design.md` 5 절의 열린 한계와 �
 ## PI 확인이 필요한 것
 
 1. 정답을 만들 판독자와 독립 평가 구성(`eval/README.md`).
-2. CS 마감에서 남은 질문: H1 을 어느 포인터에 쓸지, 포인터만큼 넓은 정수를 포인터의 정수로 볼 때의 관문(`records/cs-close-20261206/README.md` "열린 한계와 정하지 않은 질문").
 
 정리된 것: 같은 앱 안의 task 사이 관계는 고전적인 경쟁 조건이라 대상에서 뺀다(`CHARTER.md` 7 절 2).
+
+lead 가 보수적인 쪽으로 정한 것(관계 변화 없음):
+
+- H1 의 범위: 객체를 모르는 포인터 모두에 쓴다. 처음 재었을 때 좁힌 쪽과 출력이 같았다. 지금 규칙에서 좁힌 쪽은 재지 않았다.
+- 포인터만큼 넓은 정수의 관문: 뺐다. 비용은 수뿐이다(`moved_by_bytes` 개발 대상 685 → 809, C1 646 → 658).

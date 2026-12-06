@@ -594,9 +594,7 @@ private:
   void byteStepObjects(const llvm::Value *D, std::set<const llvm::Value *> &over);
   bool byteMoved(const llvm::Value *P, bool fromInteger = false);
   void movedStores(std::vector<std::string> &sites);
-  bool pointerIntegersStored();
   static std::vector<const llvm::Value *> storedValues(const llvm::Instruction *I);
-  bool ptrIntsKnown_ = false, ptrIntsStored_ = false;
   bool pastMember(const Addr &A, int64_t size) const;
   // the module's calls through a pointer (memoized; pointerObjects, byteStepObjects)
   const std::vector<const llvm::CallBase *> &callsThroughPointers();

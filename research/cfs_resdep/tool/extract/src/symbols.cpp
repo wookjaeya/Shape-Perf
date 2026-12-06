@@ -68,6 +68,159 @@ std::set<std::string> diNames(const DIType *&t) {
   return names;
 }
 
+// The size in bytes of a debug type, below typedefs and qualifiers (0: not known).
+static int64_t diBytes(const DIType *t) {
+  diNames(t);
+  return t ? (int64_t)(t->getSizeInBits() / 8) : 0;
+}
+
+// The debug type of the object the pointer P points into and P's byte distance from its
+// start, before the passes (at -O0 every pointer is read from a variable or a member, whose
+// debug type is known): a global or a local (the type of its variable), a step of a GEP from
+// one (its constant part; a variable index steps by whole elements, which leaves the place in
+// the element as it is when the step is a multiple of the object's size or indexes an array
+// inside it), or a pointer read from a cell whose debug type is a pointer (what it points
+// to). nullptr: not known.
+static const DIType *diObjectOf(const Value *P, const DataLayout &DL, int64_t &off, int depth) {
+  if (depth > Engine::kPointerTypeDepth)
+    return nullptr;
+  if (const auto *O = dyn_cast<Operator>(P);
+      O && (O->getOpcode() == Instruction::BitCast || O->getOpcode() == Instruction::AddrSpaceCast))
+    return diObjectOf(O->getOperand(0), DL, off, depth + 1);
+  if (const auto *GV = dyn_cast<GlobalVariable>(P)) {
+    SmallVector<DIGlobalVariableExpression *, 1> gves;
+    GV->getDebugInfo(gves);
+    if (gves.size() != 1 || gves.front()->getExpression()->getFragmentInfo())
+      return nullptr;
+    off = 0;
+    return gves.front()->getVariable()->getType();
+  }
+  if (const auto *AI = dyn_cast<AllocaInst>(P)) {
+    auto decls = findDbgDeclares(const_cast<AllocaInst *>(AI));
+    if (decls.size() != 1 || !decls.front()->getVariable() || decls.front()->getExpression()->getFragmentInfo())
+      return nullptr;
+    off = 0;
+    return decls.front()->getVariable()->getType();
+  }
+  if (const auto *G = dyn_cast<GEPOperator>(P)) {
+    int64_t o = 0;
+    const DIType *t = diObjectOf(G->getPointerOperand(), DL, o, depth + 1);
+    if (!t)
+      return nullptr;
+    int64_t whole = diBytes(t);
+    bool first = true;
+    for (gep_type_iterator GTI = gep_type_begin(G), E = gep_type_end(G); GTI != E; ++GTI, first = false) {
+      const Value *Idx = GTI.getOperand();
+      if (StructType *ST = GTI.getStructTypeOrNull()) {
+        const auto *FI = dyn_cast<ConstantInt>(Idx);
+        if (!FI)
+          return nullptr; // (a vector of indices)
+        o += (int64_t)DL.getStructLayout(ST)->getElementOffset(FI->getZExtValue());
+        continue;
+      }
+      int64_t stride = (int64_t)GTI.getSequentialElementStride(DL).getFixedValue();
+      if (const auto *CI = dyn_cast<ConstantInt>(Idx)) {
+        o += CI->getSExtValue() * stride;
+        continue;
+      }
+      // a variable index: whole objects (the first index), or the elements of an array inside it
+      if (first && (whole <= 0 || stride % whole != 0))
+        return nullptr;
+    }
+    off = o;
+    return t;
+  }
+  if (const auto *LI = dyn_cast<LoadInst>(P)) {
+    int64_t o = 0;
+    const DIType *t = diObjectOf(LI->getPointerOperand(), DL, o, depth + 1);
+    // the cell the pointer is read from: follow the type to the member at o
+    for (int d = 0; t && d < Engine::kPointerTypeDepth; ++d) {
+      diNames(t);
+      if (const auto *D = dyn_cast_or_null<DIDerivedType>(t)) {
+        if (D->getTag() != dwarf::DW_TAG_pointer_type || o != 0)
+          return nullptr;
+        off = 0;
+        return D->getBaseType();
+      }
+      const auto *C = dyn_cast_or_null<DICompositeType>(t);
+      if (!C)
+        return nullptr;
+      if (C->getTag() == dwarf::DW_TAG_array_type) {
+        int64_t es = diBytes(C->getBaseType());
+        if (es <= 0)
+          return nullptr;
+        o %= es;
+        t = C->getBaseType();
+        continue;
+      }
+      if (C->getTag() != dwarf::DW_TAG_structure_type && C->getTag() != dwarf::DW_TAG_class_type)
+        return nullptr; // a union: which member holds the pointer is not known
+      const DIType *next = nullptr;
+      for (const DINode *n : C->getElements())
+        if (const auto *M = dyn_cast<DIDerivedType>(n); M && M->getTag() == dwarf::DW_TAG_member && !M->isBitField()) {
+          int64_t mo = (int64_t)(M->getOffsetInBits() / 8), ms = diBytes(M->getBaseType());
+          if (mo <= o && o < mo + ms) {
+            next = M->getBaseType();
+            o -= mo;
+            break;
+          }
+        }
+      t = next;
+    }
+    return nullptr;
+  }
+  return nullptr;
+}
+
+// Whether `size` bytes at byte `off` of an object of debug type t overlap a bit-field.
+static bool diBitFieldAt(const DIType *t, int64_t off, int64_t size, int depth) {
+  if (depth > Engine::kPointerTypeDepth || size <= 0)
+    return false;
+  diNames(t);
+  const auto *C = dyn_cast_or_null<DICompositeType>(t);
+  if (!C)
+    return false;
+  if (C->getTag() == dwarf::DW_TAG_array_type) {
+    int64_t es = diBytes(C->getBaseType());
+    if (es <= 0)
+      return false;
+    off = ((off % es) + es) % es;
+    return diBitFieldAt(C->getBaseType(), off, std::min(size, es - off), depth + 1) ||
+           (off + size > es && diBitFieldAt(C->getBaseType(), 0, size - (es - off), depth + 1));
+  }
+  if (C->getTag() != dwarf::DW_TAG_structure_type && C->getTag() != dwarf::DW_TAG_class_type &&
+      C->getTag() != dwarf::DW_TAG_union_type)
+    return false;
+  for (const DINode *n : C->getElements()) {
+    const auto *M = dyn_cast<DIDerivedType>(n);
+    if (!M || M->getTag() != dwarf::DW_TAG_member)
+      continue;
+    int64_t bo = (int64_t)M->getOffsetInBits();
+    if (M->isBitField()) {
+      if (bo < (off + size) * 8 && off * 8 < bo + (int64_t)M->getSizeInBits())
+        return true;
+      continue;
+    }
+    int64_t mo = bo / 8, ms = diBytes(M->getBaseType());
+    if (ms <= 0 || !(mo < off + size && off < mo + ms))
+      continue;
+    int64_t lo = std::max(off, mo), hi = std::min(off + size, mo + ms);
+    if (diBitFieldAt(M->getBaseType(), lo - mo, hi - lo, depth + 1))
+      return true;
+  }
+  return false;
+}
+
+// Whether the load LI reads (part of) the storage unit of a bit-field, by the debug type of
+// what it reads through (diObjectOf). Run before the passes, which turn the variables a
+// pointer is read from into values.
+bool bitFieldStorageRead(const LoadInst *LI) {
+  const DataLayout &DL = LI->getModule()->getDataLayout();
+  int64_t off = 0;
+  const DIType *t = diObjectOf(LI->getPointerOperand(), DL, off, 0);
+  return t && diBitFieldAt(t, off, (int64_t)DL.getTypeStoreSize(LI->getType()), 0);
+}
+
 namespace {
 struct LibSize {
   const char *name;
@@ -749,8 +902,9 @@ std::string loadedPointerUse(ReachCtx &cx, const Value *L, std::vector<std::stri
   const unsigned ptrBits = cx.DL.getPointerSizeInBits();
   // a load that is not a read of C (cRead, engine.h: the passes made it from a memcpy or a
   // structure copy, or clang made it to pass a structure in registers) moves bytes: a value
-  // narrower than a pointer read that way is bytes of what it copied ('b'), not 'n'
-  const bool copied = isa<LoadInst>(L) && !cRead(cast<LoadInst>(L));
+  // narrower than a pointer read that way is bytes of what it copied ('b'), not 'n'. So is a
+  // read of a bit-field's storage unit (bitFieldRead: taken as a character read, G1).
+  const bool copied = isa<LoadInst>(L) && (!cRead(cast<LoadInst>(L)) || bitFieldRead(cast<LoadInst>(L)));
   auto kindOfType = [&](Type *T) -> char {
     if (T->isPointerTy())
       return 'p';

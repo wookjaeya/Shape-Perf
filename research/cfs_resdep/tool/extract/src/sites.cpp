@@ -952,6 +952,10 @@ void Engine::emitParams(std::string &o, const std::vector<std::string> &passes) 
   o += ",\"deref_cells_generalised\":" + std::to_string(derefCellsGeneralised);
   o += ",\"copy_rows_pinned\":" + std::to_string(copyRowsPinned);
   o += ",\"api_out_key_at\":" + std::to_string(apiOutKeyAt);
+  // GEPs whose view the declared type of the variable does not reconcile (design.md 3.12):
+  // redone from the variable by their constant byte distance, and not placed
+  o += ",\"views_not_reconciled\":{\"placed_by_distance\":" + std::to_string(viewsPlacedByDistance_.size()) +
+       ",\"not_placed\":" + std::to_string(viewsNotPlaced_.size()) + "}";
   o += ",\"indirect_target_rule\":";
   jsonStr(o, indirectRule);
   o += ",\"indirect_calls\":{\"sites\":" + std::to_string(ind.sites);

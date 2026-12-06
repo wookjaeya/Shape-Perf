@@ -271,6 +271,9 @@ def main() -> int:
         for k in ("copy_offset_lost", "deref_cells_generalised", "copy_rows_pinned", "api_out_key_at"):
             if k in d["params"]:
                 rules[k] += d["params"][k]
+        # views the declared type does not reconcile (design.md 3.12): placed by their byte distance, not placed
+        for k2, v2 in (d["params"].get("views_not_reconciled") or {}).items():
+            rules[f"views_not_reconciled.{k2}"] += v2
         for k, v in d["params"].get("indirect_calls", {}).items():
             if k == "unplaced_writes":
                 # writes the analysis does not place (design.md 3.12): summed apart, with the objects they hit

@@ -251,12 +251,15 @@ bool Engine::distanceSideInside(const Value *V, const std::function<bool(const V
 // The top-level members of the object of A (a global or a local of structure type) that
 // the address A may lie in, added to `out`. A constant path: the member its byte distance
 // from the object is in (its steps may say otherwise: an index outside its array), and the
-// member its first step names (an address one past the end of an array is also an address
-// in the next member). A path with a variable index: the member its first step names, when
+// member its first step names. With `pastEnd` (a kept address, keptMembers), a distance at
+// the start of a member also gives every member that ends there: an address one past the
+// end of an array (`&G.Tbl[N]`, which applyGEP places by its byte distance in the next
+// member) is an address of that array too, and a pointer kept with it may step back into
+// it (`Saved[-1]`). A path with a variable index: the member its first step names, when
 // every step stays in it (no constant index outside its array, no byte distance step, no
 // variable index over a sequence of unknown length). false: not shown to be in one member
 // (the start of the object, an object that is not a structure, a distance outside it).
-bool Engine::topMembers(const Addr &A, std::set<unsigned> &out) const {
+bool Engine::topMembers(const Addr &A, std::set<unsigned> &out, bool pastEnd) const {
   const PBase &b = *A.base;
   Type *root = b.kind == PBase::Global ? b.gv->getValueType() : b.kind == PBase::Local ? b.ai->getAllocatedType() : nullptr;
   auto *ST = dyn_cast_or_null<StructType>(root);
@@ -271,6 +274,10 @@ bool Engine::topMembers(const Addr &A, std::set<unsigned> &out) const {
     out.insert(SL->getElementContainingOffset(off));
     if (path[0].kind == Step::Field)
       out.insert((unsigned)path[0].n);
+    if (pastEnd)
+      for (unsigned m = 0; m < ST->getNumElements(); ++m)
+        if ((int64_t)(SL->getElementOffset(m) + DL.getTypeAllocSize(ST->getElementType(m))) == off)
+          out.insert(m);
     return true;
   }
   if (path[0].kind != Step::Field || indexOutside(A))
@@ -303,7 +310,7 @@ const Engine::Kept &Engine::keptMembers(const GlobalVariable *GV) {
       if (!p.isAddr || p.a.base->kind != PBase::Global || p.a.base->gv != GV)
         continue;
       found = true;
-      if (!topMembers(p.a, k.fields))
+      if (!topMembers(p.a, k.fields, true))
         k.whole = true;
     }
     if (!found)
@@ -1208,7 +1215,8 @@ bool Engine::addressEscapes(const Function *F) {
   // type. A read of C (cRead: a load clang emitted, not one the passes made from a
   // copy, nor a structure passed in registers) whose every element is a scalar that is
   // neither (an integer of 16 bits or more, a floating value) at an address the
-  // analysis does not place is taken not to read them. It may still read a cell that
+  // analysis does not place is taken not to read them. A read of a bit-field's storage
+  // unit (bitFieldRead) is taken as a character read. It may still read a cell that
   // holds the address in another form: one not declared as a pointer (an integer it
   // was stored as, bytes copied into it), one in a union, or one whose place is not
   // known (holdWhole). Reads relying on the rule are recorded (typeRuleSites_); loads
@@ -1233,6 +1241,10 @@ bool Engine::addressEscapes(const Function *F) {
       return (T->isIntegerTy() && T->getIntegerBitWidth() > 8) || T->isFloatingPointTy();
     };
     if (!scalar(LI->getType(), 0))
+      return 0;
+    // a read of a bit-field's storage unit (found from debug info): taken as a character read,
+    // whatever the unit's width (the field may be of a character type)
+    if (bitFieldRead(LI))
       return 0;
     return cRead(LI) ? 1 : 2;
   };
@@ -1832,11 +1844,22 @@ bool Engine::addressEscapes(const Function *F) {
         return true;
     return false;
   };
+  // A pointer read at a place the analysis does not place (through a pointer read back from memory, pointer
+  // arithmetic it does not read, a parameter cut at the depth bound): Pass 4 indexes such a read under the
+  // cell the pointer came from, not under the holding object it points into, so the read's value does not
+  // show the address where that object holds it. Under C's type rule (G1, design.md 5) a read of a pointer
+  // is still taken to read it, as a character read is (fnBytesRead): the read carries the address.
+  auto readsNotPlaced = [&](const LoadInst *LI) {
+    for (const PV &q : placesOf(LI))
+      if (!q.isAddr || !objOf(q.a))
+        return true;
+    return false;
+  };
   for (const LoadInst *LI : loads) {
     if (!esc && !fnTaken.count(LI) &&
         (std::any_of(overOf(LI).begin(), overOf(LI).end(), [&](const Value *O) { return holdsFn(O); }) ||
          std::any_of(pastOf(LI).begin(), pastOf(LI).end(), [&](const Value *O) { return pastReadsFn(LI, O); }) ||
-         readsHeldWhole(LI))) {
+         readsHeldWhole(LI) || readsNotPlaced(LI))) {
       fnTaken.insert(LI);
       carrier(LI);
       again = true;

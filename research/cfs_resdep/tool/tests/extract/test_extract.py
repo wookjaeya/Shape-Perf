@@ -913,7 +913,9 @@ class ToolTests(unittest.TestCase):
         writes = [c for c in me["calls"] if c["callee"] == "MsgInit"]
         self.assertEqual([(c["address"]["loc"]["base"], c["member_fields"], c["member_offset"], c["member_bytes"])
                           for c in writes], [("@AppData", [0], 0, 24), ("@Second", [0], 0, 24)])
-        self.assertEqual([c.get("kept_members") for c in writes], [[2], None])
+        # the address of Handle (member 2) is also one past the end of Count (member 1), which ends where Handle
+        # starts: both are kept (design.md 3.12)
+        self.assertEqual([c.get("kept_members") for c in writes], [[1, 2], None])
 
         def writers(caller_api, var, field):
             for c in d["api_calls"]:
@@ -1564,6 +1566,110 @@ class ToolTests(unittest.TestCase):
             else:
                 self.assertNotIn("bound", call, v)
                 self.assertIn("HandC", ic["functions_whose_address_escapes"], v)
+
+    def test_views_not_reconciled(self):
+        # zc_v100..v105 (zc_close.c, design.md 3.12): a structure laid over a cell of another type is placed by its
+        # byte distance from AppData when the path is constant. Row 1's handler written through such a view (100:
+        # element 1 of a {pad; row} view of Count, 101: the same view at a byte distance from AppData, 102: a view
+        # of three pointers over row 0's handler cell) is seen as the direct write is (105): bound to the three,
+        # the third pinned to row 1. Read through the view into another module's memory (103): HandB's address
+        # leaves the module, not bound. The view over a variable row's cell is not placed (104: counted, the write
+        # is not placed, not bound).
+        rows = [("HandA", [[{"field": 4}]]), ("HandB", [[{"field": 4}, {"index": 1}]]),
+                ("HandC", [[{"field": 4}, {"index": 1}]])]
+        for v in (100, 101, 102, 103, 104, 105):
+            d, call, _ = self.zc_facts(v)
+            ic = d["params"]["indirect_calls"]
+            if v in (100, 101, 102, 105):
+                self.assertEqual(call.get("bound"), ["HandA", "HandB", "HandC"], v)
+                self.assertEqual([(x["fn"], [a["loc"]["path"] for a in x["at"]]) for x in call["pinned"]], rows, v)
+            else:
+                self.assertNotIn("bound", call, v)
+                if v == 103:
+                    self.assertIn("HandB", ic["functions_whose_address_escapes"], v)
+                else:
+                    self.assertEqual(ic["unresolved_by_reason"]["writes_not_placed"], 1, v)
+            self.assertEqual(d["params"]["views_not_reconciled"],
+                             {"placed_by_distance": 0 if v in (104, 105) else 1, "not_placed": 1 if v == 104 else 0}, v)
+
+    def test_view_read_not_placed_relies_on_type_rule(self):
+        # zc_v106, v107 (zc_close.c, design.md 3.12 and 5): a read through a view the declared type does not
+        # reconcile, at a variable index, is not placed, so C's type rule applies to it: a 64-bit integer read is
+        # taken not to read the handlers' addresses in the table's pointer cells, and kept in another module's
+        # memory it does not take them out (106: bound, the read relies on the rule). Before the views were
+        # checked it was placed on a row and the call was not bound. The same read at a constant index is placed
+        # by its byte distance on row 0's handler cell (the rows are copied in a loop, so the cell may hold either
+        # handler) and the rule is not used (107: the handlers leave, not bound): a case of the open precision
+        # question of the rule (it is applied only to reads that are not placed).
+        line = self.fixture_line("zc_close.c", "a view of eight integers over the table")
+        for v in (106, 107):
+            d, call, _ = self.zc_facts(v)
+            ic, tr = d["params"]["indirect_calls"], d["params"]["type_rule"]
+            if v == 106:
+                self.assert_zc_bound(call, v)
+                self.assertEqual(ic["functions_whose_address_escapes"], {}, v)
+                self.assertEqual((tr["reads"], tr["sites"]), (1, [f"fixtures/zc_close.c:{line}"]), v)
+                self.assertEqual(d["params"]["views_not_reconciled"], {"placed_by_distance": 0, "not_placed": 1}, v)
+            else:
+                self.assertNotIn("bound", call, v)
+                self.assertEqual(set(ic["functions_whose_address_escapes"]), {"HandA", "HandB"}, v)
+                self.assertEqual(tr["reads"], 0, v)
+                self.assertEqual(d["params"]["views_not_reconciled"], {"placed_by_distance": 1, "not_placed": 0}, v)
+
+    def test_kept_address_one_past_the_end(self):
+        # zc_v110..v115 (zc_close.c, design.md 3.12): an address one past the end of the table is placed by its byte
+        # distance at the start of the next member; kept in memory, it is an address of the table too. A write
+        # through it stepped back to row 1 (110: kept in an initializer, 111: by a store, 112: made by pointer
+        # arithmetic, 113: through a local) may hit the table: not bound. Controls: one past the end of Raw kept and
+        # Count written through it (114: bound); one past the end of the table not kept (115: bound to the three,
+        # the third pinned to row 1).
+        for v in (110, 111, 112, 113, 114, 115):
+            d, call, _ = self.zc_facts(v)
+            ic = d["params"]["indirect_calls"]
+            if v == 114:
+                self.assert_zc_bound(call, v)
+            elif v == 115:
+                self.assertEqual(call.get("bound"), ["HandA", "HandB", "HandC"], v)
+            else:
+                self.assertNotIn("bound", call, v)
+                self.assertEqual((ic["unresolved_by_reason"]["writes_not_placed"],
+                                  ic["unplaced_writes"]["through_loaded_pointers"]), (1, 1), v)
+
+    def test_pointer_read_through_loaded_pointer(self):
+        # zc_v120..v124 (zc_close.c, design.md 3.12): a pointer read through a pointer read back from memory (a kept
+        # address of the table) is a read the analysis does not place; Pass 4 indexes it under the cell the
+        # pointer came from, so its value does not show the handlers. By C's type rule a read of a pointer may
+        # still read them: kept in another module's memory (120..123), the handlers' addresses leave the module,
+        # not bound. Control: kept in the module only (124: bound).
+        for v in (120, 121, 122, 123, 124):
+            d, call, _ = self.zc_facts(v)
+            ic = d["params"]["indirect_calls"]
+            if v == 124:
+                self.assert_zc_bound(call, v)
+                self.assertEqual(ic["functions_whose_address_escapes"], {}, v)
+            else:
+                self.assertNotIn("bound", call, v)
+                self.assertEqual(set(ic["functions_whose_address_escapes"]), {"HandA", "HandB"}, v)
+
+    def test_bit_field_reads_are_character_reads(self):
+        # zc_v130..v134 (zc_close.c, design.md 5, C's type rule): a bit-field read, found from the debug type of the
+        # pointer it reads through, loads the field's storage unit; it is taken as a character read whatever the
+        # unit's width. At a place not placed (130: 8-bit fields of a character type through a 64-bit unit, 131:
+        # 16-bit fields) it may read the handlers: not bound, and no read relies on the rule. Control: a 16-bit
+        # integer read there (132: bound, the read relies on the rule). In another module's summary, a bit-field of
+        # a character type read from Self (which holds the address of Count) and kept is bytes of the pointer (133:
+        # not applied, not bound); control: a 16-bit integer read of Self kept (134: applied, bound).
+        mods = self.ZC_MODULES + [("zc_bits_callee.c", "zcbits")]
+        for v in (130, 131, 132, 133, 134):
+            d, call, _ = self.zc_facts(v, modules=mods if v in (133, 134) else None)
+            if v in (132, 134):
+                self.assert_zc_bound(call, v)
+            else:
+                self.assertNotIn("bound", call, v)
+            if v in (130, 131, 132):
+                self.assertEqual(d["params"]["type_rule"]["reads"], 1 if v == 132 else 0, v)
+            else:
+                self.assertEqual(d["params"]["member_extent"]["applied"], 1 if v == 134 else 0, v)
 
     def test_bad_arguments_are_refused(self):
         r = subprocess.run([EXTRACT, "--module", "x"], capture_output=True)

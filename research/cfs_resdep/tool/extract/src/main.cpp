@@ -288,7 +288,9 @@ int main(int argc, char **argv) {
 
   // The reads, conversions and arithmetic of C, tagged before the passes (engine.h, cRead,
   // cOp): the loads the passes make from copies, and the casts and shifts they make from
-  // stores read back as another type, are left without the tag.
+  // stores read back as another type, are left without the tag. The reads of a bit-field's
+  // storage unit are tagged too (bitFieldRead), while the debug types of the variables a
+  // pointer is read from are still there.
   {
     MDNode *tag = MDNode::get(Ctx, {});
     for (Function &F : *M)
@@ -308,6 +310,8 @@ int main(int argc, char **argv) {
             inRegisters = true;
         if (!inRegisters)
           LI->setMetadata(kCReadTag, tag);
+        if (LI->getType()->isIntegerTy() && bitFieldStorageRead(LI))
+          LI->setMetadata(kBitFieldTag, tag);
       }
   }
   // Scalar locals into SSA form; debug locations are kept by both passes.

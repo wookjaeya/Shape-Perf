@@ -708,6 +708,63 @@ bool Engine::applyGEP(Addr &A, const GEPOperator *G) {
         descend(DL, A, total);
     }
   }
+  // A view the declared type of the variable does not reconcile: a structure laid over a
+  // cell of another type (`((Over *)&G.Tbl[0].Fn)->f1`, a `{pad; row}` view of a member
+  // stepped by whole views). Its steps are appended under the cell the view starts at, so
+  // a comparison of paths step by step matches its bytes with the wrong cells. When the
+  // path is constant and inside the variable, it is redone from the variable by its byte
+  // distance (as for a subscript outside its array); otherwise the address is not placed
+  // (a pointer the analysis does not read, like other pointer arithmetic it does not
+  // follow). Both are counted (views_not_reconciled). Addresses that start from a pointer
+  // have no declared type to reconcile with.
+  if ((A.base->kind == PBase::Global || A.base->kind == PBase::Local) && !indexOutside(A)) {
+    Type *root = A.base->kind == PBase::Global ? A.base->gv->getValueType() : A.base->ai->getAllocatedType();
+    if (root->isSized() && !followsDeclared(DL, root, A.path)) {
+      int64_t total = pathOff(A);
+      if (constPath(A) && total >= 0 && total < (int64_t)DL.getTypeAllocSize(root)) {
+        A.path.clear();
+        A.curTy = root;
+        if (total)
+          descend(DL, A, total);
+        viewsPlacedByDistance_.insert(G);
+        return true;
+      }
+      viewsNotPlaced_.insert(G);
+      return false;
+    }
+  }
+  return true;
+}
+
+// Whether a path in a variable of type T follows T step by step: every field step names a
+// member of the structure it is in, at that member's offset, and every element step an
+// element of the array it is in, by that array's element size. A union takes any view
+// whose constant part lies in it (its members share its start and its IR type shows one
+// member only). A byte offset step (inside a scalar) ends the path.
+bool Engine::followsDeclared(const DataLayout &DL, Type *T, const std::vector<Step> &path) {
+  for (size_t i = 0; i < path.size(); ++i) {
+    const Step &st = path[i];
+    if (auto *ST = dyn_cast<StructType>(T); ST && ST->hasName() && ST->getName().starts_with("union.")) {
+      int64_t rest = 0;
+      for (size_t j = i; j < path.size(); ++j)
+        rest += path[j].delta;
+      return rest >= 0 && rest < (int64_t)DL.getTypeAllocSize(ST);
+    }
+    if (st.kind == Step::Offset)
+      return true;
+    if (st.kind == Step::Field) {
+      auto *ST = dyn_cast<StructType>(T);
+      if (!ST || ST->isOpaque() || st.n < 0 || (uint64_t)st.n >= ST->getNumElements() ||
+          (int64_t)DL.getStructLayout(ST)->getElementOffset(st.n) != st.delta)
+        return false;
+      T = ST->getElementType(st.n);
+    } else {
+      auto *AT = dyn_cast<ArrayType>(T);
+      if (!AT || st.stride != (int64_t)DL.getTypeAllocSize(AT->getElementType()))
+        return false;
+      T = AT->getElementType();
+    }
+  }
   return true;
 }
 

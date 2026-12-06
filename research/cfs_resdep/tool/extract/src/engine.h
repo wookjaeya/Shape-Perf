@@ -38,6 +38,14 @@ inline bool replaceableDefinition(const llvm::Function &F) {
 // the bytes of a pointer whatever their width).
 inline constexpr const char *kCReadTag = "resdep.c_read";
 inline bool cRead(const llvm::LoadInst *LI) { return LI && LI->getMetadata(kCReadTag) != nullptr; }
+// The reads of a bit-field's storage unit (design.md 5, C's type rule), tagged the same way,
+// found from the debug type of what the load reads through (bitFieldStorageRead, symbols.cpp).
+// clang reads a bit-field by loading its whole storage unit, whose width says nothing of the
+// field's own type (a field of a character type is read through a 64-bit unit): such a load is
+// taken as a character read.
+inline constexpr const char *kBitFieldTag = "resdep.bit_field";
+inline bool bitFieldRead(const llvm::LoadInst *LI) { return LI && LI->getMetadata(kBitFieldTag) != nullptr; }
+bool bitFieldStorageRead(const llvm::LoadInst *LI);
 // The conversions and arithmetic of C (G4, design.md 5), tagged the same way: every cast,
 // binary and unary operation clang emitted. Those the passes make carry no tag: SROA turns
 // a read of a union member or of part of a variable after a store of another type into a
@@ -385,6 +393,10 @@ public:
   // --- pointer layer (ptr.cpp)
   PVs evalPtr(const llvm::Value *V, Frame *fr, int rem);
   bool applyGEP(Addr &A, const llvm::GEPOperator *G);
+  static bool followsDeclared(const llvm::DataLayout &DL, llvm::Type *T, const std::vector<Step> &path);
+  // GEPs whose view the declared type of the variable does not reconcile (applyGEP): redone
+  // from the variable by their constant byte distance, and not placed
+  std::set<const llvm::GEPOperator *> viewsPlacedByDistance_, viewsNotPlaced_;
   // Index variables (ptr.cpp)
   VarSpec indexVar(const llvm::Value *idx);
   std::string ivPrefix(const llvm::PHINode *PN);
@@ -590,7 +602,7 @@ private:
     std::set<unsigned> fields; // top-level members of the variable
   };
   const Kept &keptMembers(const llvm::GlobalVariable *GV);
-  bool topMembers(const Addr &A, std::set<unsigned> &out) const;
+  bool topMembers(const Addr &A, std::set<unsigned> &out, bool pastEnd = false) const;
   std::map<const llvm::GlobalVariable *, Kept> keptMemo_;
   // The other side of a pointer distance (addressEscapes, keptMembers): whether
   // every value it can take is shown to point into an object `holder` accepts.

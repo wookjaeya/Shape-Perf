@@ -7,8 +7,20 @@ DEFAULTS = {
     # Core services: constant initializer of each global whose name matches this pattern.
     "core_entry_global": r"^CFE_[A-Z0-9_]+_ModuleEntry$",
     # Positions of the fields in Target_ObjectTable_t (the facts give struct fields by position).
-    "core_entry_fields": {"Name": 0, "TaskMain": 2},
+    "core_entry_fields": {"Name": 0, "EarlyInit": 1, "TaskMain": 2},
     "core_entry_evidence": "cfe/cmake/target/inc/target_objtab.h:47-55",
+    # Start-up order (design.md 3.13): the function of the start-up actor's module that walks the core object table.
+    # Its indirect call of the EarlyInit field of the rows names the table (through constant globals); the rows are
+    # read from that table's constant initializer, in array order, up to its null row. ES walks the same table for
+    # the main tasks (cfe_es_start.c:775-847). None: the order is not read. A cFE that declares its core services
+    # in one typed table (core_object_table) gives the order by the row numbers of that table instead.
+    "core_start_function": {"function": "CFE_ES_CreateObjects",
+                            "evidence": "cfe/modules/es/fsw/src/cfe_es_start.c:751-773,775-847"},
+    # Waits with a timeout and the start-up order (design.md 3.13). "none": code after a wait for a system state is
+    # placed only after the start of its task; "core": in a core application, code after its wait for a system
+    # state is placed after the step that raises that state (assumes the wait ends by reaching the state, not by
+    # its timeout); "all": the same for every application whose entry function makes the wait.
+    "waits_counted_for_start_order": "none",
     # Core services, second form: one table of typed rows instead of one global per service (a cFE that
     # declares CFE_ES_ObjectTable[]). None: not used. A target that needs it gives the whole description,
     # with the source lines it rests on (target.yaml `analysis_params`):

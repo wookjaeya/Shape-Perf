@@ -50,6 +50,10 @@ class Config:
         # startup entries whose module the manifest lists as not analysed (their code is not in the facts)
         self.not_analysed = []
         self.core_object_table = None
+        # rows of the core object table in the order ES walks them (design.md 3.13): [{row, name, global,
+        # early_init, task_main}]; None when the order was not read. core_order says where it was read from.
+        self.core_rows = None
+        self.core_order = None
 
     def actor(self, name):
         return self.apps.get(name) or self.cores.get(name)
@@ -74,6 +78,7 @@ class Config:
             "module_roles": self.module_role,
             "not_analysed": self.not_analysed,
             "core_object_table": self.core_object_table,
+            "core_order": dict(self.core_order or {}, rows=self.core_rows),
             "problems": self.problems,
         }
 
@@ -448,6 +453,112 @@ def platform_start_order(c, facts, start_module, startup, init_calls, evidence):
         "assumed": list(PLATFORM_START_ASSUMED)}
 
 
+def core_table_order(c, facts, params):
+    """Order in which ES walks the core object table (design.md 3.13). The order is build configuration: it is read
+    from the build, never from the model.
+
+    A cFE that declares its core services as rows of one typed table (parameter core_object_table): the row numbers
+    of the core-task rows. Its function-call rows (the early initialisation) are not read. Otherwise the function of
+    parameter core_start_function, defined in the start-up actor's core module, must make an indirect call of the
+    EarlyInit field (core_entry_fields) of a row of one table that it reaches through constant globals; the rows are
+    that table's constant initializer, in array order, each the address of a constant core entry, up to a null
+    row. Every refusal is a configuration problem and leaves the order unread."""
+    def problem(what, **detail):
+        c.problems.append(dict({"what": "core start order not read: " + what}, **detail))
+
+    if c.core_object_table is not None:
+        g = c.core_object_table.get("global")
+        rows = sorted(((a.origin or {}).get("row"), n) for n, a in c.cores.items()
+                      if (a.origin or {}).get("global") == g)
+        if not rows or any(not isinstance(r, int) for r, _n in rows):
+            return problem("rows of the core object table without a row number", table=g)
+        c.core_rows = [{"row": r, "name": n, "global": g, "early_init": None, "task_main": c.cores[n].entry}
+                       for r, n in rows]
+        c.core_order = {"source": "core_object_table", "table": g, "early_init_read": False,
+                        "note": "the function-call rows of the table (early initialisation) are not read",
+                        "evidence": (params.get("core_object_table") or {}).get("evidence")}
+        return
+    spec = params.get("core_start_function")
+    if spec is None:
+        c.core_order = {"source": None, "note": "parameter core_start_function is None"}
+        return
+    fields = params.get("core_entry_fields") or {}
+    if not isinstance(spec, dict) or not isinstance(spec.get("function"), str) or \
+            any(not is_position(fields.get(f)) for f in ("Name", "EarlyInit", "TaskMain")):
+        return problem("parameter core_start_function or core_entry_fields is incomplete",
+                       detail="needs core_start_function.function and core_entry_fields Name, EarlyInit, TaskMain")
+    fn = spec["function"]
+    defs = facts.defined_in.get(fn) or []
+    if len(defs) != 1:
+        return problem("the start function is not defined in exactly one module", function=fn, modules=list(defs))
+    module = facts.modules[defs[0]]
+    if c.module_role.get(module.name) != CORE or c.module_owner.get(module.name) != c.startup_actor:
+        return problem("the start function is not in the core module of the start-up actor", function=fn,
+                       module=module.name, actor=c.startup_actor)
+    tables, sites = set(), []
+    for call in module.calls_by_caller.get(fn, []):
+        t = call.get("target")
+        if not call.get("indirect") or not isinstance(t, dict) or t.get("cut") or t.get("k") != "load":
+            continue
+        loc = t.get("loc") or {}
+        row = loc.get("base")
+        if loc.get("path") != [{"field": fields["EarlyInit"]}] or not isinstance(row, dict) or \
+                row.get("k") != "load" or row.get("cut"):
+            continue
+        rloc = row.get("loc") or {}
+        path = rloc.get("path") or []
+        if len(path) != 1 or path[0].get("index") != "*":
+            continue
+        base = rloc.get("base")
+        name = base[1:] if isinstance(base, str) and base.startswith("@") else constant_pointer(facts, base)
+        tables.add(name)
+        sites.append(call.get("site"))
+    if len(tables) != 1 or None in tables:
+        return problem("the start function does not call the EarlyInit field of the rows of exactly one table that "
+                       "is reached through constant globals", function=fn, tables=sorted(map(str, tables)))
+    name = tables.pop()
+    tmodule, table = constant_global(facts, name)
+    if not table:
+        return problem("the table is not exactly one constant global with an initializer", table=name)
+    out, ended = [], False
+    for idx, e, _n in object_table_rows(table.get("init")):
+        if null_pointer(e):
+            ended = True
+            break
+        loc = e.get("loc") or {} if isinstance(e, dict) else {}
+        sym = loc.get("base")
+        if not isinstance(e, dict) or e.get("k") != "addr" or e.get("cut") or loc.get("path") or \
+                not isinstance(sym, str) or not sym.startswith("@"):
+            return problem("a row is not the address of a global", table=name, row=idx)
+        _m, entry = constant_global(facts, sym[1:])
+        init = entry.get("init")
+        nm = struct_field(init, fields["Name"])
+        if not entry or not (isinstance(nm, dict) and nm.get("k") == "str" and nm.get("v")):
+            return problem("a row is not a constant core entry with a Name string", table=name, row=idx,
+                           entry=sym[1:])
+
+        def fn_of(pos):
+            v = struct_field(init, pos)
+            return v.get("v") if isinstance(v, dict) and v.get("k") == "fn" and not v.get("cut") else None
+        rec = {"row": idx, "name": nm["v"], "global": sym[1:], "early_init": fn_of(fields["EarlyInit"]),
+               "task_main": fn_of(fields["TaskMain"])}
+        if rec["task_main"] and (nm["v"] not in c.cores or (c.cores[nm["v"]].origin or {}).get("global") != sym[1:]):
+            return problem("a row with a TaskMain is not a core service of the configuration", table=name, row=idx,
+                           name=nm["v"])
+        out.append(rec)
+    if not ended:
+        return problem("the table has no null row", table=name)
+    missing = sorted(set(c.cores) - {r["name"] for r in out if r["task_main"]})
+    if missing:
+        # ES starts only the rows of the table; a core entry outside it is not started at all
+        c.problems.append({"what": "core services that are not rows of the core object table", "table": name,
+                           "names": missing})
+    c.core_rows = out
+    c.core_order = {"source": "core_start_function", "function": fn, "module": module.name, "table": name,
+                    "table_module": tmodule.name, "early_init_read": True, "sites": sites,
+                    "evidence": spec.get("evidence")}
+
+
 def build_config(entries, modules_json, facts, model, params, not_analysed=None):
     c = Config()
     not_analysed = not_analysed or {}
@@ -550,6 +661,7 @@ def build_config(entries, modules_json, facts, model, params, not_analysed=None)
     else:
         c.problems.append({"what": "start-up actor not determined from the model",
                            "detail": f"actors of startup-script operations: {sorted(actors)}"})
+    core_table_order(c, facts, params)
     platform_entries = psp_base_entries(c, facts, modules_json, params)
     if platform_entries:
         if c.actor(PLATFORM):

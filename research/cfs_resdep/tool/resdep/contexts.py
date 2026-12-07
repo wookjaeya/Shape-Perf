@@ -105,31 +105,37 @@ class Contexts:
         m = self.facts.modules.get(module)
         if m is None:
             return
-        follow = set(self.params["follow_module_roles"])
         for call in m.calls_by_caller.get(fn, []):
-            callees = []
-            if call.get("indirect") or not call.get("callee"):
+            yield from self.call_successors(module, m, call)
+
+    def call_successors(self, module, m, call, count=True):
+        """The functions (module, name) that one call site leads to in the graph of the contexts. count: add to the
+        statistics of the contexts (the start-up order walks the same graph again without counting)."""
+        follow = set(self.params["follow_module_roles"])
+        callees = []
+        if call.get("indirect") or not call.get("callee"):
+            if count:
                 self.stats["indirect_calls_seen"] += 1
-                if self.params["follow_resolved_indirect_calls"] and call.get("target") is not None:
-                    callees = fn_values(call["target"])
-            else:
-                callees = [call["callee"]]
-            for callee in callees:
-                if self.model.api(callee):
-                    continue
-                if callee in m.functions:
-                    yield (module, callee)
-                    continue
-                defs = self.facts.defined_in.get(callee) or []
-                if not defs:
-                    continue
-                target = defs[0]
-                role = self.config.module_role.get(target)
-                if role in follow:
-                    yield (target, callee)
-                else:
-                    d = self.stats["calls_not_followed"]
-                    d[role] = d.get(role, 0) + 1
+            if self.params["follow_resolved_indirect_calls"] and call.get("target") is not None:
+                callees = fn_values(call["target"])
+        else:
+            callees = [call["callee"]]
+        for callee in callees:
+            if self.model.api(callee):
+                continue
+            if callee in m.functions:
+                yield (module, callee)
+                continue
+            defs = self.facts.defined_in.get(callee) or []
+            if not defs:
+                continue
+            target = defs[0]
+            role = self.config.module_role.get(target)
+            if role in follow:
+                yield (target, callee)
+            elif count:
+                d = self.stats["calls_not_followed"]
+                d[role] = d.get(role, 0) + 1
 
     def bfs(self, idx, starts):
         q = deque()

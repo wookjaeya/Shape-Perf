@@ -8,6 +8,7 @@ from . import VERSION
 from .config import PLATFORM
 from .facts import clean_file
 from .model import Model
+from .order import compare as start_order_compare
 from .util import ResdepError, read_jsonl, write_json, write_jsonl
 
 
@@ -276,6 +277,45 @@ def provider_starts_consumer(p, c):
     return isinstance(fn, dict) and fn.get("runs_in") == "new task" and str(p.key) == str(c.actor)
 
 
+def position_text(pos):
+    """A short record of an event's start position for a relation (design.md 3.13)."""
+    if not isinstance(pos, dict):
+        return None
+    if pos.get("from") is None:
+        return {"from": None, "to": None, "why_unknown": pos.get("why_unknown")}
+    return {"from": pos["from"], "to": pos["to"], "parts": pos.get("parts")}
+
+
+def start_order_check(p, c):
+    """consumer_may_run_before_provider (design.md 3.13): always_after (the start-up order ends the provider's
+    event before the consumer's starts), always_before (the consumer's event ends before the provider's starts),
+    may_run_before or unknown; and the record of the two positions."""
+    value, reason = start_order_compare(p.ev.get("start_position"), c.ev.get("start_position"))
+    return value, {"reason": reason, "provider": position_text(p.ev.get("start_position")),
+                   "consumer": position_text(c.ev.get("start_position"))}
+
+
+def initial_state_at(ev, holds):
+    """Whether the initial state of the model holds where the consumer runs (model holds_from, design.md 3.13):
+    after, before, partly (the consumer runs on both sides of the step), unknown. None: the type has no holds_from
+    or the event carries no record."""
+    pos = ev.get("start_position") if isinstance(ev, dict) else None
+    frm = pos.get("initial_state_from") if isinstance(pos, dict) else None
+    if not isinstance(frm, dict):
+        return None
+    at, lo, hi = frm.get("time"), pos.get("from"), pos.get("to")
+    if at is None or lo is None:
+        where = "unknown"
+    elif lo > at:
+        where = "after"
+    elif hi is not None and hi < at:
+        where = "before"
+    else:
+        where = "partly"
+    return {"holds_from": f"{frm.get('op')} step {frm.get('step')}", "consumer": where,
+            "instances_hold": holds}
+
+
 def provider_runs_before_consumer(p, c):
     """True when the provider is platform start-up code that ends before the consumer's actor exists: pass 4
     sets `runs_before_actors` on a platform event whose tasks are all start-up tasks of the platform, when the
@@ -437,14 +477,22 @@ class Inference:
             g.setdefault((it.type, it.key), []).append(it)
         return g
 
-    def initial_satisfies(self, rtype, key, state):
-        """True or False as the model's initial_state says; None when the type declares none."""
+    def initial_satisfies(self, rtype, key, state, ev=None):
+        """True or False as the model's initial_state says; None when the type declares none. With the consumer's
+        event: an initial state that the model says holds only from a step of the start-up (holds_from) does not
+        hold for a consumer that ends before that step (design.md 3.13). A consumer that runs on both sides of the
+        step, or whose place is not known, keeps the value of the instances."""
+        return self.initial_state(rtype, key, state, ev)[0]
+
+    def initial_state(self, rtype, key, state, ev=None):
+        """(initial_state_satisfies, record of holds_from or None)."""
         if not self.model.initial_state_declared(rtype):
-            return None
-        for k, states in self.model.initial_instances(rtype):
-            if key_matches(k, key) and state in states:
-                return True
-        return False
+            return None, None
+        holds = any(key_matches(k, key) and state in states for k, states in self.model.initial_instances(rtype))
+        at = initial_state_at(ev, holds)
+        if at is not None and holds and at["consumer"] == "before":
+            return False, at
+        return holds, at
 
     def scope_ok(self, p, c, s):
         """False when the model scopes state s by another resource type and the provider's call and the
@@ -467,7 +515,7 @@ class Inference:
                 if st == s and it.actor and self.scope_ok(it, c, s):
                     provider_actors.setdefault(it.actor, []).append(it.id)
         others = sorted(a for a in provider_actors if a != p.actor)
-        init_ok = self.initial_satisfies(c.type, c.key, s)
+        init_ok, init_at = self.initial_state(c.type, c.key, s, c.ev)
         tolerated = c.effect.tolerated(s) if c.effect else None
         on_fail = consumer_on_failure(c.ev)
         removals = [it.id for it in group if s in it.removes]
@@ -475,12 +523,14 @@ class Inference:
         tested = unmet_codes_tested(self.model, c.ev, c.effect, s)
         starts = provider_starts_consumer(p, c)
         runs_before = provider_runs_before_consumer(p, c)
+        order, order_rec = start_order_check(p, c)
+        ordered = order == "always_after"
         paths = consumer_call_paths(c.ev)
         # a required order is a candidate only where a failed call is not seen to be made again: not by a loop
         # of its function (retries) and not by its callers (a path from a task entry without a loop exists)
         once = paths is None or paths["reading"] == "once_from_a_task_entry"
         required = (init_ok is False and not others and tolerated is not True and on_fail != "retries"
-                    and not tested and not starts and not runs_before and once)
+                    and not tested and not starts and not runs_before and not ordered and once)
         level = "required_candidate" if required else "resource_dependency"
         # How the providers of the state stand with the default configuration. This is recorded beside the
         # necessity checks and is not one of them: other_providers and the level do not look at activity.
@@ -503,9 +553,13 @@ class Inference:
             "consumer_tests_unmet_codes": tested,
             "provider_starts_consumer": starts,
             "provider_runs_before_consumer": runs_before,
+            "consumer_may_run_before_provider": order,
+            "start_order": order_rec,
             "state_can_be_removed": bool(removals),
             "removed_by_non_api_ops": removed_by_model,
         }
+        if init_at is not None:
+            checks["initial_state_from"] = init_at
         loop = consumer_loop(c.ev)
         if loop:
             # what consumer_on_failure read from the loops of the call's function
@@ -530,6 +584,8 @@ class Inference:
                 demoted_by.append("provider_starts_consumer")
             if runs_before:
                 demoted_by.append("provider_runs_before_consumer")
+            if ordered:
+                demoted_by.append("ordered_by_start_up")
             if not once:
                 demoted_by.append("consumer_" + paths["reading"])
             checks["not_required_because"] = demoted_by
@@ -635,7 +691,7 @@ class Inference:
                     else:
                         kind, reason = "providers_off", \
                             "every provider of the state is off with the default configuration"
-                    init_ok = self.initial_satisfies(rtype, key, s)
+                    init_ok = self.initial_satisfies(rtype, key, s, c.ev)
                     if init_ok:
                         continue
                     unresolved_providers = sum(
@@ -769,6 +825,29 @@ def run_infer(model_dir, events_path, outdir, options=None):
             lv = r["level"] + (" (consumer_retries)" if "consumer_retries" in
                                ((r.get("checks") or {}).get("not_required_because") or []) else "")
             d[lv] = d.get(lv, 0) + 1
+    # start-up order (design.md 3.13): the values of the check by level and layer, and how often each rule that
+    # rests on it decided something
+    order_counts = {"relations": {}, "same_actor": {}, "ordered_by_start_up": 0,
+                    "ordered_by_start_up_only_reason": 0, "initial_state_from": {}}
+    for name, rows in (("relations", inf.relations), ("same_actor", inf.same_actor)):
+        for r in rows:
+            ch = r.get("checks") or {}
+            v = ch.get("consumer_may_run_before_provider")
+            if v is None:
+                continue
+            d = order_counts[name].setdefault(v, {})
+            k = f"{r['level']} {r['layer']}"
+            d[k] = d.get(k, 0) + 1
+            if name != "relations":
+                continue
+            nrb = ch.get("not_required_because") or []
+            if "ordered_by_start_up" in nrb:
+                order_counts["ordered_by_start_up"] += 1
+                order_counts["ordered_by_start_up_only_reason"] += nrb == ["ordered_by_start_up"]
+            isf = ch.get("initial_state_from")
+            if isinstance(isf, dict):
+                k = f"{isf['consumer']} (instances hold: {isf['instances_hold']})"
+                order_counts["initial_state_from"][k] = order_counts["initial_state_from"].get(k, 0) + 1
     undecided_by_side = {}
     for r in inf.relations:
         if r["activity"].get("status_reason"):
@@ -783,7 +862,7 @@ def run_infer(model_dir, events_path, outdir, options=None):
                           same_actor_rows=len(inf.same_actor),
                           calls_with_rows_without_key=len(inf.rows_without_key),
                           rows_without_key=sum(r["rows"]["count"] for r in inf.rows_without_key),
-                          consumer_loop_readings=loop_readings),
+                          consumer_loop_readings=loop_readings, start_order=order_counts),
            "activity": {"relations_by_status": by_activity,
                         "relations_undecided_by_unevaluated_guards_of_an_ungated_side": undecided_by_side,
                         "relations_whose_providers_are_all_off": all_off,

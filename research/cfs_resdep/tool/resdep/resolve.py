@@ -11,6 +11,7 @@ from .contexts import Contexts
 from .facts import FactsSet, clean_file
 from .guards import NO_GUARDS, STATUSES, GuardEvaluator, chain_vars
 from .model import Model
+from .order import StartOrder
 from .params import make as make_params
 from .startup import (ENTRY_TYPES, load_manifest, load_modules_json, not_analysed_modules, parse_startup,
                       source_names)
@@ -323,6 +324,17 @@ class Pass4:
         self.non_api_skipped = []
         # {module name: names of its sources inside the bitcode}, from the manifest
         self.module_sources = module_sources or {}
+        # start-up order (design.md 3.13): the place of every event in the start-up
+        self.order = StartOrder(model, config, contexts, facts, params).build()
+
+    def start_position(self, base, rtype, site=None, action=None):
+        """The event's start position, with the time from which the initial state of its resource type holds when
+        the model gives one (design.md 3.13)."""
+        pos = dict(self.order.event_position(base, site, action))
+        frm = self.order.initial_state_from(rtype)
+        if frm is not None:
+            pos["initial_state_from"] = frm
+        return pos
 
     def source_images(self, texts):
         """The table images that source texts ("default table image <table>", with or without a row) name:
@@ -474,6 +486,7 @@ class Pass4:
                         if loop:
                             extra["loop"] = loop
                         extra["call_paths"] = self.ge.call_paths(m, call["caller"])
+                        extra["start_position"] = self.start_position(base, effect.resource, call.get("site"))
                         self.emit(base, effect, vals, extra, (m, call, effect, actor))
 
     def non_api_events(self):
@@ -483,7 +496,7 @@ class Pass4:
             effects = self.model.non_api_effects(name)
             kinds = {e.key["kind"] for e in effects}
             actor = op.get("actor") if isinstance(op.get("actor"), str) and IDENT.match(op.get("actor")) else None
-            if not kinds & {"script_field", "const", "core_entry_field"}:
+            if not kinds & {"script_field", "const", "core_entry_field", "steps"}:
                 self.non_api_skipped.append({"non_api_op": name, "why": "key is not machine-readable"})
                 continue
             if actor is None:
@@ -504,6 +517,9 @@ class Pass4:
             elif "core_entry_field" in kinds:
                 # core object table entries with a TaskMain (config: CFE_<X>_ModuleEntry initializers)
                 entries = [{"core": c} for _n, c in sorted(self.config.cores.items())]
+            elif "steps" in kinds:
+                # one event per step of the operation (design.md 3.13: es_main_start raises the system state)
+                entries = [{"step": st} for st in self.model.steps(name)]
             else:
                 entries = [None]
             for e in entries:
@@ -526,23 +542,37 @@ class Pass4:
                             v.add(Alt(e["core"].name, False, f"core object table entry {e['core'].name}"))
                         else:
                             v.why("unsupported pattern", f"core object table field {kf.get('field')}")
+                    elif kf["kind"] == "steps" and e and "step" in e:
+                        from .values import Alt
+                        v.add(Alt(str(e["step"]["key"]), False, f"step {e['step']['key']} of {name}"))
                     else:
                         self.non_api_skipped.append({"non_api_op": name, "effect": effect.label,
                                                      "why": "key is not machine-readable"})
                         continue
                     if e and "core" in e:
-                        eid = f"core:{e['core'].name}:{name}"
+                        eid, action = f"core:{e['core'].name}:{name}", ("core_start", e["core"].name)
+                    elif e and "step" in e:
+                        eid, action = f"step:{e['step']['key']}:{name}", ("step", e["step"]["key"])
                     else:
                         eid = f"startup:{e['line']}:{name}" if e else f"model:{name}"
+                        action = ("script", e["line"]) if e else None
                     base = {"id": eid + (f"+also{effect.index - 1}" if effect.index else ""),
                             "call": None, "app": actor, "actor": actor, "actor_kind": self.actor_kind(actor),
                             "layer": "core-service", "module": None, "function": None, "tasks": tasks,
                             "context_reason": None if tasks else "context of the operation not named by the model"}
+                    if e and "line" in e:
+                        loc = {"file": "startup script", "line": e["line"]}
+                    elif e and "core" in e:
+                        loc = {"file": "core object table", "line": None, "entry": (e["core"].origin or {}).get("global")}
+                    elif e and "step" in e:
+                        loc = {"file": "start-up sequence", "line": None, "step": e["step"]["key"]}
+                    else:
+                        loc = None
                     extra = {"op": effect.op, "api": None, "non_api_op": name, "effect": effect.label,
-                             "when": effect.when, "cond": [], "in_loop": False, "result": None,
-                             "loc": ({"file": "startup script", "line": e["line"]} if e and "line" in e
-                                     else {"file": "core object table", "line": None,
-                                           "entry": (e["core"].origin or {}).get("global")} if e else None)}
+                             "when": e["step"].get("when") if e and "step" in e and not effect.index else effect.when,
+                             "cond": [], "in_loop": False, "result": None, "loc": loc,
+                             "start_position": self.start_position(dict(base, non_api_op=name), effect.resource,
+                                                                   action=action)}
                     self.emit(base, effect, v, extra)
 
     def activities(self):
@@ -625,7 +655,8 @@ def run_resolve(model_dir, facts_dir, modules_path, startup_path, outdir, params
         "table_image_problems": p4.ev.image_problems,
     }
     write_json(os.path.join(outdir, "unresolved.json"), unresolved)
-    write_json(os.path.join(outdir, "contexts.json"), {"configuration": config.to_json(), "contexts": ctx.summary()})
+    write_json(os.path.join(outdir, "contexts.json"), {"configuration": config.to_json(), "contexts": ctx.summary(),
+                                                       "start_order": p4.order.to_json()})
 
     total, per_module = facts.bound_hits()
     run = {
@@ -645,6 +676,8 @@ def run_resolve(model_dir, facts_dir, modules_path, startup_path, outdir, params
         "bound_hits": {"pass4": p4.ev.stats["pass4_bound_hits"], "extractor_total": total,
                        "extractor_per_module": per_module},
         "extractor_params": facts.extractor_params(),
+        "start_order": {"counts": p4.order.counts, "problems": p4.order.problems,
+                        "actions": len(p4.order.actions), "wait_mode": p4.order.wait_mode},
         "stats": dict(p4.ev.stats, contexts=ctx.stats, events=len(p4.events),
                       unresolved_keys=len(p4.unresolved), table_images=sum(len(v) for v in p4.ev.images.values())),
         "seconds": round(time.time() - t0, 2),

@@ -18,6 +18,12 @@ KNOWN_OPS = ("register", "acquire", "create", "remove", "query", "send", "receiv
 KNOWN_RUNS_IN = ("new task", "caller task", "service task", "timer context")
 NORMALIZE_FIELDS = ("app", "value")
 EVIDENCE_RE = re.compile(r"^[^\s:]+:\d+(-\d+)?$")
+# Start-up order (design.md 3.13): where the order of repeated actions comes from (read from the build by the tool),
+# how one action ends before the next one starts, and the kinds of application of a post_if argument range.
+ORDER_FROM = ("core object table", "startup script")
+NEXT_AFTER = ("created", "returned")
+EARLY_INIT = ("first",)
+APP_KINDS = ("core", "app")
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
@@ -118,12 +124,29 @@ def key_form(form, args_by_index=None):
             return {"kind": "script_field", "index": form["script_field"]}
         if "core_entry_field" in form:
             return {"kind": "core_entry_field", "field": form["core_entry_field"]}
+        if form.get("from_steps") == "key":
+            return {"kind": "steps"}
         if "through_link" in form:
             return {"kind": "link", "link": form["through_link"], "of_arg": form.get("of_arg")}
         return {"kind": "text", "text": str(form)}
     if isinstance(form, (str, int)) and CONST_KEY.match(str(form)):
         return {"kind": "const", "value": form}
     return {"kind": "text", "text": str(form)}
+
+
+def if_arg_ok(ia, arg_indexes):
+    """Form of a post_if argument range: {index: an argument, core|app: {min: int, max: int not below min}}."""
+    if not isinstance(ia, dict) or ia.get("index") not in arg_indexes:
+        return False
+    kinds = [k for k in ia if k != "index"]
+    if not kinds or any(k not in APP_KINDS for k in kinds):
+        return False
+    for k in kinds:
+        r = ia[k]
+        if not isinstance(r, dict) or type(r.get("min")) is not int or \
+                ("max" in r and (type(r["max"]) is not int or r["max"] < r["min"])):
+            return False
+    return True
 
 
 class Model:
@@ -311,6 +334,45 @@ class Model:
         so = (rt.get("state_ops") or {}).get(state) or {}
         return list(so.get("removed_by") or []) if isinstance(so, dict) else []
 
+    # ------------------------------------------------------------------ start-up order (design.md 3.13)
+
+    def start_sequence(self):
+        """(name, items) of the one non-API operation whose `sequence` gives the program order of the start-up
+        context; (None, None) when the model has none or more than one."""
+        found = [(n, op["sequence"]) for n, (_t, op) in sorted(self.non_api_ops.items())
+                 if isinstance(op, dict) and isinstance(op.get("sequence"), list)]
+        return found[0] if len(found) == 1 else (None, None)
+
+    def start_order(self, name):
+        """The `start_order` of a non-API operation ({} when it has none)."""
+        _t, op = self.non_api_ops.get(name, (None, None))
+        so = op.get("start_order") if isinstance(op, dict) else None
+        return so if isinstance(so, dict) else {}
+
+    def steps(self, name):
+        """The steps of a non-API operation that have a key (a step told in words has none)."""
+        _t, op = self.non_api_ops.get(name, (None, None))
+        st = op.get("steps") if isinstance(op, dict) else None
+        return [x for x in st or [] if isinstance(x, dict) and "key" in x] if isinstance(st, list) else []
+
+    def performed_in(self, name):
+        """Functions that carry out a non-API operation (performed_in), in the order the model gives them."""
+        _t, op = self.non_api_ops.get(name, (None, None))
+        pin = op.get("performed_in") if isinstance(op, dict) else None
+        out = []
+        for spec in pin if isinstance(pin, list) else [pin] if pin is not None else []:
+            fn = spec.get("function") if isinstance(spec, dict) else None
+            if isinstance(fn, str):
+                out.append(fn)
+        return out
+
+    def holds_from(self, rtype):
+        """{op, step} from which the initial state of a resource type holds; None: from the start."""
+        rt = self.resource_types.get(rtype) or {}
+        ist = rt.get("initial_state") if isinstance(rt, dict) else None
+        hf = ist.get("holds_from") if isinstance(ist, dict) else None
+        return {"op": hf.get("op"), "step": hf.get("step")} if isinstance(hf, dict) else None
+
     # ------------------------------------------------------------------ API list (design.md 3.2)
 
     def api_list(self):
@@ -427,6 +489,14 @@ class Model:
                             W.append(f"{ctx}.state_ops.{so_name}: '{n}' is neither an API nor a non_api_op")
             for inst_key, inst_states in self.initial_instances(name):
                 states_ok(name, inst_states, f"{ctx}.initial_state.instances[{inst_key}]")
+            hf = (rt.get("initial_state") or {}).get("holds_from") if isinstance(rt.get("initial_state"), dict) \
+                else None
+            if hf is not None:
+                if not isinstance(hf, dict) or hf.get("op") not in self.non_api_ops or \
+                        hf.get("step") not in [x["key"] for x in self.steps(hf.get("op"))]:
+                    E.append(f"{ctx}.initial_state.holds_from: needs op (a non_api_op) and one of its step keys")
+                else:
+                    evidence_ok(hf, f"{ctx}.initial_state.holds_from")
             sc = rt.get("scoped_by")
             if sc is not None:
                 if not isinstance(sc, dict) or sc.get("resource") not in self.resource_types:
@@ -440,6 +510,7 @@ class Model:
             if not isinstance(op, dict):
                 E.append(f"{ctx}: must be a mapping")
                 continue
+            self._check_start_order(name, op, ctx, evidence_ok)
             if op.get("op") is not None and op["op"] not in KNOWN_OPS:
                 E.append(f"{ctx}: unknown op '{op['op']}' (known: {', '.join(KNOWN_OPS)})")
             if not op.get("actor"):
@@ -516,6 +587,12 @@ class Model:
                     E.append(f"{ctx}: binds must name existing location_arg and key_arg")
             if rtype in self.resource_types:
                 effect_states_ok(spec, rtype, ctx)
+            for owner, s2 in [("", spec)] + [(f".also[{i}]", al) for i, al in enumerate(spec.get("also") or [])]:
+                for j, p in enumerate((s2.get("post_if") or []) if isinstance(s2, dict) else []):
+                    ia = p.get("if_arg") if isinstance(p, dict) else None
+                    if ia is not None and not if_arg_ok(ia, seen_idx):
+                        E.append(f"{ctx}{owner}.post_if[{j}].if_arg: needs index (an argument) and ranges "
+                                 f"{{min, max}} of integers per kind {APP_KINDS}")
             for i, al in enumerate(spec.get("also") or []):
                 actx = f"{ctx}.also[{i}]"
                 if not isinstance(al, dict):
@@ -605,6 +682,56 @@ class Model:
         for name, spec in self.messages.items():
             evidence_ok(spec, where("messages", name), required=False)
         return len(E)
+
+    def _check_start_order(self, name, op, ctx, evidence_ok):
+        """Form of the start-up order fields of one non-API operation (design.md 3.13)."""
+        E = self.errors
+        steps = op.get("steps")
+        keys = []
+        for i, st in enumerate(steps if isinstance(steps, list) else []):
+            if isinstance(st, dict):
+                if "key" not in st or "when" not in st:
+                    E.append(f"{ctx}.steps[{i}]: needs key and when")
+                else:
+                    keys.append(st["key"])
+                    evidence_ok(st, f"{ctx}.steps[{i}]")
+        if key_form(op.get("key")).get("kind") == "steps" and not keys:
+            E.append(f"{ctx}: key {{from_steps: key}} needs steps with keys")
+        seq = op.get("sequence")
+        if seq is not None:
+            if not isinstance(seq, list) or not seq:
+                E.append(f"{ctx}.sequence: must be a non-empty list")
+            for i, item in enumerate(seq if isinstance(seq, list) else []):
+                ictx = f"{ctx}.sequence[{i}]"
+                if isinstance(item, dict) and "step" in item:
+                    if item["step"] not in keys:
+                        E.append(f"{ictx}: step {item['step']!r} is not a step key of {name}")
+                elif not isinstance(item, dict) or not isinstance(item.get("ops"), list) or not item["ops"] or \
+                        any(n not in self.non_api_ops for n in item["ops"]) or item.get("order_from") not in ORDER_FROM:
+                    E.append(f"{ictx}: needs ops (non_api_ops) and order_from in {ORDER_FROM}, or step")
+        so = op.get("start_order")
+        if so is not None:
+            sctx = f"{ctx}.start_order"
+            if not isinstance(so, dict):
+                E.append(f"{sctx}: must be a mapping")
+            else:
+                na = so.get("next_after")
+                if isinstance(na, dict):
+                    if na.get("resource") not in self.resource_types or \
+                            na.get("state") not in self.states(na.get("resource")):
+                        E.append(f"{sctx}.next_after: names no declared state of a resource type")
+                elif na not in NEXT_AFTER:
+                    E.append(f"{sctx}.next_after: must be one of {NEXT_AFTER} or {{resource, state}}")
+                if "early_init" in so and so["early_init"] not in EARLY_INIT:
+                    E.append(f"{sctx}.early_init: must be one of {EARLY_INIT}")
+                evidence_ok(so, sctx)
+        pin = op.get("performed_in")
+        if pin is not None:
+            for j, spec in enumerate(pin if isinstance(pin, list) else [pin]):
+                if not isinstance(spec, dict) or not isinstance(spec.get("function"), str):
+                    E.append(f"{ctx}.performed_in: needs function (a name) and evidence")
+                else:
+                    evidence_ok(spec, f"{ctx}.performed_in[{j}]")
 
     def summary(self):
         ops, roles, per_file, types = {}, {}, {}, {}

@@ -748,6 +748,7 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
     - 매개변수 `task_entry_functions` 의 함수(`CFE_ES_TaskEntryPoint`, `OS_TaskEntryPoint`) 안의 간접 호출. 그 호출은 그 task 를 만들 때 준 진입 함수를 task 기록에서 꺼내 부른다(`cfe_es_apps.c:573-601`, `613-641`, `osapi-task.c:78-90`, `124-134`). 개발 대상의 `cfe_es_apps.c:639` 가 `CFE_ES_BackgroundTask` 를 읽는 것이 그렇다. 그런 읽기가 있는 뺀 진입 함수의 수는 `address_taken_entries_excluded_with_target_reads`, 그 함수들의 간접 호출 수는 `start_sites_in_task_entry_functions` 다.
     - 그 밖의 호출의 풀린 대상에 진입 함수가 있으면 그 호출은 다른 코드가 그 함수를 부르는 것이다. 그 진입 함수는 빼지 않는다(수 `entries_named_by_other_indirect_calls`, 세 빌드 모두 0). 전에는 풀린 대상을 어디서나 읽기로 보았다. C1 의 결과는 `cfe_es_start.c:839` 의 갈림에 기대고 있었으나 도구가 그것을 보지 않았다(검증 3 회차).
   - 코드가 함수 주소를 호출 인자 아닌 곳에 저장하는 것은 facts 에 없다(가정).
+  - 남은 빈 곳(1단계 검증 셋째 회차. 시험 예제에서만 드러나고 세 빌드의 값은 바뀌지 않는다): 자식 task 를 만드는 둘째 호출을 보지 않음, RUNNING 을 만드는 호출 앞의 따라가지 않는 간접 호출을 보지 않음, 주소가 잡힌 코드가 따라가지 않는 모듈로 부른 함수를 첫 단계(3)부터로 봄, 따라가지 않는 다른 모듈에서 오는 직접 호출을 위치에 넣지 않음. 이 빈 곳에서는 `always_after` 가 너무 이르게 나올 수 있다(`records/start-order-20261207/README.md`).
   - 앱 모듈의 코드는 그 모듈이 그 줄에서 적재된 뒤에만 불릴 수 있다. 그래서 그 줄의 일보다 이르지 않다.
   - `follow_resolved_indirect_calls` 가 참일 때(대조 실행 `variant_indirect`)도, 풀린 대상에 함수 이름(과 널) 말고 다른 것이 있거나 그래프가 들어가지 않는 모듈의 함수가 있으면 그 호출은 따라가지 않는 호출이다. 그래프가 그 대상을 버리기 때문이다(검증 3 회차. 전에는 대상이 풀리기만 하면 따라간다고 보았다).
   - 가장 이른 때는 그것을 쓰는 사건이 없어도 `run.json` 에 센다.

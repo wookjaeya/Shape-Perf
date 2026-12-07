@@ -1,0 +1,253 @@
+# 사례별 도구 출력 현황
+
+2026-12-07. `docs/model_extension_plan.md` 단계 0 의 기록이다.
+지금 도구(HEAD `f087bda`)가 앱 사이 레이스 사례마다 무엇을 내는지 출력 파일과 하나씩 대조했다.
+손으로 적용한 판정은 `docs/case_applicability.md` 에 있다. 기대한 원인 관계는 거기서 옮겼다.
+이 단계에서는 도구와 모델을 고치지 않았다.
+
+## 대조한 출력
+
+| 대상 | 사건 | 관계 | same_actor | unprovided |
+|---|---|---|---|---|
+| 개발 대상 `cfs-v7.0.1-native_std-cpu1` | 1706 | 1733 (resource_dependency 826, association 781, unknown 126) | 854 | 90 |
+| C1 수정 전 `c1-bpxfer-pre-1df262a-tx` | 714 | 465 | 209 | 61 |
+| C1 수정 뒤 `c1-bpxfer-post-1df262a-tx` | 714 | 465 | 209 | 61 |
+
+- 파일: `pipeline/` 의 `events.jsonl`, `relations.jsonl`, `same_actor.jsonl`, `unprovided.jsonl`, `unresolved.json`.
+- 네 jsonl 파일의 sha256 은 `records/cs-close-20261206/` 의 `sha256.tsv` 와 같다(맨 아래 표). 세 대상을 다시 돌려 바이트까지 같은 것을 확인했다.
+- 사건 id, 파일, 줄 번호는 이 출력의 것이다. 개발 대상은 cFS 번들 v7.0.1, C1 은 그 빌드의 소스 기준이다.
+- cFE 6.4.1 의 코드(C3, C5, E11)는 이번에 보지 않았다. 단계 4 를 독립 확인으로 남기기 위해서다(계획 4 절 4).
+
+## 판정의 말
+
+| 판정 | 뜻 |
+|---|---|
+| 찾음 | 기대한 원인 관계가 `relations.jsonl` 에 있다 |
+| 일부 찾음 | 원인 관계의 일부만 있다. 빠진 것을 적는다 |
+| 연관만 | association 만 있다 |
+| 못 찾음 | 없다. 까닭의 갈래를 적는다 |
+| 기대대로 없음 | 손 적용에서도 의존성이 없다고 한 사례다. 도구도 내지 않는다 |
+| 이 대상에 없음 | 사례의 코드가 이 대상의 버전에 없다. 비슷한 v7.0.1 관계를 따로 적는다 |
+
+까닭의 갈래:
+
+- (가) 모델에 그 상태나 API 가 없다.
+- (나) 모델에 적혀 있으나 도구가 사건으로 만들지 않는다. 비 API 동작 13 개가 `unresolved.json` 의 `non_api_ops_skipped` 에 "key is not machine-readable" 로 남는다(`es_app_control`, `es_app_cleanup`, `es_main_start` 등).
+- (다) 키를 모른다(`why_unknown`).
+- (라) 사건에 행위자가 없다(`context_reason`).
+- (마) 같은 행위자로 묶여 `same_actor.jsonl` 로 간다.
+- (바) 순서를 가리지 못한다. 기동 순서는 모델의 글(`notes`)에만 있다.
+- (사) 이 대상에 그 코드가 없다.
+- (아) 메시지 키가 ID 까지라 명령 코드를 가리지 못한다.
+
+## 요약
+
+| 사례 | 기대한 원인 관계 | 판정 | 까닭 |
+|---|---|---|---|
+| C1 | BP `OS_CountSemCreate` → CF `OS_CountSemGetIdByName`. `osal_countsem`/`created`, 키 `BP0_tsem`, `BP1_tsem` | 찾음. 수정 뒤 빌드의 등급은 손 적용 기대와 다르다 | |
+| R2 | SB `sb_task_init` → ES, EVS 의 `CFE_SB_CreatePipe`. `sb_service`/`app_id_set` | 일부 찾음 | (바) |
+| C3 | SB·EVS 의 ID 설정 → TIME 의 `CFE_SB_CreatePipe` 안 이벤트 | 이 대상에 없음. v7.0.1 의 비슷한 관계는 SB 쪽만 나온다 | (사). EVS 쪽은 (가) |
+| C5 | ES 의 앱 생성 → 새 앱 task 의 `CFE_ES_GetAppID` | 이 대상에 없음. v7.0.1 의 비슷한 관계 5 행이 나온다 | (사) |
+| E01 | 대상 앱 등록 → CS 의 이름 조회. 재적재가 CS 가 쥔 값을 낡게 함 | 못 찾음 | (다). 수명은 (나), 세대는 (가) |
+| E11 | TIME 초기화 → 1 Hz 처리기가 쓰는 세마포어 | 이 대상에 없음. v7.0.1 의 비슷한 관계는 same_actor 에만 있다 | (사), (마) |
+| E08 | HS 의 제어 요청 → ES 의 스캔. 이름은 `CFE_ES_GetAppIDByName` 으로 찾음 | 일부 찾음(조회만, 이 구성에서 꺼짐) | 요청 → 스캔은 (나) |
+| E02 | SBN 명령 → 보고 켜짐 → TO_LAB 의 구독 안 보고 송신 → SBN 수신 | 일부 찾음 | (아), (라) |
+| E05 | 다른 앱들의 상태 → 앱의 `CFE_ES_WaitForStartupSync` | 연관만 | (나) |
+| E06 | 앱의 `CFE_TIME_RegisterSynchCallback` → TIME 의 통지 | 못 찾음 | (사), (가) |
+| E09 | SAMPLE_APP `CFE_TBL_Register` → CS `CFE_TBL_Share` | 못 찾음 | (다) |
+| E07 | 같은 메시지 ID 를 구독한 앱들 | 기대대로 없음 | |
+| E04, E13, E16 | 전제·결과 관계가 아님 | 기대대로 없음 | |
+
+순서 문제 6 건(C1, C3, C5, R2, E01, E11): 찾음 1(C1), 일부 찾음 1(R2), 이 대상에 없음 3(C3, C5, E11), 못 찾음 1(E01).
+원인이 다른 종류인 5 건(E02, E05, E06, E08, E09): 일부 찾음 2(E02, E08), 연관만 1(E05), 못 찾음 2(E06, E09).
+
+## 사례별
+
+### C1 (C1 두 빌드)
+
+- 기대: BP 의 `OS_CountSemCreate`(`bp_flow.c:132`) → CF 의 `OS_CountSemGetIdByName`(`cf_cfdp.c:993`). 수정 전은 필수 순서 후보, 수정 뒤는 재시도 창이 붙은 필수 순서 후보.
+- 사건(두 빌드에서 id 가 같다):
+
+| id | API | 위치 | task | 키 |
+|---|---|---|---|---|
+| `bp#16/k0`, `bp#16/k1` | `OS_CountSemCreate` | `app_path/bp/fsw/src/bp_flow.c:132` | `BP:main` | `BP0_tsem`, `BP1_tsem`. `may`, 행 하나씩(`initializer of BP_Throttles[0]`, `[1]`) |
+| `cf#5/k0`, `cf#5/k1` | `OS_CountSemGetIdByName` | `app_path/cf/fsw/src/cf_cfdp.c:993`(수정 뒤 `:1003`) | `CF:main` | 같은 둘. 행 하나씩(`default table image CF.config_table[0]`, `[1]`). activity `on` |
+
+- 관계(키마다 한 행, k0 → k0, k1 → k1):
+
+| 빌드 | 관계 | level | state | match | not_required_because | activity |
+|---|---|---|---|---|---|---|
+| 수정 전 | `bp#16/k0` → `cf#5/k0`, `bp#16/k1` → `cf#5/k1` | required_candidate | created | may | 없음 | on |
+| 수정 뒤 | 같은 둘 | resource_dependency | created | may | `consumer_retries`, `consumer_tests_unmet_code` | on |
+
+- 수정 뒤의 checks: `consumer_on_failure: retries`, `consumer_tests_unmet_codes: [OS_ERR_NAME_NOT_FOUND]`, 키를 첨자로 쓰지 않는 루프 하나(한도 25, `cf_cfdp.c:1001`).
+- 같은 쌍의 다른 행(두 빌드 같다): `bp#16` → `cf#22`(`OS_CountSemTimedWait`, `cf_cfdp_sbintf.c:93`) created·given, `bp#32`(`OS_CountSemGive`, `bp_flow.c:184`) → `cf#22` given. 셋 다 resource_dependency, `consumer_called_again`. BP 자신의 조회 `bp#15`(`bp_flow.c:126`) → `cf#5` 와 `bp#32` → `cf#5` 는 association.
+- 판정: 찾음. 수정 전은 기대와 같다. 수정 뒤는 관계가 같고 등급이 다르다. 도구는 재시도 루프를 읽으면 필수 순서 후보에서 내린다. 재시도가 25 번으로 끝난다는 "재시도 창"의 등급은 도구에 없다.
+
+### R2 (개발 대상)
+
+- 기대: SB 가 자기 앱 ID 를 정함(`cfe_sb_task.c:138`) → ES, EVS task 의 `CFE_SB_CreatePipe`(`cfe_es_task.c:367`, `cfe_evs_task.c:289`) 안에서 보내는 이벤트. 실패를 견디므로 필수 순서가 아니다. ES, EVS 가 SB 보다 먼저 떠서 전제는 부팅마다 충족되지 않는다.
+- 사건: `model:sb_task_init`(비 API 동작, 행위자 CFE_SB, task `CFE_SB:main`, 위치 없음. 모델 근거 `cfe_sb_task.c:137-138`). `es#49+also1`(`CFE_SB_CreatePipe`, `cfe_es_task.c:367`, `CFE_ES:main`). `evs#10+also1`(`cfe_evs_task.c:289`, `CFE_EVS:main`).
+- 관계: `model:sb_task_init` → `es#49+also1`, → `evs#10+also1`. 상태 `app_id_set`, `evs_registered` 마다 한 행, 모두 4 행. 키 `CFE_SB`, match must, level resource_dependency, layer core-core. not_required_because `unmet_pre_tolerated`, `consumer_callers_not_seen`. `provider_starts_consumer`, `provider_runs_before_consumer` 는 false. activity ungated.
+- 판정: 일부 찾음. 관계와 "실패를 견딤"은 기대와 같다. 빠진 것은 "ES, EVS 만 SB 보다 먼저 돌 수 있다"는 것이다(바). 같은 꼴, 같은 checks 의 관계가 TIME(`time#17+also1`, `cfe_time_task.c:186`), TBL(`tbl#19+also1`, `cfe_tbl_task.c:135`)과 앱에도 나온다. `app_id_set` 관계 178 행(사용 쪽 코어 32: ES 7, EVS 7, TBL 4, TIME 14. 앱 146)이 순서로 갈리지 않는다.
+- C1 두 빌드에도 같은 꼴이 있다(`es#47+also1` `cfe_es_task.c:330`, `evs#8+also1` `cfe_evs_task.c:281`, `time#15+also1` `cfe_time_task.c:172`).
+
+### C3 (cFE 6.4.1 사례)
+
+- 기대: SB 와 EVS 가 자기 ID 를 정하는 초기화 → TIME 주 task 의 `CFE_SB_CreatePipe`(6.4.1 `cfe_time_task.c:308`) 안에서 보내는 이벤트. 키는 서비스 안의 필드.
+- v7.0.1 의 비슷한 관계: `model:sb_task_init` → `time#17+also1`(`CFE_SB_CreatePipe`, `cfe_time_task.c:186`, `CFE_TIME:main`). 상태 `app_id_set`, `evs_registered`. resource_dependency, not_required_because `unmet_pre_tolerated`, `consumer_callers_not_seen`. activity ungated.
+- EVS 가 자기 ID 를 정했다는 상태는 모델에 없다. `evs.yaml` 에는 찍기 함수만 있다(가).
+- 판정: 이 대상에 없음(사). 비슷한 관계는 SB 쪽만 나온다. 사례는 6.4.1 빌드로 확인해야 한다(단계 4).
+
+### C5 (cFE 6.4.1 사례)
+
+- 기대: ES 의 앱 생성(6.4.1 `cfe_es_apps.c:649`) → 새 앱 task 의 `CFE_ES_GetAppID`(`cfe_es_api.c:861`). 결함의 창은 ES 안의 원자성이라 보이지 않는다.
+- v7.0.1 의 비슷한 관계: 시작 스크립트 항목 → `CFE_ES_GetAppID` 5 행. 모두 `es_app`/`registered`, must, resource_dependency, layer core-app, activity ungated.
+
+| 제공 | 사용 | 위치 | task | not_required_because |
+|---|---|---|---|---|
+| `startup:16:es_startup_entry`(CS) | `cs#3` | `apps/cs/fsw/src/cs_table_processing.c:626` | 없음("reached only through indirect calls") | `provider_starts_consumer`, `consumer_callers_not_seen` |
+| `startup:9:es_startup_entry`(DS) | `fs#1@DS` | `cfe/modules/fs/fsw/src/cfe_fs_api.c:217`(`CFE_FS_WriteHeader` 안) | `DS:main` | 같음 |
+| `startup:10:es_startup_entry`(FM) | `fs#1@FM` | 같은 줄 | `FM:child:FM_ChildTask` | 같음 |
+| `startup:13:es_startup_entry`(MM) | `fs#1@MM` | 같은 줄 | `MM:main` | 같음 |
+| `startup:17:es_startup_entry`(SBN) | `sbn#18` | `apps/sbn/fsw/src/sbn_app.c:1590` | `SBN:main` | `provider_starts_consumer` |
+
+- 코어 앱에 대한 같은 꼴: `core:CFE_*:es_core_start` → 코어 서비스 안의 `CFE_ES_GetAppID` 10 행.
+- 판정: 이 대상에 없음(사). 비슷한 관계는 나오고, 도구는 "제공 쪽이 사용 쪽 task 를 시작한다"로 필수 순서가 아니라고 한다. 6.4.1 의 창(기록이 다 차기 전에 task 가 돈다)은 이 판정에 들어가지 않는다. `case_applicability.md` 가 예상한 그대로다.
+
+### E01 (개발 대상)
+
+- 기대: 대상 앱·라이브러리의 등록 → CS 의 `CFE_ES_GetAppIDByName`, `CFE_ES_GetLibIDByName`, `CFE_ES_GetModuleInfo`(`cs_compute.c:307`, `:311`, `:317`). 수명: ES 의 재시작·재적재. 이 구성에서는 풀린 앱 이름이 없어야 한다.
+- 사건: `cs#46`(`:307`, `es_app`), `cs#47`(`:311`, `es_lib`), `cs#48`, `cs#48+also0`(`:317`, `es_app`, `es_lib`). task `CS:child:CS_RecomputeAppChildTask`, `CS:main`. 키는 모두 unknown. `why_unknown` 은 "run-time value: table of cs#5: buffer written by (indirect)" 로 시작하고 "unsupported pattern: no default table image named CS.ResAppTbl" 를 담는다.
+- 관계: 제공 없음 → `cs#46`, `cs#47`, `cs#48`, `cs#48+also0`. 4 행, level unknown, state registered.
+- 수명: 모델에는 `es_app_control`(삭제·재시작·재적재, `removes: [running, registered]`)이 있다. 도구는 이것을 사건으로 만들지 않는다(나). 새 ID(세대)는 모델의 `handle.scope` 글에만 있다(가).
+- 판정: 못 찾음(다). "풀린 이름이 없다"는 겉으로 기대와 맞다. 그러나 까닭은 "빈 이미지"가 아니라 "키를 모름"이다.
+
+### E11 (cFE 6.4.1 사례)
+
+- 기대: TIME 과 ES 의 초기화가 전역에 둔 값(세마포어 ID, 포인터) → 플랫폼 타이머 신호 처리기가 부르는 TIME 의 1 Hz 함수(6.4.1 `cfe_time_tone.c:1168`, `:1271`).
+- v7.0.1 의 비슷한 관계(`same_actor.jsonl` 에만):
+  - `time#14`(`OS_BinSemCreate` `TIME_ONEHZ_SEM`, `cfe_time_task.c:150`, `CFE_TIME:main`) → `time#32`(`OS_BinSemGive`, `CFE_TIME_Local1HzISR`, `cfe_time_tone.c:1245`, task `CFE_TIME:callback:CFE_TIME_Local1HzTimerCallback`). `osal_binsem`/`created`, must, resource_dependency, not_required_because `consumer_callers_not_seen`, layer same-app.
+  - `time#32` → `time#37`(`OS_BinSemTake`, `cfe_time_tone.c:1266`, `CFE_TIME:child:CFE_TIME_Local1HzTask`), `given`.
+  - 톤 쪽: `time#13`(`TIME_TONE_SEM`, `cfe_time_task.c:140`) → `time#33`(`OS_BinSemGive`, `CFE_TIME_Tone1HzISR`, `cfe_time_tone.c:1033`). `time#33` 의 task 는 `CFE_TIME:main` 뿐이다. 공개 API `CFE_TIME_ExternalTone`(`cfe_time_api.c:600-605`)에서 오는 경로는 따라가지 않았다(call_paths: "no call site of the function in its module", "the function is called through a pointer").
+- 왜 same_actor 인가: 도구는 콜백을 그 콜백을 건 호출의 행위자 것으로 본다(`tool/resdep/contexts.py` 의 `discover`. task 이름 `<행위자>:callback:<함수>`). v7.0.1 에서는 TIME 이 1 Hz 콜백을 직접 건다(`OS_TimerAdd`, `time#25`, `cfe_time_task.c:315`). 세마포어 생성(`:150`)이 같은 함수에서 그보다 앞이다.
+- TIME 서비스의 상태(`time.yaml`)는 모델에 없다(가). TIME 이 부르는 OSAL 함수는 모델에 있어서 위 관계가 나온다.
+- 판정: 이 대상에 없음(사). 비슷한 관계는 같은 행위자로 묶인다(마). 6.4.1 에서 앱 사이 관계가 되는지는 콜백 소유자 규칙(계획 단계 3 의 PI 결정)과 6.4.1 빌드에 달렸다.
+
+### E08 (개발 대상)
+
+- 기대: 앱의 제어 요청(`CFE_ES_RestartApp` 등) → ES 의 스캔이 처리. 이름은 `CFE_ES_GetAppIDByName` 으로 찾는다(`hs_monitors.c:69`, `:159`). HS 의 감시 테이블은 코어 앱 다섯을 가리키고 동작이 NOACT 라 조회는 꺼짐이어야 한다.
+- 사건: `hs#1/k0`..`k4`(`CFE_ES_GetAppIDByName`, `hs_monitors.c:69`, `HS:main`). 키 `CFE_ES`, `CFE_EVS`, `CFE_TIME`, `CFE_TBL`, `CFE_SB`(may, 행 하나씩). activity off(basis `default table image HS.AppMon_Tbl`). 이름이 빈 27 행은 `rows_without_key.jsonl` 에 있다. `hs#3/k0`..`k4`(`CFE_ES_RestartApp`, `:159`)도 off.
+- 관계:
+  - `core:CFE_<X>:es_core_start` → `hs#1/kN`: `es_app`/`registered`, may, resource_dependency, not_required_because `initial_state_satisfies`, `consumer_called_again`, off. 5 행.
+  - 같은 제공 → `hs#3/kN`: not_required_because `initial_state_satisfies`, `consumer_retries`, `consumer_called_again`, off. 코어 앱의 `CFE_ES_WaitForSystemState` +also0 → `hs#3/kN` 은 `running`.
+  - `es_core_start` → HS 사건 45 행(HS 사건 9 개 × 코어 앱 5). off 40, on 5(`hs#40`, `CFE_ES_GetTaskIDByName`, `hs_cmds.c:148`, `osal_task`/`created`).
+- 빠진 것: 요청 → ES 의 스캔. ES 의 처리는 모델에 `es_app_control` 로 있으나 사건이 되지 않는다(나). 그래서 `hs#3` 에서 ES 로 가는 관계가 없다.
+- 판정: 일부 찾음. 조회 관계와 "이 구성에서 꺼짐"은 기대와 같다. 보고된 결함(잠금 없는 기록 수정)은 어느 쪽이든 관계로 설명되지 않는다.
+
+### E02 (개발 대상)
+
+- 기대: SBN 의 보고 메시지 구독(`sbn_app.c:1473`, `:1481`) → TO_LAB 의 구독 호출이 그 안에서 보내는 구독 보고(`to_lab_app.c:477` → `cfe_sb_api.c:1194`). 보고는 SBN 의 명령으로 켜진다(`sbn_subs.c:45`). 필수 순서가 아니다.
+- 나오는 것:
+  1. 보고 켜짐 → TO_LAB 의 구독: `model:sb_cmd_enable_sub_reporting` → `to_lab#18+also2`(`CFE_SB_SubscribeEx`, `to_lab_app.c:477`, `TO_LAB:main`). `sb_service`/`sub_reporting`, must, resource_dependency, not_required_because `unmet_pre_tolerated`, `consumer_retries`, ungated. 같은 꼴이 구독 호출마다 53 행.
+  2. SBN 의 명령 송신 → SB 의 명령 파이프: `sbn#55`(`CFE_SB_TransmitMsg`, `sbn_subs.c:46`, 키 6158 = `CFE_SB_SUB_RPT_CTRL_MID` 0x180E) → `sb#5+also0/k2`(`CFE_SB_ReceiveBuffer`, `cfe_sb_task.c:104`), `published`. SB 의 구독 `sb#13`(`cfe_sb_task.c:206`) → `sbn#55`, `subscribed`. (`sbn_subs.c:45` 는 명령 코드를 넣는 줄이고 송신은 `:46` 이다.)
+  3. SBN 의 구독: `sbn#50`(2061 = `CFE_SB_ALLSUBS_TLM_MID`, `sbn_app.c:1473`) → `sb#19`(SB 의 이전 구독 보고 송신, `cfe_sb_task.c:1188`), `subscribed`. `sbn#51`(2062 = `CFE_SB_ONESUB_TLM_MID`, `:1481`)은 DS 와의 association 3 행과 same_actor 1 행뿐이다.
+- 빠진 것:
+  - SBN 의 명령 → `sb_cmd_enable_sub_reporting`. 키가 메시지 ID 까지라 명령 코드 `CFE_SB_ENABLE_SUB_REPORTING_CC` 를 가리지 못한다. 모델의 `trigger_message` 를 도구가 읽지 않는다(아).
+  - 보고 송신 → SBN. 보고 송신 `sb#17`(`CFE_SB_TransmitMsg`, `cfe_sb_task.c:670`, 키 2062)에 행위자가 없다. `context_reason`: "core service code not reached from the service's entries (callers in other modules are not followed)"(라). 그래서 TO_LAB task 의 것으로 잡히지 않고 `sbn#51` 과 이어지지 않는다. 모델의 `messages.sb_subscription_report`(`runs_in: caller task`)는 근거 검사에만 쓰인다.
+- 판정: 일부 찾음.
+
+### E05 (개발 대상)
+
+- 기대: 다른 앱들의 상태 전이 → ES → 앱의 `CFE_ES_WaitForStartupSync`. 키 없음. 필수 순서가 아니다.
+- 사건: `cs#17`(`cs_app.c:77`), `hs#12`(`hs_app.c:75`), `sbn#23`(`sbn_app.c:1647`), `to_lab#7`(`to_lab_app.c:67`). `es_system_state`, 키 5(OPERATIONAL), op use. 각 `+also0` 은 자기 `es_app` 을 `running` 으로 바꾼다.
+- 관계: `es_system_state` association 9 행(대기끼리 6, `CFE_ES_WaitForSystemState` 와 3). `+also0` 과 `es_startup_entry` 의 `es_app` association 4 행. resource_dependency 는 없다.
+- unprovided: 4 행. `no_provider`, state `reached`, 키 5, `unmet_pre_tolerated: true`, `consumer_on_failure: ignores`.
+- 까닭: 상태를 올리는 ES 의 동작 `es_main_start`(모든 앱 기록이 RUNNING 이면 5)는 모델에 있으나 사건이 되지 않는다(나).
+- 판정: 연관만.
+
+### E06 (개발 대상, C1)
+
+- 기대: 앱의 `CFE_TIME_RegisterSynchCallback` → TIME 의 1 Hz 통지. 수명: `Unregister`.
+- 출력: 개발 대상과 C1 두 빌드의 어느 앱도 `CFE_TIME_RegisterSynchCallback` 을 부르지 않는다. facts 는 모델 밖 함수의 호출도 적는데(예: `CFE_EVS_SendEvent`), 세 대상 모두 이 이름은 `time` 모듈의 정의에만 나온다. 그 함수 안의 `time#29`(`CFE_ES_GetAppID`, `cfe_time_api.c:625`. C1 `:743`)과 `time#30`(`:664`. C1 `:782`)은 행위자가 없다("no execution context: the key is the calling application, which is not known"). 관계는 제공 없음 → `time#29`, unknown.
+- 판정: 못 찾음. 등록하는 앱이 이 대상에 없다(사). TIME 의 API 도 모델에 없다(가).
+
+### E09 (개발 대상)
+
+- 기대: SAMPLE_APP 의 `CFE_TBL_Register`(`sample_app.c:188`) → CS 의 `CFE_TBL_Share`(`cs_compute.c:222`). 키 `SAMPLE_APP.ExampleTable`. 기본 이미지에서 그 행은 DISABLED.
+- 출력: `sample_app#8`(키 `SAMPLE_APP.ExampleTable`, must)은 same_actor 행만 있다. `cs#45`(`CFE_TBL_Share`, `cs_compute.c:222`, task `CS:child:CS_RecomputeTablesChildTask`, `CS:main`)의 키는 unknown 이다. `why_unknown` 에 "unsupported pattern: no default table image named CS.ResTablesTbl" 등. 관계는 제공 없음 → `cs#45`, unknown, state registered.
+- 판정: 못 찾음(다). CS 공유 키 검출은 PI 가 닫았다(`records/cs-close-20261206/`).
+
+### E07 (개발 대상)
+
+- 기대: 같은 메시지 ID 를 구독한 앱들의 연관. 이 구성에서는 CF 의 입력 메시지 ID 를 구독하는 다른 앱이 없어 아무것도 나오지 않아야 한다.
+- 출력: CF 의 구독 `cf#11/k0`..`k2`(`cf_app.c:243`, 키 6323, 6324, 6325), `cf#23/k0`, `k1`(`cf_cfdp.c:1257`, 6344, 6345). 다른 앱의 구독과 이어진 행이 없다. 이 키의 관계는 SCH_LAB 의 송신과의 것뿐이다(`cf#11/k1` → `sch_lab#4/k8` 등). 구독끼리의 association 은 다른 키에서는 나온다(`CFE_SB_SubscribeEx` 끼리 16 행).
+- 판정: 기대대로 없음.
+
+### E04, E13, E16
+
+- E04(여러 송신 task ↔ SB 의 버퍼 풀): 버퍼 풀 자원 유형이 없다. `sb_service` 행은 모두 `model:sb_task_init`, `model:sb_cmd_enable_sub_reporting` 에서 오는 resource_dependency 이고, 송신자끼리의 연관은 없다. 기대대로 없음.
+- E13(종료 때의 취소 ↔ SB 잠금을 쥔 송신): 잠금은 모델에 없다. 정리 동작 `es_app_cleanup` 은 사건이 되지 않는다. 기대대로 없음.
+- E16(ES 의 task 삭제·모듈 내리기 ↔ 아직 도는 앱 task): `es_app_cleanup` 이 사건이 되지 않고, 모듈의 코드를 실행하는 것은 API 호출이 아니다. 기대대로 없음.
+
+## 같은 앱 안의 사례(대상 밖)
+
+E03, E10, E12, E14, E15 는 같은 행위자 안의 task 사이라 대상 밖이다(`CHARTER.md` 7 절 2). E03 은 지금 도구에서도 같은 행위자다. 기동 문맥의 사건은 CFE_ES 의 task `CFE_ES:startup` 으로 잡힌다.
+
+## 계획 1.1 표와 다른 점
+
+1. C1: "필수 순서 후보"는 수정 전 빌드의 것이다. 수정 뒤 빌드의 같은 관계는 resource_dependency(`consumer_retries`, `consumer_tests_unmet_code`)다. 손 적용 기대("재시도 창이 붙은 후보")와 다르다. 키의 match 는 may 다(두 행의 대안, 행마다 고정).
+2. R2: "찾음"보다 "일부 찾음"이 맞다. 전제가 부팅마다 충족되지 않는다는 것이 없다. 계획도 "빠진 것 1"로 적었다.
+3. C3, C5: 예로 든 "`es_startup_entry` → `CFE_ES_GetAppID` 5 건"은 수가 맞지만 C5 의 비슷한 관계다. 그 가운데 3 건은 앱이 직접 부른 것이 아니라 `CFE_FS_WriteHeader` 안의 호출이고, 5 건 모두 `provider_starts_consumer` 로 필수가 아니다. C3 의 비슷한 관계는 `model:sb_task_init` → `time#17+also1` 이고 EVS 쪽 상태는 모델에 없다.
+4. E11: "TIME 과 콜백 주체가 모델에 없다"는 반만 맞다. TIME 서비스는 없지만 TIME 의 OSAL 호출은 모델에 있다. 콜백 주체 규칙도 도구에 이미 있다(건 쪽의 것). 그래서 v7.0.1 의 비슷한 관계(`time#14` → `time#32`)가 `same_actor.jsonl` 에 나온다.
+5. E08: "찾음"은 조회 관계만이다. 기대한 원인 관계의 "요청 → ES 스캔"은 `es_app_control` 이 사건이 되지 않아 없다. "일부 찾음"이 맞다.
+6. E06: "TIME 이 모델에 없음" 말고 더 앞선 까닭이 있다. 개발 대상과 C1 에는 등록하는 앱이 없다. TIME 을 모델에 넣어도 이 대상에서는 E06 의 관계가 나오지 않는다.
+7. E01: "수명·세대도 모델에 없다"에서 수명은 모델에 있다(`es_app_control`). 도구가 사건으로 만들지 않을 뿐이다. 세대는 모델에 없다.
+8. E05: "연관만"은 맞다. 더할 것: 대기 4 곳이 `unprovided.jsonl` 에 `no_provider` 로 남는다. 상태를 올리는 `es_main_start` 가 사건이 되지 않기 때문이다.
+9. 1 절 머리의 "ES 의 앱 등록, 실행, 삭제·재시작(`es_app_control`)이 모델에 있다"는 맞다. 다만 도구는 `es_app_control` 을 쓰지 않는다. 같은 까닭으로 빠지는 비 API 동작이 13 개다.
+10. 5 절 표의 "원인이 다른 종류인 5 건 중 관계가 나오는 수 1(E08)": E08 과 E02 둘 다 일부만 나온다. 같은 기준이면 다 찾은 것 0, 일부 찾은 것 2 다.
+
+## 다시 만드는 법
+
+`$RESDEP_WORK` 는 저장소 밖의 작업 디렉터리다. 그 아래 `targets/` 에 세 대상의 bitcode 디렉터리가 있어야 한다(`tool/scripts/fetch_target.sh`, `fetch_target_c1.sh`, `build_bitcode.py`).
+저장소 뿌리에서:
+
+```sh
+export PYTHONDONTWRITEBYTECODE=1 RESDEP_WORK=<작업 디렉터리>
+# 개발 대상
+RESDEP_OUT=$RESDEP_WORK/run/dev research/cfs_resdep/tool/scripts/run_dev.sh --no-tests
+# C1 두 빌드
+for b in pre post; do
+  RESDEP_TARGET=$RESDEP_WORK/targets/c1-bpxfer-$b-1df262a-tx RESDEP_OUT=$RESDEP_WORK/run/c1-$b \
+    research/cfs_resdep/tool/scripts/run_dev.sh --no-tests
+done
+sha256sum $RESDEP_WORK/run/*/pipeline/{events,relations,same_actor,unprovided}.jsonl
+```
+
+이 문서의 행을 찾는 법(예):
+
+```sh
+P=$RESDEP_WORK/run/dev/pipeline
+grep -F '"id": "es#49+also1"' $P/events.jsonl
+grep -F '"consumer": "es#49+also1"' $P/relations.jsonl
+grep -F '"consumer": "time#32"' $P/same_actor.jsonl
+grep -F '"consumer": "to_lab#7"' $P/unprovided.jsonl
+python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["non_api_ops_skipped"])' $P/unresolved.json
+```
+
+기대하는 sha256(`records/cs-close-20261206/` 과 같다):
+
+| 대상 | 파일 | sha256 |
+|---|---|---|
+| dev | events.jsonl | `11baafe27a8fd8fd159380ae1ee25f44b5479c067eb4b2c9fcb10ffdd8400075` |
+| dev | relations.jsonl | `d813a6bfbf514cd43aee5da17151dab1a03bad41126257d16bfb0084eeb04aae` |
+| dev | same_actor.jsonl | `526b5f3a1c451f2e4047515f0fc712a424ebb6f25581a797e563012d86378990` |
+| dev | unprovided.jsonl | `188000a813d3bd623ddd38b100a54bbc9c92341dc122c150f7538a8a09d94078` |
+| c1-pre | events.jsonl | `3701d7945fdd74ab4b38d6652d36d428ec94196b9599faa781dc25058c91ef21` |
+| c1-pre | relations.jsonl | `15e4e1fc53d87830350257d81a7a768cbd672fe715a5f9b68e22a5ed41cd01da` |
+| c1-pre | same_actor.jsonl | `34b54fb62f6bc6f28ea2703255f0c3295739cec0f66ea8f24419b85ee0f77cca` |
+| c1-pre | unprovided.jsonl | `7acdb0d87549b96b32a6820882be8ec1c7f693177498b6129d1e4086a869391d` |
+| c1-post | events.jsonl | `5ed1c3ed8f0c0440d24dfccf8b9f1c240a1e471ba1feceedeb9d0d4ff1f5c36b` |
+| c1-post | relations.jsonl | `e7801930e9ffc1df4ddb01472f64aa73b6557d08a0e0cc0749971d73ff6e6e56` |
+| c1-post | same_actor.jsonl | `02f14a01d0802c5c8bf61e814eddc9be2a283ed6e3833724e7541804593b669b` |
+| c1-post | unprovided.jsonl | `84b5730590d0c103a202b6717570a913ba952f643eb9e5caf52188821f305c59` |

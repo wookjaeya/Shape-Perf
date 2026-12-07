@@ -25,6 +25,13 @@ Checks (standard library + PyYAML only):
     as a pointer to const; `field.offset` and `field.bytes` are the place of `field.member` in the structure of
     the cited header range (members before it: arrays of uint8), `size_offset` is the value of the macro
     `size_offset_macro` defined in a cited line, and a cited line refuses a size above (field_max + that macro)
+  - start-up order (docs/design.md 3.13): `sequence` items name non_api_ops of the model and an `order_from` of
+    the vocabulary, or a step of the same operation; every step that is a mapping (not a step told in words) has
+    key, when and evidence, and a key
+    {from_steps: key} needs steps; `start_order` has evidence, `next_after` is created, returned or a declared
+    state of a resource type, `early_init` is first; every `performed_in` function is defined in a cited .c range;
+    `initial_state.holds_from` names an operation and one of its step keys and has evidence; `post_if[].if_arg`
+    names an argument of the API and gives integer ranges per kind of application
 With --fix-codes the `codes:` block (the last top-level section of each file) is rewritten from the headers.
 """
 import os
@@ -203,6 +210,125 @@ def check_named_in_evidence(tree, doc, f, errors):
     for section, body in doc.items():
         if section != "codes":
             visit(body, "/" + section, "")
+
+
+ORDER_FROM = {"core object table", "startup script"}
+NEXT_AFTER = {"created", "returned"}
+EARLY_INIT = {"first"}
+APP_KINDS = {"core", "app"}
+
+
+def check_start_order(tree, docs, types, errors):
+    """The start-up order fields (docs/design.md 3.13). The order of the core object table and of the startup
+    script is build configuration: the model only names where it comes from (order_from)."""
+    ops = {}
+    for f, doc in docs.items():
+        for tname, t in (doc.get("resource_types") or {}).items():
+            for name, op in (t.get("non_api_ops") or {}).items():
+                ops[name] = (f, tname, op)
+
+    def cited_defines(spec, name):
+        for ev in (spec.get("evidence") or []) if isinstance(spec, dict) else []:
+            m = EVID.match(ev) if isinstance(ev, str) else None
+            lines = tree.lines(m.group(1)) if m and m.group(1).endswith(".c") else None
+            if lines is not None:
+                a, b = int(m.group(2)), int(m.group(3) or m.group(2))
+                if b <= len(lines) and defines_function(tree, m.group(1), a, b, name):
+                    return True
+        return False
+
+    for name, (f, tname, op) in sorted(ops.items()):
+        where = "%s/non_api_ops/%s" % (f, name)
+        steps = op.get("steps")
+        keys = []
+        if steps is not None:
+            if not isinstance(steps, list) or not steps:
+                errors.append("%s: steps must be a non-empty list" % where)
+                steps = []
+            for i, st in enumerate(steps):
+                if isinstance(st, str):
+                    continue  # a step told in words (what the operation does, in order)
+                if not isinstance(st, dict) or "key" not in st or "when" not in st or "evidence" not in st:
+                    errors.append("%s: steps[%d] needs key, when and evidence" % (where, i))
+                    continue
+                keys.append(st["key"])
+            if len(set(map(str, keys))) != len(keys):
+                errors.append("%s: step keys repeat" % where)
+        key = op.get("key")
+        if isinstance(key, dict) and "from_steps" in key and (key["from_steps"] != "key" or not keys):
+            errors.append("%s: key {from_steps: key} needs steps with keys" % where)
+        seq = op.get("sequence")
+        if seq is not None:
+            if not isinstance(seq, list) or not seq:
+                errors.append("%s: sequence must be a non-empty list" % where)
+                seq = []
+            for i, item in enumerate(seq):
+                w = "%s: sequence[%d]" % (where, i)
+                if not isinstance(item, dict):
+                    errors.append("%s must be a mapping" % w)
+                elif "step" in item:
+                    if item["step"] not in keys or len(item) != 1:
+                        errors.append("%s: step %r is not a step key of this operation" % (w, item["step"]))
+                else:
+                    names = item.get("ops")
+                    if not isinstance(names, list) or not names or any(n not in ops for n in names):
+                        errors.append("%s: ops must list non_api_ops of the model" % w)
+                    if item.get("order_from") not in ORDER_FROM:
+                        errors.append("%s: order_from %r not in %s" % (w, item.get("order_from"), sorted(ORDER_FROM)))
+        so = op.get("start_order")
+        if so is not None:
+            w = "%s: start_order" % where
+            if not isinstance(so, dict) or "evidence" not in so:
+                errors.append("%s needs evidence" % w)
+                so = so if isinstance(so, dict) else {}
+            na = so.get("next_after")
+            if isinstance(na, dict):
+                rt = types.get(na.get("resource"))
+                if rt is None or na.get("state") not in (rt[1].get("states") or []):
+                    errors.append("%s: next_after names no declared state of a resource type" % w)
+            elif na not in NEXT_AFTER:
+                errors.append("%s: next_after %r is not %s or {resource, state}" % (w, na, sorted(NEXT_AFTER)))
+            if "early_init" in so and so["early_init"] not in EARLY_INIT:
+                errors.append("%s: early_init %r not in %s" % (w, so["early_init"], sorted(EARLY_INIT)))
+        pin = op.get("performed_in")
+        if pin is not None:
+            for spec in pin if isinstance(pin, list) else [pin]:
+                fn = spec.get("function") if isinstance(spec, dict) else None
+                if not isinstance(fn, str) or not cited_defines(spec, fn):
+                    errors.append("%s: performed_in %r: no cited .c range contains the definition" % (where, fn))
+
+    for tname, (f, t) in sorted(types.items()):
+        hf = (t.get("initial_state") or {}).get("holds_from")
+        if hf is None:
+            continue
+        w = "%s/resource_types/%s: initial_state.holds_from" % (f, tname)
+        op = ops.get(hf.get("op")) if isinstance(hf, dict) else None
+        if op is None or "evidence" not in hf:
+            errors.append("%s needs op (a non_api_op) and evidence" % w)
+            continue
+        if hf.get("step") not in [st.get("key") for st in op[2].get("steps") or [] if isinstance(st, dict)]:
+            errors.append("%s: step %r is not a step of %s" % (w, hf.get("step"), hf.get("op")))
+
+    for f, doc in docs.items():
+        for name, api in (doc.get("apis") or {}).items():
+            idx = [a.get("index") for a in api.get("args") or [] if isinstance(a, dict)]
+            for owner, spec in [("", api)] + [("also[%d] " % i, al) for i, al in enumerate(api.get("also") or [])]:
+                for j, pi in enumerate((spec.get("post_if") or []) if isinstance(spec, dict) else []):
+                    ia = pi.get("if_arg") if isinstance(pi, dict) else None
+                    if ia is None:
+                        continue
+                    w = "%s/apis/%s: %spost_if[%d].if_arg" % (f, name, owner, j)
+                    if not isinstance(ia, dict) or ia.get("index") not in idx:
+                        errors.append("%s: index must name an argument of the API" % w)
+                        continue
+                    kinds = [k for k in ia if k != "index"]
+                    if not kinds or any(k not in APP_KINDS for k in kinds):
+                        errors.append("%s: ranges must be given per kind %s" % (w, sorted(APP_KINDS)))
+                    for k in kinds:
+                        r = ia[k]
+                        if not isinstance(r, dict) or type(r.get("min")) is not int or \
+                                ("max" in r and (type(r["max"]) is not int or r["max"] < r["min"])):
+                            errors.append("%s: %s needs an integer min and an integer max not below it" % (w, k))
 
 
 def main():
@@ -495,6 +621,8 @@ def main():
         check_named_in_evidence(tree, doc, f, errors)
         stats[f] = {"apis": len(apis), "resource_types": len(doc.get("resource_types") or {}),
                     "evidence_strings": n_ev, "codes": len(codes)}
+
+    check_start_order(tree, docs, types, errors)
 
     for f in files:
         if f in stats:

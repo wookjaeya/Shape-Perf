@@ -286,6 +286,7 @@ resource_types:
         key: CFE_SB
         op: update
         post: [app_id_set, evs_registered]
+        performed_in: {function: CFE_SB_AppInit, evidence: ["cfe/modules/sb/fsw/src/cfe_sb_task.c:130-160"]}
         evidence:
           - "cfe/modules/sb/fsw/src/cfe_sb_task.c:70-122"
           - "cfe/modules/sb/fsw/src/cfe_sb_task.c:130-160"
@@ -300,6 +301,7 @@ resource_types:
         key: CFE_SB
         op: control
         post: [sub_reporting]
+        performed_in: {function: CFE_SB_EnableSubReportingCmd, evidence: ["cfe/modules/sb/fsw/src/cfe_sb_task.c:294-298"]}
         evidence:
           - "cfe/modules/sb/fsw/src/cfe_sb_dispatch.c:93-98"
           - "cfe/modules/sb/fsw/src/cfe_sb_dispatch.c:232-236"
@@ -317,6 +319,7 @@ resource_types:
         key: CFE_SB
         op: control
         removes: [sub_reporting]
+        performed_in: {function: CFE_SB_DisableSubReportingCmd, evidence: ["cfe/modules/sb/fsw/src/cfe_sb_task.c:306-310"]}
         evidence:
           - "cfe/modules/sb/fsw/src/cfe_sb_dispatch.c:100-105"
           - "cfe/modules/sb/fsw/src/cfe_sb_dispatch.c:232-236"

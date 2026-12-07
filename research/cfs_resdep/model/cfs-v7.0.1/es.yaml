@@ -64,6 +64,27 @@
 #   initial_state.instances     [{key, states, evidence}]: resources that exist before any application acts
 #   removal_condition           when a removal named in removed_by takes effect
 #   *_notes                     free text that qualifies the field of the same stem (args_notes, success_notes, ...)
+# Start-up order (docs/design.md 3.13). The rules are model data; the order of the core object table and of the
+# startup script is build configuration and is read by the tool, never written here:
+#   non_api_ops.<op>.sequence   (es_main_start) program order of the start-up context: items {ops: [op...],
+#                               order_from: core object table | startup script} (one action per row or entry, in
+#                               the order the build gives) and {step: K} (the step of this operation with key K)
+#   non_api_ops.<op>.steps[]    key, when, evidence of each step of an operation that has steps; key
+#                               {from_steps: key} makes one event per step
+#   non_api_ops.<op>.start_order  how one action of the sequence ends before the next one starts: next_after
+#                               {resource, state} (the next action waits until the task the action started holds
+#                               that state for its own key; on_timeout says what happens otherwise), created (the
+#                               next action follows as soon as the task exists), returned (the function of the
+#                               action returns first); early_init: first (every EarlyInit of the table runs, in
+#                               table order, before the first main task is created)
+#   non_api_ops.<op>.performed_in  {function, evidence} or a list of them: the function that carries out an
+#                               operation that runs in a service task; the tool places the operation where that
+#                               function runs in the task
+#   initial_state.holds_from    {op, step}: the instances hold for code that starts after that step; earlier code
+#                               does not see them (their states come from the operations that create them)
+#   post_if[].if_arg            {index, core: {min, max}, app: {min, max}}: the state is created only when argument
+#                               `index` is in the range given for the kind of the calling application (no max: no
+#                               upper bound)
 #   codes.<c>                   value, hex, alias_of (another code name with the same value)
 # A key argument has `normalize` when the argument is the name or ID itself. It has `via` and no `normalize` when
 # the key is reached through a handle or a memory location: the key is then the key of the resource addressed by
@@ -135,6 +156,15 @@ resource_types:
         - "cfe/modules/es/fsw/src/cfe_es_start.c:775-847"
         - "cfe/modules/es/fsw/src/cfe_es_start.c:185-201"
         - "cfe/cmake/target/src/target_config.c:260"
+      holds_from:
+        op: es_main_start
+        step: 3
+        notes: >-
+          all instances exist from step 3 (CORE_READY) on. Code that runs earlier (the initialisation of a core
+          application) sees only the records of the core applications started before it; those come from the
+          es_core_start events of their rows.
+        evidence:
+          - "cfe/modules/es/fsw/src/cfe_es_start.c:188-194"
     non_api_ops:
       es_core_start:
         what: creation of the application records and main tasks of the core applications
@@ -150,6 +180,17 @@ resource_types:
           started one at a time in the order of the core object table; ES waits until the application just started
           is RUNNING before it starts the next one, and stops the system when that does not happen within
           CFE_PLATFORM_CORE_MAX_STARTUP_MSEC. The order of the table is build configuration.
+        start_order:
+          early_init: first
+          next_after: {resource: es_app, state: running}
+          next_after_notes: >-
+            the wait counts every application record in use whose state is below RUNNING, so the next row is
+            started only after every core application started so far is RUNNING
+          on_timeout: the system is stopped with CFE_PSP_Panic
+          evidence:
+            - "cfe/modules/es/fsw/src/cfe_es_start.c:751-773"
+            - "cfe/modules/es/fsw/src/cfe_es_start.c:775-847"
+            - "cfe/modules/es/fsw/src/cfe_es_start.c:860-918"
         also:
           - {resource: osal_task, op: create, key: {core_entry_field: Name}, post: [created]}
         evidence:
@@ -175,6 +216,12 @@ resource_types:
           module, creates the main task and goes on to the next entry at once; it does not wait for the
           application to initialise. The new task calls its entry function only after a delay of
           CFE_PLATFORM_ES_STARTUP_SYNC_POLL_MSEC and once its task record is complete.
+        start_order:
+          next_after: created
+          evidence:
+            - "cfe/modules/es/fsw/src/cfe_es_apps.c:313"
+            - "cfe/modules/es/fsw/src/cfe_es_apps.c:427"
+            - "cfe/modules/es/fsw/src/cfe_es_apps.c:876-902"
         also:
           - resource: osal_task
             op: create
@@ -201,6 +248,7 @@ resource_types:
         pre_absent: [registered]
         post: [registered]
         notes: uses the same creation function as es_startup_entry
+        performed_in: {function: CFE_ES_StartAppCmd, evidence: ["cfe/modules/es/fsw/src/cfe_es_task.c:676-792"]}
         evidence:
           - "cfe/modules/es/fsw/src/cfe_es_task.c:676-792"
           - "cfe/modules/es/fsw/src/cfe_es_apps.c:733-902"
@@ -219,6 +267,7 @@ resource_types:
         post_if:
           - {state: registered, when: "the request is a restart or a reload: the application is created again with the same name, the saved start parameters and a new application ID"}
         calls: [es_app_cleanup]
+        performed_in: {function: CFE_ES_ProcessControlRequest, evidence: ["cfe/modules/es/fsw/src/cfe_es_apps.c:1183-1258"]}
         evidence:
           - "cfe/modules/es/fsw/src/cfe_es_backgroundtask.c:74-79"
           - "cfe/modules/es/fsw/src/cfe_es_backgroundtask.c:126-193"
@@ -238,6 +287,7 @@ resource_types:
           - "every task of the application is deleted, child tasks first; before a task is deleted, every OSAL object that the task created is deleted (tasks, queues, binary and counting semaphores, mutexes, timers, open files, modules)"
           - "the memory pools of the application are deleted and its module is unloaded"
           - "the task records and the application record are freed"
+        performed_in: {function: CFE_ES_CleanUpApp, evidence: ["cfe/modules/es/fsw/src/cfe_es_apps.c:1407-1640"]}
         evidence:
           - "cfe/modules/es/fsw/src/cfe_es_apps.c:1407-1640"
           - "cfe/modules/es/fsw/src/cfe_es_apps.c:1664-1734"
@@ -295,6 +345,11 @@ resource_types:
             the initialisation function of the library is called directly in the start-up context, with the
             library ID, and returns before the next startup-script entry is read. The library record is kept only
             when the function returns CFE_SUCCESS.
+        start_order:
+          next_after: returned
+          evidence:
+            - "cfe/modules/es/fsw/src/cfe_es_apps.c:313"
+            - "cfe/modules/es/fsw/src/cfe_es_apps.c:1010-1020"
         evidence:
           - "cfe/modules/es/fsw/src/cfe_es_apps.c:429-437"
           - "cfe/modules/es/fsw/src/cfe_es_apps.c:910-1055"
@@ -324,24 +379,42 @@ resource_types:
       note: the state is CORE_READY when the first startup-script entry is processed
       evidence:
         - "cfe/modules/es/fsw/src/cfe_es_start.c:185-201"
+      holds_from:
+        op: es_main_start
+        step: 3
+        notes: the core applications run their initialisation and start their wait before this step
+        evidence:
+          - "cfe/modules/es/fsw/src/cfe_es_start.c:183-194"
     non_api_ops:
       es_main_start:
         what: the start-up sequence that raises the system state
         actor: CFE_ES
         runs_in: the start-up context that executes CFE_ES_Main (not a task of an application)
         trigger: core start-up
+        key: {from_steps: key}
         op: update
         post: [reached]
         steps:
-          - {key: 3, when: "all core applications have been started (es_core_start)"}
-          - {key: 4, when: "all startup-script entries have been processed and every application record in use has a state of LATE_INIT or above, or CFE_PLATFORM_ES_STARTUP_SCRIPT_TIMEOUT_MSEC has passed"}
-          - {key: 5, when: "every application record in use is RUNNING or above, or CFE_PLATFORM_ES_STARTUP_SCRIPT_TIMEOUT_MSEC has passed since key 4 was reached"}
+          - {key: 3, when: "all core applications have been started (es_core_start)", evidence: ["cfe/modules/es/fsw/src/cfe_es_start.c:188-194"]}
+          - {key: 4, when: "all startup-script entries have been processed and every application record in use has a state of LATE_INIT or above, or CFE_PLATFORM_ES_STARTUP_SCRIPT_TIMEOUT_MSEC has passed", evidence: ["cfe/modules/es/fsw/src/cfe_es_start.c:201-216"]}
+          - {key: 5, when: "every application record in use is RUNNING or above, or CFE_PLATFORM_ES_STARTUP_SCRIPT_TIMEOUT_MSEC has passed since key 4 was reached", evidence: ["cfe/modules/es/fsw/src/cfe_es_start.c:218-234"]}
+        sequence:
+          - {ops: [es_core_start], order_from: core object table}
+          - {step: 3}
+          - {ops: [es_startup_entry, es_startup_lib_entry], order_from: startup script}
+          - {step: 4}
+          - {step: 5}
+        sequence_notes: >-
+          CFE_ES_Main creates the core objects, sets CORE_READY, processes the startup script line by line and then
+          raises the state twice. The two waits before steps 4 and 5 end at a timeout as well; the order of the
+          steps does not depend on them.
         notes: >-
           An application reaches LATE_INIT by a wait for system state APPS_INIT or above, and RUNNING as described
           for state `running` of es_app. The records are polled every CFE_PLATFORM_ES_STARTUP_SYNC_POLL_MSEC.
         evidence:
           - "cfe/modules/es/fsw/src/cfe_es_start.c:183-234"
           - "cfe/modules/es/fsw/src/cfe_es_start.c:860-918"
+          - "cfe/modules/es/fsw/src/cfe_es_apps.c:222-326"
 
   cds:
     key: "{app}.{name}"
@@ -419,6 +492,9 @@ resource_types:
             pre_absent: [registered]
             notes: the block is deleted only when no application with that name is registered; otherwise the status is CFE_ES_CDS_OWNER_ACTIVE_ERR
             evidence: ["cfe/modules/es/fsw/src/cfe_es_cds.c:871-920"]
+        performed_in:
+          - {function: CFE_ES_DeleteCDSCmd, evidence: ["cfe/modules/es/fsw/src/cfe_es_task.c:1667-1725"]}
+          - {function: CFE_TBL_DeleteCDSCmd, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:972-1071"]}
         evidence:
           - "cfe/modules/es/fsw/src/cfe_es_cds.c:840-938"
           - "cfe/modules/es/fsw/src/cfe_es_task.c:1667-1725"
@@ -848,7 +924,10 @@ apis:
         op: update
         key: {caller: true}
         post_if:
-          - {state: running, when: "argument 0 is CFE_ES_SystemState_OPERATIONAL (5) or above; for a core application CFE_ES_SystemState_CORE_READY (3) or above"}
+          - {state: running, when: "argument 0 is CFE_ES_SystemState_OPERATIONAL (5) or above; for a core application CFE_ES_SystemState_CORE_READY (3) or above", if_arg: {index: 0, core: {min: 3}, app: {min: 5, max: 5}}}
+        post_if_notes: >-
+          if_arg is exact: for an application that is not a core application, argument 6 (SHUTDOWN) or above gives
+          the state STOPPED, not RUNNING
         notes: >-
           before waiting, the call raises the state of the calling application to the state implied by argument 0
           (APPS_INIT implies LATE_INIT, OPERATIONAL implies RUNNING), so that the application does not wait for itself

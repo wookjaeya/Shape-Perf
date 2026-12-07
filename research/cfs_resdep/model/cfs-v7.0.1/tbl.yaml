@@ -194,6 +194,7 @@ resource_types:
           registered: {returns: CFE_TBL_ERR_INVALID_NAME, events: [CFE_TBL_NO_SUCH_TABLE_ERR_EID], counters: [command error counter], tolerated: false}
         post: [load_in_progress]
         notes: the table contents change only after tbl_cmd_activate and a CFE_TBL_Update or CFE_TBL_Manage by the owner
+        performed_in: {function: CFE_TBL_LoadCmd, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:392-477"]}
         evidence:
           - "cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:392-477"
           - "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:228-248"
@@ -208,6 +209,7 @@ resource_types:
         post: []
         side_effects:
           - {kind: transmit, message: tbl_manage_notification, when: the owner enabled it with CFE_TBL_NotifyByMessage}
+        performed_in: {function: CFE_TBL_ActivateCmd, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:618-662"]}
         evidence:
           - "cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:618-662"
           - "cfe/modules/tbl/fsw/src/cfe_tbl_loadbuff.c:524-558"
@@ -225,6 +227,7 @@ resource_types:
           (CFE_TBL_Validate or CFE_TBL_Manage); without one the buffer is marked valid at once
         side_effects:
           - {kind: transmit, message: tbl_manage_notification, when: a pending request was created and the owner enabled notification}
+        performed_in: {function: CFE_TBL_ValidateCmd, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:553-610"]}
         evidence:
           - "cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:553-610"
           - "cfe/modules/tbl/fsw/src/cfe_tbl_valresult.c:142-211"
@@ -238,6 +241,7 @@ resource_types:
         pre: [registered]
         post: []
         removes: [load_in_progress]
+        performed_in: {function: CFE_TBL_AbortLoadCmd, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:1079-1127"]}
         evidence:
           - "cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:1079-1127"
           - "cfe/modules/tbl/fsw/src/cfe_tbl_load.c:747-756"
@@ -252,6 +256,7 @@ resource_types:
         post: []
         side_effects:
           - {kind: transmit, message: tbl_manage_notification, when: the owner enabled it with CFE_TBL_NotifyByMessage}
+        performed_in: {function: CFE_TBL_DumpCmd, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:485-545"]}
         evidence:
           - "cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:485-545"
           - "cfe/modules/tbl/fsw/src/cfe_tbl_dump.c:264-324"
@@ -320,6 +325,10 @@ resource_types:
         key: CFE_TBL
         op: update
         post: [app_id_set, evs_registered]
+        performed_in:
+          function: CFE_TBL_TaskInit
+          notes: the application ID is stored by CFE_TBL_InitData, which CFE_TBL_TaskInit calls
+          evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_task.c:111-185"]
         evidence:
           - "cfe/modules/tbl/fsw/src/cfe_tbl_task.c:51-66"
           - "cfe/modules/tbl/fsw/src/cfe_tbl_task.c:111-124"

@@ -353,7 +353,7 @@ class StartOrder:
         of an API that starts a task or registers a callback (model fn_args), the TaskMain of the row of the core
         object table of that core service, the Init slot of the platform module's API structure. The start of such a
         root is placed already (its action, or its creating call with no end), and every call through such an address
-        is that start (cfe_es_apps.c:566/639 CFE_ES_TaskEntryPoint calls the entry kept in the task record;
+        is that start (cfe_es_apps.c:588-601,613-639 CFE_ES_TaskEntryPoint calls the entry kept in the task record;
         cfe_psp_module.c:94-104 CFE_PSP_ModuleInitList calls the Init slot). A function whose address is also taken
         anywhere else (another global's initializer, another call argument) is not excluded. The resolved target of an
         indirect call is a read of an address taken at one of these places, not a place of its own (count

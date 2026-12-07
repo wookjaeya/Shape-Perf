@@ -650,6 +650,21 @@ class UnfollowedIndirectCallTest(unittest.TestCase):
         self.assertEqual(self.check(out, "model:svc_task_init", "a#init"), "may_run_before")
         self.assertEqual(counts(out)["earliest_unfollowed_indirect_call"], 7)
 
+    def test_the_indirect_call_of_a_child_starts_with_the_task_that_creates_it(self):
+        # the only unfollowed indirect call is in a child task that CFE_A creates in its initialisation: no such call
+        # runs before CFE_A's start (11), and the consumer in address-taken code reached from CFE_A's loop keeps 11
+        c = build()
+        a = mod(c, "a")
+        a.fn("A_Child").fn("A_Cb")
+        a.api("A_Init", "CHILD", {0: FN("A_Child")}, id="a#spawn")
+        a.call("A_Child", None, indirect=True)
+        a.call("A_Loop", "A_Cb")
+        a.api("A_Cb", "USE_SVC", {}, id="a#cb")
+        a.glob("A_CBTAB", STRUCT(FN("A_Cb")), constant=True)
+        out = run(c)
+        self.assertEqual(counts(out)["earliest_unfollowed_indirect_call"], 11)
+        self.assertEqual(ev(out, "a#cb")["start_position"]["from"], 11)
+
     def test_without_the_address_the_provider_keeps_its_end(self):
         out = self.build("es_loop")
         self.assertEqual(self.check(out, "model:svc_task_init", "a#init"), "always_after")

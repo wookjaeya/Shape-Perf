@@ -722,13 +722,23 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
 - 일이 띄운 task 는 그 일 안에서 시작한다(시각 2i+1). 틈(2i+2)이 아니다. ES 는 task 를 만든 뒤에야 앱 기록을 끝낸다(`AppRecordSetUsed`, `cfe_es_apps.c:848-869`, `cfe_es_start.c:800-818`). 새 task 는 자기 task 기록만 보고 기다린다(`cfe_es_apps.c:575-582`). 그래서 그 일의 효과는 그 task 의 코드보다 먼저라고 하지 않는다. 앞 일의 효과는 먼저다.
 - 코어 앱의 주 task: 진입 함수에서 자기 앱의 `next_after` 상태(RUNNING)를 만드는 첫 호출을 찾는다(모델의 `post`, `post_if` 와 `if_arg`). 그 호출보다 앞의 호출 지점에서 닿는 코드는 `[2c+1, 2c+1]` 이다. 다음 일 전에 끝난다. 뒤의 지점에서 닿는 코드는 `[2c+1, null]` 이다. 양쪽에서 닿으면 합친다.
 - 나누는 호출 자신: 그 상태를 만드는 효과만 앞쪽 `[2c+1, 2c+1]` 이다. 나머지 효과는 양쪽 `[2c+1, null]` 이다. `CFE_ES_WaitForSystemState` 는 RUNNING 을 먼저 올리고 그 뒤에 단계를 기다린다(`cfe_es_api.c:528-576`, `584-607`). 기다림은 다음 일 뒤에도 이어질 수 있다. 수는 `split_call_events_on_both_sides`.
-- 앞쪽에만 닿는 코드라도, 뒤쪽에 그래프가 따라가지 않는 간접 호출이 있고 그 코드가 주소가 잡힌 함수에서 닿으면 양쪽에 놓는다(주 task 의 진입 함수는 셈에서 뺀다. ES 만 그것을 task 로 띄운다). 수는 `init_only_opened_by_indirect_calls`, 목록은 `contexts.json` 의 `start_order.init_only_opened`.
+- 그래프가 따라가지 않는 간접 호출은 주소가 잡힌 어느 함수든 부를 수 있다. 그래서 주소가 잡힌 함수에서 닿는 코드는, 그런 간접 호출이 가장 일찍 돌 수 있는 때부터 끝 없이 놓는다(아래 "위치를 넓히는 규칙"). 같은 task 의 뒤쪽만이 아니라 모든 task 와 행위자 없는 코드의 간접 호출을 본다.
 - 그 호출이 없거나, 조건이나 루프 안에 있거나, 인자가 상수가 아니거나, 앞에서 닿는 코드에 RUNNING 을 만들 수 있는 호출이 있으면 나누지 않는다. task 전체가 `[2c+1, null]` 이고 `split_missed` 에 센다.
 - 앱의 주 task: `[2a+1, null]`(a 는 그 줄의 일). 앱 모듈의 코드인데 어느 task 도 닿지 않은 것도 같다. 모듈이 그 줄에서 적재되기 때문이다.
 - 라이브러리 초기화: 그 줄의 일 `[2a+1, 2a+1]`.
-- 자식 task 와 콜백: 만든 호출이 있는 곳의 `from` 부터, 끝이 없다. 만든 함수를 어느 task 도 닿지 않는 코드(기동 문맥의 코드 등)도 부르면, 그 코드가 놓일 수 있는 가장 이른 곳부터다. 앱 모듈의 코드면 그 줄의 일, 그 밖이면 기동 차례의 첫 일이다. 수는 `created_also_from_code_without_actor`(사건 수).
+- 자식 task 와 콜백: 만든 호출이 있는 곳의 `from` 부터, 끝이 없다. 만든 함수에는 아래 두 규칙을 똑같이 쓴다(수 `created_also_from_code_without_actor`, `created_also_by_unfollowed_indirect_calls`).
 - 비 API 동작: `performed_in` 함수가 그 행위자의 task 에서 놓인 곳. 없으면 모른다.
 - 행위자를 모르는 코드: 모른다(`why_unknown`).
+
+위치를 넓히는 규칙(검증 2 회차에서 찾음: 전에는 각 규칙을 그것을 찾게 한 경우에만 썼다).
+
+- 행위자 없는 코드: 사건의 함수를 어느 task 도 닿지 않는 코드도 직접 호출로 부르면(호출한 쪽을 거슬러 모두 본다), 그 사건은 그 코드의 가장 이른 때부터 끝 없이 돌 수 있다. 앱 모듈의 코드면 그 줄의 일, 플랫폼 모듈의 코드(PSP 의 시작 함수)면 첫 일(플랫폼 기동), 그 밖이면 기동 차례의 첫 일이다. 모든 사건(API 사건, `performed_in` 의 함수)에 쓴다. 수는 `events_also_reached_from_code_without_actor`.
+  - 행위자 없는 코드에는 다른 모듈에서 불리는 코어 API 의 구현도 든다(그 호출은 따라가지 않는다). 예: `EVS_GetCurrentContext` 를 `CFE_EVS_SendTimedEvent` 도 부른다. 그래서 EVS 초기화의 그 사건은 끝이 없어진다. 보수적인 쪽이다.
+- 따라가지 않는 간접 호출: 사건의 함수가 주소가 잡힌 함수에서 닿으면, 그런 호출이 가장 일찍 돌 수 있는 때부터 끝 없이 돌 수 있다. 그때는 그런 호출이 있는 함수에 닿는 task 의 시작(자식 task 와 콜백은 만든 task 의 시작)과 행위자 없는 코드의 위 하한 가운데 가장 이른 것이다(`earliest_unfollowed_indirect_call`). 수는 `events_opened_by_unfollowed_indirect_calls`, 목록은 `contexts.json` 의 `start_order.opened_by_unfollowed_indirect_calls`.
+  - 빼는 간접 호출: 대상을 빌드에서 읽은 호출. 코어 시작 함수가 행의 `EarlyInit` 칸을 부르는 호출(`configuration.core_order.sites`)과 PSP 가 모듈의 `Init` 칸을 부르는 호출(플랫폼 진입의 `dispatch_site`, `cfe_psp_module.c:94-104`)이다. 읽은 함수만 부른다. 수는 `read_dispatch_sites`.
+  - 빼는 진입 함수: 주소가 잡힌 곳이 모두 도구가 그 뿌리의 시작으로 읽은 곳인 뿌리의 진입 함수. 그곳은 task 를 띄우거나 콜백을 등록하는 API 의 함수 인자(모델 `fn_args`), 그 코어 서비스의 행(`TaskMain`), 플랫폼 모듈의 API 구조체(`Init`)다. 그런 주소로 부르는 것은 그 뿌리의 시작뿐이다(`cfe_es_apps.c:588-601`, `613-639`: `CFE_ES_TaskEntryPoint` 가 task 기록에 둔 진입 함수를 부른다. `cfe_psp_module.c:94-104`). 그 시작은 이미 놓였다(일, 또는 만든 호출부터 끝 없이). 주소가 다른 전역의 초기값이나 다른 호출의 인자에도 있으면 빼지 않는다. 수는 `address_taken_entries_excluded`(뿌리의 종류별).
+  - 간접 호출의 풀린 대상(`target`)은 다른 곳에서 잡힌 주소를 읽은 것이고 새로 잡은 곳이 아니라고 본다. 그런 읽기가 있는 뺀 진입 함수의 수는 `address_taken_entries_excluded_with_target_reads` 다. C1 에서는 `CFE_ES_CreateObjects` 의 간접 호출(`cfe_es_start.c:839`, 행의 `FuncPtrUnion` 칸)의 풀린 대상에 코어 task 다섯의 진입 함수가 든다. 개발 대상에서는 `CFE_ES_TaskEntryPoint` 의 호출(`cfe_es_apps.c:639`)이 `CFE_ES_BackgroundTask` 를 읽는다. 코드가 함수 주소를 호출 인자 아닌 곳에 저장하는 것은 facts 에 없다(가정).
+  - 앱 모듈의 코드는 그 모듈이 그 줄에서 적재된 뒤에만 불릴 수 있다. 그래서 그 줄의 일보다 이르지 않다.
 
 검사(Pass 5, `checks.consumer_may_run_before_provider`, `checks.start_order`).
 
@@ -748,9 +758,11 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
 
 1. 진입 함수 안에서, RUNNING 을 만드는 호출보다 소스에서 뒤에 있는 호출은 뒤에 돈다. 앞에 있는 것은 앞에 돈다. 그 호출에 조건과 루프가 없을 때만이다. facts 에 제어 흐름 순서가 없다. 4.1 절 가정 2 와 같다.
 2. 코어 앱이 RUNNING 이 되지 않으면 ES 가 시스템을 멈춘다. 계속 도는 실행에서는 순서가 선다.
-3. 앞 호출 지점에서 닿는 코드는 앞, 뒤에서 닿는 코드는 뒤에 놓는다. 둘 다면 양쪽이다. 그래프는 간접 호출을 따라가지 않는다(`follow_resolved_indirect_calls`). 그래서 뒤쪽에 따라가지 않은 간접 호출이 있으면, 주소가 잡힌 함수에서 닿는 코드는 양쪽에 놓는다.
+3. 앞 호출 지점에서 닿는 코드는 앞, 뒤에서 닿는 코드는 뒤에 놓는다. 둘 다면 양쪽이다.
 4. 일이 띄운 task 는 그 일 안에서 시작한다. 그 일의 효과와 그 task 의 코드 사이에는 순서를 두지 않는다.
 5. 나누는 호출에서 상태를 만드는 효과만 다음 일 전이다. 같은 호출의 다른 효과(뒤따르는 기다림)는 양쪽이다.
+6. 그래프는 간접 호출을 따라가지 않는다(`follow_resolved_indirect_calls`). 주소가 잡힌 함수에서 닿는 코드는 가장 이른 따라가지 않는 간접 호출부터 끝 없이 돌 수 있다. 시작을 읽은 뿌리의 진입 함수는 뺀다. 앱 모듈의 코드는 모듈이 적재된 뒤에 돈다.
+7. 행위자 없는 코드(기동 문맥 자신의 코드, 플랫폼의 시작 코드, 닿지 않은 코드)가 직접 호출로 닿는 코드는 그 코드의 가장 이른 때부터 끝 없이 돌 수 있다.
 
 시간 제한이 있는 대기(매개변수 `waits_counted_for_start_order`).
 

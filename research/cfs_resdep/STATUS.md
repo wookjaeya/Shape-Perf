@@ -1,6 +1,6 @@
 # 진행 현황
 
-마지막 고침: 2026-12-06
+마지막 고침: 2026-12-07
 
 ## 한 것
 
@@ -19,6 +19,8 @@
 | 둘째 대상(C1 의 빌드)과 통제 변형 | 됨 | `targets/c1-bpxfer-pre-1df262a-tx/`, `targets/c1-bpxfer-post-1df262a-tx/`, `records/c1-run-20261203/` |
 | 선행 연구와 평가 규약 | 됨 | `docs/related_work.md`, `eval/README.md` |
 | CS 공유 키 검출 | 닫음(찾지 못함) | `records/cs-detect-20261204/`, `records/cs-close-20261206/` |
+| 모델 확장 0단계(사례별 도구 출력) | 됨 | `docs/case_tool_status.md` |
+| 모델 확장 1단계(기동 순서) | 됨 | `docs/design.md` 3.13 절, `records/start-order-20261207/` |
 
 ## 첫 측정 (개발 대조)
 
@@ -131,7 +133,33 @@ CF 가 BP 의 계수 세마포어를 이름으로 찾는 구성을 수정 전·�
   - `docs/design.md` 7 절 목록의 머리 문장을 H1 항목과 맞게 고쳤다.
 - 시험 328 개 실행·1 개 건너뜀(추출기 88, resdep 216, 기준선 23, facts 형식 1). [마감 기록](records/cs-close-20261206/README.md)
 
+## 모델 확장 0·1단계 (2026-12-07)
+
+계획은 `docs/model_extension_plan.md` 다. PI 결정으로 단계 0 과 1 만 했다. 같은 앱 안의 레이스는 대상 밖이다.
+
+- 0단계: 앱 사이 사례마다 도구 출력의 사건 번호와 줄을 대조해 적었다(`docs/case_tool_status.md`). 계획 1.1 표와 다른 점 10 개도 적었다. 예: R2 는 "찾음"이 아니라 "일부 찾음"이었다.
+- 1단계: 기동 순서를 도구가 쓴다.
+  - 모델에는 규칙만 적었다. ES 는 코어 앱을 표 순서로 하나씩 띄우고 RUNNING 을 기다린다. 시작 스크립트의 앱은 만들고 바로 다음 줄로 간다. 라이브러리는 초기화가 끝나야 다음 줄이다. 근거는 `cfe_es_start.c:751-847`, `cfe_es_apps.c:313` 등이다. `check_model.py` 가 새 필드를 검사한다.
+  - 순서 자체(코어 표, 시작 스크립트)는 도구가 빌드에서 읽는다. 앱 이름과 앱 사이 순서는 모델과 도구 코드에 없다.
+  - 사건마다 기동 차례의 위치(`start_position`), 관계마다 `checks.consumer_may_run_before_provider`(`always_after`, `always_before`, `may_run_before`, `unknown`)를 낸다. `always_after` 에는 `ordered_by_start_up` 을 붙인다.
+  - ES 의 기동 단계 3, 4, 5 를 사건으로 낸다. 대기 API 의 전제에 제공자가 생긴다.
+- 사례 효과:
+  - R2: 일부 찾음 → 찾음. ES, EVS 의 초기화 호출은 `always_before`(매 부팅 전제가 서지 않음), 그 반복 쪽은 `may_run_before`, TBL·TIME·앱은 `always_after` 다. 등급은 그대로 resource_dependency 다(실패를 견딤). C1 빌드는 코어 표 순서가 달라 EVS 만 앞이다.
+  - E05: 연관만 → 일부 찾음. 단계 5 → 앱의 대기 5 행이 resource_dependency 로 나온다. 앞 고리(다른 앱의 RUNNING → 단계 5)는 없다.
+  - C3·C5 의 비슷한 v7.0.1 관계: C3 쪽(`sb_task_init` → TIME)은 `always_after`, C5 쪽(시작 스크립트 줄 → 새 task 의 `CFE_ES_GetAppID`)은 `may_run_before` 다. 6.4.1 확인은 단계 4 다.
+  - C1 의 BP → CF 는 `may_run_before`, 등급 그대로. E08, E02 는 일부 찾음 그대로다.
+- 수(개발 대상 / C1 의 빌드마다):
+  - 사건 1706 → 1709, 714 → 717(단계 사건 셋). 관계 1733 → 1742, 465 → 469(단계에서 나온 resource_dependency 9, 4). same_actor 854 → 855, 209 → 210. unprovided 90 → 84, 61 → 60.
+  - 바뀐 등급 0. 값 `always_after` 583 / 175, `always_before` 16 / 8, `may_run_before` 236 / 90, `unknown` 0 / 0. `ordered_by_start_up` 이 유일한 까닭인 관계 0.
+  - `initial_state_satisfies` 가 거짓이 된 관계 3 / 3(코어 앱이 초기화에서 자기 ID 를 묻는 것. 등급 그대로).
+- 대조 실험 V_CORE_ORDER(EVS 와 SB 의 코어 표 행을 바꾼 빌드): 값이 바뀐 관계는 EVS 의 SB 관계 12 개뿐이다. 소스에서 본 기대와 같다. 관계의 집합, 키, 등급은 같다.
+- C1 의 순서 결과는 `target.yaml` 의 `function_call_types`(근거 `cfe_es_start.c:718`, `831-839`)에 기댄다. 빼면 관계 181 개의 값이 `may_run_before` 로 바뀐다(등급은 그대로).
+- 검증 세 회차가 찾은 결함을 고쳤다. 위치를 넓히는 규칙(행위자 없는 코드, 따라가지 않는 직접·간접 호출), 플랫폼의 시작 코드, 풀린 간접 호출 대상을 읽는 자리다. 규칙마다 실제 코드에서 쓰인 수를 기록에 적었다. 세 빌드 모두 0 번인 규칙은 "실제 코드로 확인되지 않음"으로 적었다.
+- 시험 395 개 실행·1 개 건너뜀(추출기 88, resdep 283, 기준선 23, facts 형식 1). [실행 기록](records/start-order-20261207/README.md)
+
 ## 다음
+
+모델 확장은 `docs/model_extension_plan.md` 의 단계 2–4 가 남았다. 단계 2 는 대신 보내는 메시지와 명령 코드(E02), 단계 3 은 EVS·TIME 과 콜백·신호 처리기(E06, E11. 시작 전에 소유자 규칙을 PI 에게 여쭌다), 단계 4 는 cFE 6.4.1 로 C3, C5, E11 을 한 번만 확인하는 것이다. 1단계에서 남은 것: EarlyInit 과 `CFE_ES_Main` 의 코드에 행위자가 없다. 시각이 빌드 전체에 하나다. 상태가 없어지는 것을 순서 판정이 보지 않는다.
 
 CS 는 닫았다. 다시 열 때는 `docs/design.md` 5 절의 열린 한계와 정하지 않은 질문에서 시작한다.
 
@@ -146,6 +174,8 @@ CS 는 닫았다. 다시 열 때는 `docs/design.md` 5 절의 열린 한계와 �
 ## PI 확인이 필요한 것
 
 1. 정답을 만들 판독자와 독립 평가 구성(`eval/README.md`).
+2. 시간 제한이 있는 대기를 기동 순서로 셀까(1단계). (a) 모든 대기, (b) 코어 앱의 대기만, (c) 세지 않음. 지금은 (c). (b) 로 바꾸면 값이 개발 대상 17 개, C1 11 개씩 바뀌고 등급은 그대로다. 권고: (c) 유지. 대기가 끝나는 것은 시간에 달려 있다.
+3. E05 의 앞 고리: ES 의 단계 5 가 모든 앱의 RUNNING 을 전제한다고 모델에 적을까. 권고: 적는다(`cfe_es_start.c:218-234`, 시간이 지나면 넘어가므로 견디는 전제). 지금은 적지 않았고 단계 5 의 제공자는 ES 하나다.
 
 정리된 것: 같은 앱 안의 task 사이 관계는 고전적인 경쟁 조건이라 대상에서 뺀다(`CHARTER.md` 7 절 2).
 

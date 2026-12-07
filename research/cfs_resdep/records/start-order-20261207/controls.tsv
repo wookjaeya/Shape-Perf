@@ -1,0 +1,10 @@
+target	variant	setting	events	relations	rd	assoc	required_candidate	unknown	same_actor	unprovided	always_after	always_before	may_run_before	order_unknown	ordered_by_start_up	values_changed_vs_default	levels_changed_vs_default	relations_added_or_removed
+dev	V0	waits none (default)	1709	1742	835	781	0	126	855	84	583	16	236	0	583	-	-	-
+dev	V_CORE_ORDER	waits none (default)	1709	1742	835	781	0	126	855	84	593	8	234	0	593	12	0	0
+c1-pre	V0	no function_call_types	717	469	271	118	2	78	210	60	2	0	271	0	2	181	0	0
+dev	V0	waits core	1709	1742	835	781	0	126	855	84	595	21	219	0	595	17	0	0
+dev	V0	waits all	1709	1742	835	781	0	126	855	84	595	21	219	0	595	17	0	0
+c1-pre	V0	waits core	717	469	271	118	2	78	210	60	179	15	79	0	179	11	0	0
+c1-pre	V0	waits all	717	469	271	118	2	78	210	60	179	15	79	0	179	11	0	0
+c1-post	V0	waits core	717	469	273	118	0	78	210	60	179	15	79	0	179	11	0	0
+c1-post	V0	waits all	717	469	273	118	0	78	210	60	179	15	79	0	179	11	0	0

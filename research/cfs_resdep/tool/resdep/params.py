@@ -26,10 +26,24 @@ DEFAULTS = {
     # with the source lines it rests on (target.yaml `analysis_params`):
     #   {"global": NAME, "fields": {"ObjectType": i, "ObjectName": j, "FuncPtrUnion": k},
     #    "core_task_types": [VALUES of ObjectType whose rows are started as core applications],
-    #    "evidence": "file:lines"}
+    #    "evidence": "file:lines",
+    #    "function_call_types": [VALUES of ObjectType whose rows' FuncPtrUnion function ES calls directly]}
     # The rows are the array elements of the initializer; runs of zeros are empty rows. The entry function is
     # the function in the FuncPtrUnion field, and the service's module is the module that defines it.
+    # function_call_types (optional, design.md 3.13): the one indirect call of the FuncPtrUnion field of the rows
+    # calls only the functions of the rows of these types (a switch on ObjectType in the source, which the facts
+    # do not show; the source lines go in evidence). Without it that call is taken as a call of every function the
+    # facts name for the field, the task entries included.
     "core_object_table": None,
+    # Start-up order (design.md 3.13): functions whose indirect call is the start of a task, because it calls the
+    # entry function kept in the record of the task that runs it (the entry given to the task creation). A
+    # resolved target of an indirect call in one of them is the start of that task; a resolved target elsewhere
+    # that names the entry function of a task is a call of that function from other code.
+    "task_entry_functions": [
+        {"function": "CFE_ES_TaskEntryPoint",
+         "evidence": "cfe/modules/es/fsw/src/cfe_es_apps.c:573-601,613-641,664-666"},
+        {"function": "OS_TaskEntryPoint", "evidence": "osal/src/os/shared/src/osapi-task.c:78-90,124-134,195-197"},
+    ],
     # Platform start-up (design.md 4.1): the functions that the PSP's start-up runs for each module of its base
     # module list, read from the compiled list. The default is the cFS PSP: OS_Application_Startup calls
     # CFE_PSP_ModuleInit (cfe_psp_start.c:391), which calls CFE_PSP_ModuleInitList for CFE_PSP_BASE_MODULE_LIST;

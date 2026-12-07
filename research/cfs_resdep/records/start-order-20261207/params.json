@@ -1,0 +1,121 @@
+{
+ "extractor": {
+  "guard_depth": 2,
+  "indirect_target_rule": "exact",
+  "max_alts": 16,
+  "max_depth": 8,
+  "max_nodes": 400,
+  "member_extent_unsummarised": "not_applied",
+  "passes": [
+   "mem2reg",
+   "sroa"
+  ],
+  "zero_run": 4
+ },
+ "inputs": {
+  "facts": {
+   "dir": "$RESDEP_WORK/run/final/facts",
+   "modules": 44,
+   "tables": 33
+  },
+  "model": {
+   "dir": "model/cfs-v7.0.1",
+   "files": {
+    "es.yaml": "fcefb1cfa1535a831c63d98407cdb1ba0517d9e172c9fd16017dda8a1d52d24e",
+    "evs.yaml": "d7ec0b18d87d639ca009cef06d071a924db337c1220b33cfc89f3a068586a0b0",
+    "libc.yaml": "913af5a09344d73759ca039aed900b5c254cae9222e8e4494f810f1c284a7daa",
+    "osal.yaml": "9775f572a53deb08676676f80e04fc6d28ed945f9ff36995a063a407a69a21a6",
+    "sb.yaml": "5c1446a180bc2ee016aeef067aecb3f8fa9b71a9524ed9bfebdafb028c0af4c7",
+    "tbl.yaml": "d71dfaf875b5701a1eebeded7735900ed37da95595d6d1b9e7ec0cae4fe4c85f"
+   }
+  },
+  "modules_json": {
+   "path": "$RESDEP_WORK/targets/cfs-v7.0.1-native_std-cpu1/modules.json",
+   "sha256": "5ed5ba6c87325aaf8b77d362f9fbc55b5ab306041cecf55f6d65ff0d03bd0129"
+  },
+  "startup": {
+   "path": "targets/cfs-v7.0.1-native_std-cpu1/cfe_es_startup.scr",
+   "sha256": "9f934bad571a1fbb0645fc8ac654f8e8d70de21b2bfd955e147764ae6b03613f"
+  }
+ },
+ "pass4": {
+  "caller_guard_depth": 3,
+  "content_out_whats": [
+   "table_address"
+  ],
+  "core_entry_evidence": "cfe/cmake/target/inc/target_objtab.h:47-55",
+  "core_entry_fields": {
+   "EarlyInit": 1,
+   "Name": 0,
+   "TaskMain": 2
+  },
+  "core_entry_global": "^CFE_[A-Z0-9_]+_ModuleEntry$",
+  "core_object_table": null,
+  "core_start_function": {
+   "evidence": "cfe/modules/es/fsw/src/cfe_es_start.c:751-773,775-847",
+   "function": "CFE_ES_CreateObjects"
+  },
+  "drop_zero_alternatives": true,
+  "follow_module_roles": [
+   "lib",
+   "core-lib",
+   "support"
+  ],
+  "follow_resolved_indirect_calls": false,
+  "guard_initial_zero": "drop_when_copy_proven",
+  "guard_values_shown": 8,
+  "guard_writers_shown": 16,
+  "load_source_type_whats": [
+   "source_type"
+  ],
+  "load_source_whats": [
+   "source"
+  ],
+  "max_alts": 64,
+  "max_depth": 12,
+  "max_rows": 256,
+  "psp_base_modules": {
+   "api_fields": {
+    "Init": 2,
+    "ModuleType": 0
+   },
+   "dispatch_function": "CFE_PSP_ModuleInitList",
+   "evidence": "psp/fsw/pc-linux/src/cfe_psp_start.c:391,449; psp/fsw/shared/src/cfe_psp_module.c:94-104,125",
+   "global": "CFE_PSP_BASE_MODULE_LIST",
+   "init_function": "CFE_PSP_ModuleInit",
+   "module_kind": "psp",
+   "row_fields": {
+    "Api": 1,
+    "Name": 0
+   },
+   "startup_function": "OS_Application_Startup"
+  },
+  "startup_no_entry_evidence": "cfe/modules/es/fsw/src/cfe_es_apps.c:519-520,1017-1022",
+  "startup_no_entry_symbol": "NULL",
+  "table_filedef_evidence": "cfe/modules/core_api/fsw/inc/cfe_tbl_filedef.h:58-113,149-150",
+  "table_filedef_fields": {
+   "Description": 2,
+   "ObjectName": 0,
+   "ObjectSize": 4,
+   "TableName": 1,
+   "TgtFilename": 3
+  },
+  "table_filedef_global": "CFE_TBL_FileDef",
+  "task_entry_functions": [
+   {
+    "evidence": "cfe/modules/es/fsw/src/cfe_es_apps.c:573-601,613-641,664-666",
+    "function": "CFE_ES_TaskEntryPoint"
+   },
+   {
+    "evidence": "osal/src/os/shared/src/osapi-task.c:78-90,124-134,195-197",
+    "function": "OS_TaskEntryPoint"
+   }
+  ],
+  "waits_counted_for_start_order": "none",
+  "weak_sources": "drop_when_exact_api_out"
+ },
+ "tool": {
+  "name": "resdep",
+  "version": "0.1.0"
+ }
+}

@@ -693,18 +693,45 @@ class UnfollowedIndirectCallTest(unittest.TestCase):
         self.assertEqual(self.check(out, "model:svc_task_init", "a#child"), "always_after")
         self.assertEqual(counts(out)["address_taken_entries_excluded"], {"main": 3, "child": 1})
 
-    def test_a_resolved_target_is_a_read_of_the_address_not_a_place_of_its_own(self):
-        # an indirect call whose resolved target names the child entry (as ES's task entry point calls the entry kept
-        # in the task record) does not take the address anew: the entry stays excluded
+    def target_case(self, in_entry_dispatch):
+        # an indirect call whose resolved target names the child entry: in the task entry function of the task
+        # creation (parameter task_entry_functions; ES's task entry point calls the entry kept in the task record)
+        # or in other code
         c = build()
         a = mod(c, "a")
         a.fn("A_Child")
         a.api("A_Init", "CHILD", {0: FN("A_Child")}, id="a#spawn")
         a.api("A_Child", "USE_SVC", {}, id="a#child")
-        mod(c, "es").call("ES_Loop", None, indirect=True, target=FN("A_Child"))
-        out = run(c)
+        es = mod(c, "es")
+        if in_entry_dispatch:
+            es.fn("ES_TaskEntry")
+            es.call("ES_TaskEntry", None, indirect=True, target=FN("A_Child"))
+        else:
+            es.call("ES_Loop", None, indirect=True, target=FN("A_Child"))
+        return run(c, task_entry_functions=[{"function": "ES_TaskEntry", "evidence": "es.c:1"}])
+
+    def test_a_resolved_target_in_the_task_entry_function_is_the_start_of_the_task(self):
+        out = self.target_case(True)
         self.assertEqual(ev(out, "a#child")["start_position"]["from"], 11)
         self.assertEqual(counts(out)["address_taken_entries_excluded_with_target_reads"], 1)
+        self.assertEqual(counts(out)["start_sites_in_task_entry_functions"], 1)
+
+    def test_a_resolved_target_elsewhere_is_a_call_of_the_entry(self):
+        # ES's loop calls the child entry through a pointer: that call is not the start of CFE_A's child, so the
+        # entry is not excluded and its code may run from ES's start (7) on
+        out = self.target_case(False)
+        self.assertEqual(ev(out, "a#child")["start_position"]["from"], 7)
+        self.assertEqual(self.check(out, "model:svc_task_init", "a#child"), "may_run_before")
+        self.assertEqual(counts(out)["address_taken_entries_excluded"], {"main": 3})
+        self.assertEqual(counts(out)["entries_named_by_other_indirect_calls"], 1)
+
+    def test_a_main_entry_named_by_another_indirect_call_is_not_excluded(self):
+        c = build()
+        mod(c, "es").call("ES_Loop", None, indirect=True, target=FN("A_Main"))
+        out = run(c)
+        p = ev(out, "a#init")["start_position"]
+        self.assertEqual((p["from"], p["to"]), (7, None))
+        self.assertEqual(self.check(out, "model:svc_task_init", "a#init"), "may_run_before")
 
     def test_child_entry_whose_address_is_also_in_a_table_is_not_excluded(self):
         out = self.child(True)
@@ -770,21 +797,220 @@ class CodeWithoutActorTest(unittest.TestCase):
         self.assertEqual(rel(out, "model:svc_task_init", "a#help")["checks"]["consumer_may_run_before_provider"],
                          "may_run_before")
 
-    def test_platform_start_code_bounds_from_the_first_action(self):
-        # the PSP's start function runs at the platform start-up, before the start-up sequence
-        from resdep.config import CORE, PLATFORM
-        from resdep.order import StartOrder
 
-        class Cfg:
-            module_role = {"psp": PLATFORM, "es": CORE}
-            module_owner = {}
-            apps = {}
-        o = StartOrder.__new__(StartOrder)
-        o.config, o.index = Cfg(), {}
-        o.actions = [{"index": 0}, {"index": 1}]
-        o.seq_first = 1
-        self.assertEqual(o._unreached_from("psp"), 1)
-        self.assertEqual(o._unreached_from("es"), 3)
+class SplitGuardChildTest(unittest.TestCase):
+    """The call that ends a core task's start must be the first call that makes RUNNING hold for its application:
+    also a child task or callback of the same application created before it may make it hold (the wait sets RUNNING
+    for the application of the calling task, cfe_es_api.c:463-471,533-573)."""
+
+    def build(self, waits):
+        c = build()
+        b = mod(c, "b")
+        b.fn("B_Child").fn("B_Work")
+        b.api("B_Init", "CHILD", {0: FN("B_Child")}, id="b#spawn")
+        b.call("B_Child", "B_Work")
+        if waits:
+            b.api("B_Work", "WAIT", {0: I(3), 1: I(30000)}, id="b#childwait")
+        return run(c)
+
+    def test_a_child_created_before_the_call_that_may_set_running_is_a_miss(self):
+        out = self.build(True)
+        self.assertEqual(list(out["contexts"]["start_order"]["splits"]["CFE_B:main"]), ["miss"])
+        self.assertIn("a task of the application created before", out["contexts"]["start_order"]["splits"]
+                      ["CFE_B:main"]["miss"])
+        p = ev(out, "model:svc_task_init")["start_position"]
+        self.assertIsNone(p["to"])
+        self.assertEqual(rel(out, "model:svc_task_init", "a#init")["checks"]["consumer_may_run_before_provider"],
+                         "may_run_before")
+
+    def test_a_child_that_does_not_set_running_keeps_the_split(self):
+        out = self.build(False)
+        self.assertIn("call", out["contexts"]["start_order"]["splits"]["CFE_B:main"])
+        self.assertEqual(rel(out, "model:svc_task_init", "a#init")["checks"]["consumer_may_run_before_provider"],
+                         "always_after")
+
+    def test_a_call_into_another_module_before_the_split_is_scanned(self):
+        # B's initialisation calls a function of CFE_A's module directly (the graph does not follow it), and that
+        # function waits: it may make RUNNING hold for CFE_B before B's own wait
+        c = build()
+        mod(c, "a").fn("A_Wait")
+        mod(c, "a").api("A_Wait", "WAIT", {0: I(3), 1: I(30000)}, id="a#otherwait")
+        mod(c, "b").call("B_Init", "A_Wait")
+        out = run(c)
+        self.assertIn("miss", out["contexts"]["start_order"]["splits"]["CFE_B:main"])
+
+
+class CrossModuleCallTest(unittest.TestCase):
+    """A direct call into a module whose code the graph does not follow runs the callee in the caller's task: the
+    callee may run from the start of the caller's roots on, with no end (design.md 3.13)."""
+
+    def build(self, caller_root):
+        c = build()
+        a = mod(c, "a")
+        a.fn("A_H")
+        a.call("A_Init", "A_H")
+        a.api("A_H", "USE_SVC", {}, id="a#h")
+        if caller_root:
+            mod(c, "es").call("ES_Loop", "A_H")
+        return run(c)
+
+    def test_function_called_by_another_task_across_modules(self):
+        out = self.build(True)
+        p = ev(out, "a#h")["start_position"]
+        self.assertEqual((p["from"], p["to"]), (7, None))
+        self.assertIn("CFE_A: also called from another task by a call the graph does not follow", p["parts"])
+        self.assertEqual(rel(out, "model:svc_task_init", "a#h")["checks"]["consumer_may_run_before_provider"],
+                         "may_run_before")
+        self.assertEqual(counts(out)["events_also_called_across_modules"], 1)
+
+    def test_without_the_call_it_keeps_its_end(self):
+        out = self.build(False)
+        p = ev(out, "a#h")["start_position"]
+        self.assertEqual((p["from"], p["to"]), (11, 11))
+        self.assertEqual(rel(out, "model:svc_task_init", "a#h")["checks"]["consumer_may_run_before_provider"],
+                         "always_after")
+
+    def test_provider_called_by_another_task_across_modules(self):
+        c = build()
+        mod(c, "es").call("ES_Loop", "B_Init")
+        out = run(c)
+        p = ev(out, "model:svc_task_init")["start_position"]
+        self.assertEqual((p["from"], p["to"]), (7, None))
+        self.assertEqual(rel(out, "model:svc_task_init", "a#init")["checks"]["consumer_may_run_before_provider"],
+                         "may_run_before")
+
+
+def with_psp(c, bsp_calls_b=False, start_calls_b=False, weak_default=False):
+    """A PSP whose start function runs the module initialisation and then calls ES's main function through constant
+    globals (as in test_contexts.psp_case), and a BSP main that calls the start function. weak_default: the BSP module
+    also defines a default start function of the same name (the build links the PSP's), so the facts resolve main's
+    call to the BSP's own definition."""
+    psp = c.add(Mod("psp"), kind="psp")
+    start, init, dispatch = "OS_Application_Startup", "CFE_PSP_ModuleInit", "CFE_PSP_ModuleInitList"
+    psp.fn(start).fn(init).fn(dispatch).fn("DrvInit")
+    psp.call(start, init)
+    psp.call(init, dispatch)
+    psp.call(dispatch, None, indirect=True, target=LOAD(LOAD("@CFE_PSP_BASE_MODULE_LIST", fixture.X("*"), F(1)),
+                                                         F(2)))
+    psp.glob("CFE_PSP_BASE_MODULE_LIST", ARRAY(2, STRUCT(S("drv"), ADDR("@DrvApi")), fixture.ZEROS(1, 16)),
+             constant=True)
+    psp.glob("DrvApi", STRUCT(I(1), I(0), FN("DrvInit")), constant=True)
+    psp.glob("GLOBAL_CONFIGDATA", STRUCT(*([I(0)] * 12 + [ADDR("@GLOBAL_CFE_CONFIGDATA")])), constant=True)
+    psp.glob("GLOBAL_CFE_CONFIGDATA", STRUCT(I(0), FN("ES_Main")), constant=True)
+    if start_calls_b:
+        psp.call(start, "B_Init")
+    psp.call(start, None, indirect=True, target=LOAD(LOAD("@GLOBAL_CONFIGDATA", F(12)), F(1)))
+    bsp = c.add(Mod("bsp"), kind="osal")
+    bsp.fn("main").fn("BSP_Run")
+    if weak_default:
+        bsp.fn(start)
+    bsp.call("main", start)
+    bsp.call("main", "BSP_Run")
+    if bsp_calls_b:
+        bsp.call("BSP_Run", "B_Init")
+    return c
+
+
+class PlatformStartCodeTest(unittest.TestCase):
+    """The PSP's start function and the code that calls it (the BSP main) run at the platform start-up, before the
+    start-up sequence: code they reach is bounded by the first action (design.md 3.13, 4.1)."""
+
+    def test_the_platform_start_is_read(self):
+        out = run(with_psp(build()))
+        acts = out["contexts"]["start_order"]["actions"]
+        self.assertEqual(acts[0]["what"], "platform start-up (before the cFE main function is called)")
+        # the PSP's dispatch of the Init slots, the start function's call of the main function, ES's EarlyInit call
+        self.assertEqual(counts(out)["read_dispatch_sites"], 3)
+        self.assertEqual(counts(out)["platform_start_functions"], 2)
+
+    def test_code_the_start_function_calls(self):
+        out = run(with_psp(build(), start_calls_b=True))
+        p = ev(out, "model:svc_task_init")["start_position"]
+        self.assertEqual((p["from"], p["to"]), (1, None))
+
+    def test_code_the_bsp_main_reaches(self):
+        for weak in (False, True):
+            out = run(with_psp(build(), bsp_calls_b=True, weak_default=weak))
+            p = ev(out, "model:svc_task_init")["start_position"]
+            self.assertEqual((p["from"], p["to"]), (1, None), weak)
+            self.assertEqual(counts(out)["platform_start_functions"], 3 if weak else 2)
+
+
+C1_TABLE = {"global": "OBJTAB1", "fields": {"ObjectType": 0, "ObjectName": 1, "FuncPtrUnion": 2},
+            "core_task_types": [1], "evidence": "es_start.h:1-9"}
+
+
+def c1_build(function_call_types):
+    """ES, CFE_A and CFE_B as task rows of one typed table, one function-call row; ES's start function calls the
+    function field of the rows (the facts name every function of the field, also the task entries)."""
+    c = Case(MODEL)
+    es = core(c, "es", "CFE_ES", "ES")
+    a = core(c, "a", "CFE_A", "A")
+    b = core(c, "b", "CFE_B", "B")
+    for m in (es, a, b):
+        m.globals[:] = []
+    a.api("A_Init", "USE_SVC", {}, id="a#init")
+    es.fn("CreateObjects").fn("ES_Call")
+    row = lambda t, n, f: STRUCT(I(t), S(n), STRUCT(FN(f)))
+    es.glob("OBJTAB1", ARRAY(5, row(4, "call", "ES_Call"), row(1, "CFE_ES", "ES_Main"), row(1, "CFE_B", "B_Main"),
+                             row(1, "CFE_A", "A_Main"), fixture.ZEROS(1, 24)))
+    alts = fixture.PHI(FN("ES_Call"), FN("ES_Main"), FN("B_Main"), FN("A_Main"))
+    es.call("CreateObjects", None, indirect=True,
+            target=LOAD("@OBJTAB1", {"index": "*", "var": "CreateObjects:iv1:0:1"}, F(2), frm=[{"init": alts}]))
+    es.call("ES_Loop", None, indirect=True)   # an unfollowed indirect call from ES's start on
+    table = dict(C1_TABLE)
+    if function_call_types is not None:
+        table["function_call_types"] = function_call_types
+    return run(c, core_object_table=table, core_start_function=None)
+
+
+class TypedTableDispatchTest(unittest.TestCase):
+    """A cFE that declares its core services in one typed table calls the function field only of the rows of its
+    function-call type (C1 cfe_es_start.c:718,831-839): that call is a read dispatch site, and the task entries the
+    facts also name in its target are not called there."""
+
+    def test_the_function_call_site_is_read(self):
+        out = c1_build([4])
+        self.assertEqual(counts(out)["read_dispatch_sites"], 1)
+        co = out["contexts"]["configuration"]["core_order"]
+        self.assertEqual(co["function_call_targets"], ["ES_Call"])
+        # the three task entries the facts name at that site are not called there
+        self.assertEqual(counts(out)["address_taken_entries_excluded_named_but_not_called"], 3)
+        self.assertEqual(counts(out)["entries_named_by_other_indirect_calls"], 0)
+        p = ev(out, "a#init")["start_position"]
+        self.assertEqual(p["from"], p["to"])
+        self.assertEqual(rel(out, "model:svc_task_init", "a#init")["checks"]["consumer_may_run_before_provider"],
+                         "always_after")
+
+    def test_without_the_function_call_types_the_call_names_the_task_entries(self):
+        out = c1_build(None)
+        self.assertEqual(counts(out)["read_dispatch_sites"], 0)
+        self.assertEqual(counts(out)["entries_named_by_other_indirect_calls"], 3)
+        p = ev(out, "a#init")["start_position"]
+        self.assertIsNone(p["to"])
+        self.assertEqual(rel(out, "model:svc_task_init", "a#init")["checks"]["consumer_may_run_before_provider"],
+                         "may_run_before")
+
+
+class EarliestCountTest(unittest.TestCase):
+    def test_the_earliest_unfollowed_indirect_call_is_counted_without_address_taken_code(self):
+        c = build()
+        mod(c, "es").call("ES_Loop", None, indirect=True)
+        out = run(c)
+        self.assertEqual(counts(out)["earliest_unfollowed_indirect_call"], 7)
+
+
+class FollowedTargetTest(unittest.TestCase):
+    def test_a_resolved_target_the_graph_drops_is_not_followed(self):
+        # with follow_resolved_indirect_calls the graph follows a resolved target only into a followed module; a
+        # target in a core module is dropped, so the call is still one the graph does not follow
+        c = build()
+        mod(c, "b").glob("B_TAB", STRUCT(FN("B_Init")), constant=True)
+        mod(c, "es").call("ES_Loop", None, indirect=True, target=FN("B_Init"))
+        for follow in (False, True):
+            out = run(c, follow_resolved_indirect_calls=follow)
+            p = ev(out, "model:svc_task_init")["start_position"]
+            self.assertEqual((p["from"], p["to"]), (7, None), follow)
 
 
 class TableRefusalTest(unittest.TestCase):

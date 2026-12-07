@@ -447,10 +447,58 @@ def platform_start_order(c, facts, start_module, startup, init_calls, evidence):
         return why("no single call of the start-up actor's entry after it", calls=len(mains))
     call, fn, module = mains[0]
     c.platform_start_order = {
-        "function": startup, "init_call": init_calls[0].get("site"), "main_call": call.get("site"),
+        "function": startup, "module": start_module.name, "init_call": init_calls[0].get("site"),
+        "main_call": call.get("site"),
         "main_function": fn, "main_module": module, "actor": c.startup_actor,
         "actors_started_after": len(c.apps) + len(c.cores), "evidence": evidence,
         "assumed": list(PLATFORM_START_ASSUMED)}
+
+
+def typed_table_dispatch(c, facts, tab):
+    """The indirect call of the function field of the rows of a typed core object table (parameter
+    core_object_table.function_call_types): ES calls that field only for the rows whose ObjectType is one of these
+    values (a switch on ObjectType that the facts do not show; the source lines are in the parameter's evidence). The
+    call site is recorded in core_order.sites, with the functions it calls (function_call_targets): the functions of
+    the field in the rows of those types. The facts name every function of the field at that site (the field is a
+    union), also the task entries of the core-task rows, which that call does not call. Without the parameter, or
+    when the build has not exactly one such call, no site is recorded (a note, not a problem)."""
+    types = tab.get("function_call_types")
+    if types is None:
+        c.core_order["function_call_sites"] = "not read: parameter core_object_table.function_call_types is not given"
+        return
+    if not isinstance(types, list) or not types or any(type(t) is not int for t in types):
+        c.problems.append({"what": "parameter core_object_table.function_call_types is not a list of integers"})
+        return
+    g, fields = tab["global"], tab["fields"]
+    sites = []
+    for m in facts.modules.values():
+        for call in m.calls:
+            t = call.get("target")
+            if not call.get("indirect") or not isinstance(t, dict) or t.get("cut") or t.get("k") != "load":
+                continue
+            loc = t.get("loc") or {}
+            path = loc.get("path") or []
+            if loc.get("base") == "@" + g and len(path) >= 2 and path[0].get("index") == "*" \
+                    and path[1] == {"field": fields["FuncPtrUnion"]} and all(p == {"field": 0} for p in path[2:]):
+                sites.append(call.get("site"))
+    if len(sites) != 1:
+        c.core_order["function_call_sites"] = f"not read: {len(sites)} calls of the function field of the rows"
+        return
+    _m, tg = constant_global(facts, g)
+    init = tg.get("init") if tg else next((mm.globals[g].get("init") for mm in facts.modules.values()
+                                           if g in mm.globals and mm.globals[g].get("init")), None)
+    targets = set()
+    for _idx, e, _n in object_table_rows(init):
+        ot = struct_field(e, fields["ObjectType"])
+        if not (isinstance(ot, dict) and ot.get("k") == "int" and ot.get("v") in types):
+            continue
+        fp = struct_field(e, fields["FuncPtrUnion"])
+        while isinstance(fp, dict) and fp.get("k") == "struct" and len(fp.get("fields") or []) == 1:
+            fp = fp["fields"][0]
+        if isinstance(fp, dict) and fp.get("k") == "fn" and not fp.get("cut"):
+            targets.add(fp["v"])
+    c.core_order.update({"sites": sites, "function_call_types": list(types),
+                         "function_call_targets": sorted(targets)})
 
 
 def core_table_order(c, facts, params):
@@ -477,6 +525,7 @@ def core_table_order(c, facts, params):
         c.core_order = {"source": "core_object_table", "table": g, "early_init_read": False,
                         "note": "the function-call rows of the table (early initialisation) are not read",
                         "evidence": (params.get("core_object_table") or {}).get("evidence")}
+        typed_table_dispatch(c, facts, params.get("core_object_table") or {})
         return
     spec = params.get("core_start_function")
     if spec is None:

@@ -122,7 +122,7 @@ python3 -m resdep report $W/out
 ## 기동 순서 (3.13 절)
 
 - `config.py`: 코어 객체 표의 순서를 빌드에서 읽는다(`core_table_order`). v7.0.1 은 `core_start_function` 의 간접 호출이 읽는 상수 표, 표 하나로 선언하는 cFE 는 `core_object_table` 의 행 번호. `contexts.json` 의 `configuration.core_order`.
-- `order.py`: 기동 문맥의 일의 목록(모델의 `sequence` 와 `start_order`, 빌드의 표와 시작 스크립트)과 사건마다의 `start_position`. 코어 앱의 주 task 는 RUNNING 을 만드는 첫 호출에서 앞뒤로 나눈다. 그 호출의 효과 중 RUNNING 을 만드는 것만 앞쪽이고, 뒤따르는 기다림은 양쪽이다. 일이 띄운 task 는 그 일 안에서 시작한다(그 일의 효과와 순서가 없다). 행위자 없는 코드도 부르는 코드와 따라가지 않는 간접 호출이 닿을 수 있는 코드(주소가 잡힌 함수에서 닿는 것. 시작을 읽은 뿌리의 진입 함수는 뺀다)는 그 가장 이른 때부터 끝 없이 놓는다(design.md 3.13 "위치를 넓히는 규칙"). `contexts.json` 의 `start_order`, `run.json` 의 `start_order`.
+- `order.py`: 기동 문맥의 일의 목록(모델의 `sequence` 와 `start_order`, 빌드의 표와 시작 스크립트)과 사건마다의 `start_position`. 코어 앱의 주 task 는 RUNNING 을 만드는 첫 호출에서 앞뒤로 나눈다. 그 호출의 효과 중 RUNNING 을 만드는 것만 앞쪽이고, 뒤따르는 기다림은 양쪽이다. 일이 띄운 task 는 그 일 안에서 시작한다(그 일의 효과와 순서가 없다). 행위자 없는 코드도 부르는 코드, 그래프가 따라가지 않는 모듈로 가는 직접 호출로 다른 task 도 부르는 코드, 따라가지 않는 간접 호출이 닿을 수 있는 코드(주소가 잡힌 함수에서 닿는 것. 시작을 읽은 뿌리의 진입 함수는 뺀다)는 그 가장 이른 때부터 끝 없이 놓는다(design.md 3.13 "위치를 넓히는 규칙"). RUNNING 을 만드는 호출보다 앞에서 닿는 코드(따라가지 않는 직접 호출로 닿는 것과 그 앞에서 만든 같은 앱의 자식 task·콜백 포함)에 RUNNING 을 만들 수 있는 호출이 있으면 나누지 않는다. `contexts.json` 의 `start_order`, `run.json` 의 `start_order`.
 - `resolve.py`: `es_main_start` 의 단계마다 사건(`step:<키>:es_main_start`). 모든 사건에 `start_position`.
 - `infer.py`: `checks.consumer_may_run_before_provider`(`always_after`, `always_before`, `may_run_before`, `unknown`), `checks.start_order`(두 위치와 까닭), `checks.initial_state_from`. `always_after` 는 `not_required_because` 에 `ordered_by_start_up` 을 더한다. `infer_run.json` 의 `counts.start_order`. 행위자가 없는 사용 쪽인데 행위자 있는 제공 쪽이 있는 것(관계도 `unprovided` 행도 되지 않음)은 `infer_run.json` 의 `consumers_without_actor_provided` 에 적는다.
 - `crossbuild.py`: `consumer_may_run_before_provider` 도 견준다.
@@ -146,9 +146,10 @@ python3 -m resdep report $W/out
 | `caller_guard_depth` | 호출한 쪽의 조건을 몇 단계 위까지 보는가 |
 | `max_rows` | 행 대응에서 시도하는 행 조합 수의 한계 |
 | `guard_values_shown`, `guard_writers_shown` | 사건에 적는 값과 쓰기의 수(전체 수는 따로 적는다) |
-| `core_object_table` | 코어 서비스를 표 하나로 선언하는 cFE 의 표(전역 이름, 필드 위치, 코어 앱인 `ObjectType` 값, 근거). 기본값은 없음. 대상의 `target.yaml` `analysis_params` 가 준다 |
+| `core_object_table` | 코어 서비스를 표 하나로 선언하는 cFE 의 표(전역 이름, 필드 위치, 코어 앱인 `ObjectType` 값, 근거). 기본값은 없음. 대상의 `target.yaml` `analysis_params` 가 준다. 선택 필드 `function_call_types`: ES 가 칸의 함수를 직접 부르는 행의 `ObjectType` 값. 있으면 그 호출을 대상을 읽은 간접 호출로 본다(design.md 3.13) |
 | `psp_base_modules` | 플랫폼의 시작 함수가 부르는 PSP 기본 모듈 목록을 읽는 방법(목록 전역, 시작·초기화·분배 함수, 모듈 종류, 행과 API 구조체의 필드 위치, 근거). 기본값은 cFS PSP 의 것이고 `None` 이면 읽지 않는다. 같은 설명으로 시작 함수가 주 함수를 부르는 순서도 읽는다(가정 셋은 `contexts.json` 의 `platform_start_order.assumed`). 읽지 못한 것은 `configuration.problems` 에 `platform start-up:` 으로 남는다 |
 | `core_start_function` | 코어 객체 표를 도는 함수와 근거(기본값 `CFE_ES_CreateObjects`). 그 함수가 행의 `EarlyInit` 칸을 부르는 간접 호출로 표를 찾는다. `None` 이면 순서를 읽지 않는다 |
+| `task_entry_functions` | 안의 간접 호출이 task 의 시작인 함수와 근거(기본값 `CFE_ES_TaskEntryPoint`, `OS_TaskEntryPoint`). 그 호출은 task 기록에 둔 진입 함수를 부른다. 다른 간접 호출의 풀린 대상에 진입 함수가 있으면 그 진입 함수를 주소가 잡힌 코드에서 빼지 않는다(design.md 3.13) |
 | `waits_counted_for_start_order` | 시간 제한이 있는 대기를 순서로 볼지: `none`(기본값), `core`(코어 앱의 대기 뒤 코드를 그 단계 뒤에 놓음), `all`(앱도) |
 | `startup_no_entry_symbol` | 라이브러리 항목에서 "초기화 함수 없음"을 뜻하는 진입점 글(기본값 `NULL`, 근거 `startup_no_entry_evidence`) |
 

@@ -4,6 +4,7 @@
 지금 도구(HEAD `f087bda`)가 앱 사이 레이스 사례마다 무엇을 내는지 출력 파일과 하나씩 대조했다.
 손으로 적용한 판정은 `docs/case_applicability.md` 에 있다. 기대한 원인 관계는 거기서 옮겼다.
 이 단계에서는 도구와 모델을 고치지 않았다.
+단계 1(기동 순서) 뒤의 출력과 다시 대조한 것은 맨 끝의 "1단계 뒤" 절에 있다. 그 위의 절은 단계 0 의 기록 그대로다.
 
 ## 대조한 출력
 
@@ -251,3 +252,74 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["non_api_ops_ski
 | c1-post | relations.jsonl | `e7801930e9ffc1df4ddb01472f64aa73b6557d08a0e0cc0749971d73ff6e6e56` |
 | c1-post | same_actor.jsonl | `02f14a01d0802c5c8bf61e814eddc9be2a283ed6e3833724e7541804593b669b` |
 | c1-post | unprovided.jsonl | `84b5730590d0c103a202b6717570a913ba952f643eb9e5caf52188821f305c59` |
+
+## 1단계 뒤 (2026-12-07)
+
+단계 1(기동 순서, `docs/design.md` 3.13 절)을 넣은 도구로 세 대상을 다시 돌려 같은 행을 대조했다. 실행 기록은 `records/start-order-20261207/` 이다.
+
+| 대상 | 사건 | 관계 | same_actor | unprovided |
+|---|---|---|---|---|
+| 개발 대상 | 1709 | 1742 (resource_dependency 835, association 781, unknown 126) | 855 | 84 |
+| C1 수정 전 | 717 | 469 (resource_dependency 271, required_candidate 2, association 118, unknown 78) | 210 | 60 |
+| C1 수정 뒤 | 717 | 469 (resource_dependency 273, association 118, unknown 78) | 210 | 60 |
+
+- 바뀐 등급은 세 대상 모두 0 이다. 관계는 더해지기만 했다(개발 대상 9, C1 4. 모두 ES 의 기동 단계 사건에서 나온 것).
+- 새 값은 `checks.consumer_may_run_before_provider` 다. `always_after`(제공이 먼저 끝남), `always_before`(사용이 먼저 끝남), `may_run_before`, `unknown`. association 과 제공자 없는 unknown 행에는 없다.
+
+| 사례 | 0단계 판정 | 1단계 뒤 판정 | 근거 행 |
+|---|---|---|---|
+| C1 | 찾음 | 찾음(그대로) | `bp#16/kN` → `cf#5/kN` 두 빌드 모두 `may_run_before`. 등급 그대로(수정 전 required_candidate, 수정 뒤 resource_dependency) |
+| R2 | 일부 찾음 | 찾음 | 아래 |
+| C3 | 이 대상에 없음 | 이 대상에 없음 | 비슷한 관계 `model:sb_task_init` → `time#17+also1` 2 행이 `always_after`(`ordered_by_start_up`). C1 의 `time#15+also1` 도 같다 |
+| C5 | 이 대상에 없음 | 이 대상에 없음 | 비슷한 5 행 모두 `may_run_before`. 일이 띄운 task 는 그 일 안에서 시작한다고 본다(ES 가 앱 기록을 task 를 만든 뒤 끝낸다, `cfe_es_apps.c:848-869`). 등급 그대로(`provider_starts_consumer`) |
+| E01 | 못 찾음 | 못 찾음(그대로) | 제공자 없는 unknown 4 행. 순서 검사 없음 |
+| E11 | 이 대상에 없음 | 이 대상에 없음 | `time#14` → `time#32` 는 same_actor, `may_run_before`. same_actor 855 행은 모두 `may_run_before` 다(같은 앱 안의 순서는 보지 않는다) |
+| E08 | 일부 찾음 | 일부 찾음 | `core:CFE_*:es_core_start` → `hs#1/kN`, `hs#3/kN` 10 행과 코어 앱 대기 `+also0` → `hs#3/kN` 5 행이 `always_after`. 모두 꺼짐 그대로. 요청 → ES 스캔은 여전히 없다(나) |
+| E02 | 일부 찾음 | 일부 찾음 | `model:sb_cmd_enable_sub_reporting` → `to_lab#18+also2` 가 `may_run_before`. `sb#13` → `sbn#55` 는 `always_after`, `sbn#55` → `sb#5+also0/k2` 와 `sbn#50` → `sb#19` 는 `may_run_before`. (아), (라)는 그대로 |
+| E05 | 연관만 | 일부 찾음 | `step:5:es_main_start` → `cs#17`, `hs#12`, `sbn#23`, `to_lab#7`, `sbn#35` resource_dependency 5 행. 아래 |
+| E06 | 못 찾음 | 못 찾음(그대로) | `time#29` 의 unknown 행 그대로 |
+| E09 | 못 찾음 | 못 찾음(그대로) | `cs#45` 의 unknown 행 그대로 |
+| E07, E04, E13, E16 | 기대대로 없음 | 같음 | 바뀐 행 없음 |
+
+순서 문제 6 건: 찾음 2(C1, R2), 이 대상에 없음 3(C3, C5, E11), 못 찾음 1(E01).
+원인이 다른 종류인 5 건: 일부 찾음 3(E02, E05, E08), 못 찾음 2(E06, E09).
+
+### R2 (1단계 뒤)
+
+- 제공 `model:sb_task_init` 의 위치는 `[21, 21]` 이다. 모델의 `performed_in`(`CFE_SB_AppInit`)이 SB 의 주 task 에서 대기(`cfe_sb_task.c:93`) 앞에 놓인다.
+- `app_id_set` 관계 178 행이 갈린다. `evs_registered` 178 행도 같다.
+  - ES 7 행: 초기화 3 행(`es#49+also1` `cfe_es_task.c:367`, `es#50+also1` `:377`, `es#51+also1` `:387`)이 `always_before`. 반복 쪽 4 행(`es#44+also1`, `es#52+also0`, `es#62+also0`, `es#64+also0`)은 `may_run_before`.
+  - EVS 7 행: 초기화 3 행(`evs#10+also1` `cfe_evs_task.c:289`, `evs#11+also1` `:297`, `evs#12+also1` `:304`)이 `always_before`. 반복 쪽 4 행(`evs#7+also1`, `evs#13+also0`, `evs#19+also0`, `evs#21+also0`)은 `may_run_before`.
+  - TBL 4, TIME 14, 앱 146 행은 `always_after` 다.
+- 등급은 resource_dependency 그대로다(`unmet_pre_tolerated`). 실패를 견디는 것과 "ES, EVS 만 SB 보다 먼저 돈다"가 둘 다 나온다. 0단계에서 빠졌던 (바)가 채워졌다.
+- 계획은 ES, EVS 의 `CreatePipe` 를 `may_run_before` 로 기대했다. 도구는 초기화 쪽을 `always_before` 로 적는다. ES 는 띄운 코어 앱이 RUNNING 이 되어야 다음 행을 띄운다(`cfe_es_start.c:833-846`). ES, EVS 의 초기화는 SB 행보다 앞에서 끝난다.
+- C1 의 두 빌드는 코어 표의 순서가 EVS, SB, ES, TIME, TBL 이다(도구가 빌드에서 읽음). EVS 초기화 3 행(`evs#8+also1` `cfe_evs_task.c:281` 등)이 `always_before`, 반복 쪽 4 행이 `may_run_before` 다. ES 7 행(`es#47+also1` `cfe_es_task.c:330` 등)은 `always_after` 다.
+- 대조 실험 V_CORE_ORDER(EVS 와 SB 의 행을 바꾼 빌드)에서는 EVS 의 12 행이 순서를 따라 바뀌고 ES 는 그대로다(`records/start-order-20261207/README.md`).
+
+### E05 (1단계 뒤)
+
+- ES 의 기동 단계 3, 4, 5 가 사건이 되었다(`step:<키>:es_main_start`). 대기 API 의 전제 `reached` 에 제공자가 생겼다.
+- 단계 5 → 앱의 대기 5 행이 resource_dependency, `may_run_before` 다. `cs#17`(`cs_app.c:77`), `hs#12`, `sbn#23`, `to_lab#7` 은 `unmet_pre_tolerated`. `sbn#35`(`CFE_ES_WaitForSystemState`, `sbn_app.c:1536`)는 `consumer_retries`, `consumer_tests_unmet_code`.
+- 그 다섯은 `unprovided.jsonl` 에서 빠졌다. ES 자신의 `es#67`(`cfe_es_api.c:618`)도 빠졌다. 행위자가 없어 관계는 되지 않는다(`infer_run.json` 의 `consumers_without_actor_provided`).
+- 빠진 것: 다른 앱들의 RUNNING → 단계 5. 모델은 단계 5 의 전제를 적지 않았다. PI 에게 여쭐 것이다(`STATUS.md`).
+- 판정은 "일부 찾음"이다. 뒤 고리(단계 → 대기)는 나오고 앞 고리(앱의 상태 → 단계)는 없다.
+- C1 의 앱은 이 대기를 부르지 않는다. C1 의 새 단계 관계는 단계 3 → 코어 앱의 대기 4 행이다.
+
+### 1단계 뒤 출력의 sha256
+
+`records/start-order-20261207/` 의 `sha256.tsv`, `c1-pre/sha256.tsv`, `c1-post/sha256.tsv` 와 같다.
+
+| 대상 | 파일 | sha256 |
+|---|---|---|
+| dev | events.jsonl | `e50ede3a784debbaeade15b03a14a2331ec57757a73a6d085f5df6e306340f3b` |
+| dev | relations.jsonl | `b9768bd5042cd33fc967eb2ce1defb88a5462a0b5ccf79d8512da48e0d3761af` |
+| dev | same_actor.jsonl | `fa61f6770e563cc33823d380ea6380361ba01c7ecd7e547e3ef5fb94f5b42482` |
+| dev | unprovided.jsonl | `3f346a3a28e03bbfd20e3bb10590ac069b7ac06ad27407e9350fb3fd6ac0baeb` |
+| c1-pre | events.jsonl | `2a7979d7072acce449e7715a026d6ad8c367f0d4f25ff7d65244991799011d08` |
+| c1-pre | relations.jsonl | `cd075525f8c258e2f80bef05c9554fc4455b03775185e413ef388f22e87b08cf` |
+| c1-pre | same_actor.jsonl | `0668a6956a8f4d98a728ed6f7f5996ec488f5eefbe0dc0509991f45c72549755` |
+| c1-pre | unprovided.jsonl | `dacd29db45929859c407276f0d6d040f2254107b83be758a4c1b0c5b216de03b` |
+| c1-post | events.jsonl | `69330ffe8046ac1fcee9f85e135dc6858061dbdbc740e74d14741658be4466d4` |
+| c1-post | relations.jsonl | `86d3fdbff663f972e2ee71b4f5f6350af15ab96432d47b99f2b1c764dd15b513` |
+| c1-post | same_actor.jsonl | `5e2eb3e07d9f160c55989d569bc5400ab1b3da4ba8f16cd214fc03f34e705e26` |
+| c1-post | unprovided.jsonl | `857e4701a1c3184eb9a2ba8925bdeeb90d4ab9fc99906bcf1c63c10738c7965d` |

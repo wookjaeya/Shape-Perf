@@ -70,7 +70,9 @@ analysis_params:
     fields: {ObjectType: 0, ObjectName: 1, FuncPtrUnion: 2}   # CFE_ES_ObjectTable_t, cfe_es_start.h:68-76
     core_task_types: [1, 2]               # CFE_ES_CORE_TASK, CFE_ES_DRIVER_TASK (cfe_es_start.h:49-50); both
                                           # are started as core applications (cfe_es_start.c:720-768)
-    evidence: "cfe/modules/es/fsw/src/cfe_es_start.h:49-50,68-76; cfe/modules/es/fsw/src/cfe_es_start.c:716-768"
+    function_call_types: [4]              # CFE_ES_FUNCTION_CALL (cfe_es_start.h:52): the only rows whose function
+                                          # field ES calls (switch on ObjectType, cfe_es_start.c:718,831-839)
+    evidence: "cfe/modules/es/fsw/src/cfe_es_start.h:49-52,68-76; cfe/modules/es/fsw/src/cfe_es_start.c:716-768,831-839"
   # "NULL" as entry point of a library: no initialisation function (same rule as v7.0.1, other lines)
   startup_no_entry_evidence: "cfe/modules/es/fsw/src/cfe_es_apps.c:456-457,921-925"
 

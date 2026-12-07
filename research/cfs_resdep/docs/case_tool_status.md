@@ -299,9 +299,9 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["non_api_ops_ski
 ### E05 (1단계 뒤)
 
 - ES 의 기동 단계 3, 4, 5 가 사건이 되었다(`step:<키>:es_main_start`). 대기 API 의 전제 `reached` 에 제공자가 생겼다.
-- 단계 5 → 앱의 대기 5 행이 resource_dependency, `may_run_before` 다. `cs#17`(`cs_app.c:77`), `hs#12`, `sbn#23`, `to_lab#7` 은 `unmet_pre_tolerated`. `sbn#35`(`CFE_ES_WaitForSystemState`, `sbn_app.c:1536`)는 `consumer_retries`, `consumer_tests_unmet_code`.
+- 단계 5 → 앱의 대기 5 행이 resource_dependency, `may_run_before` 다. `cs#17`(`cs_app.c:77`), `hs#12`, `sbn#23`, `to_lab#7` 은 `unmet_pre_tolerated`. `sbn#35`(`CFE_ES_WaitForSystemState`, `sbn_app.c:1536`)는 `consumer_retries`, `consumer_tests_unmet_code`, `consumer_callers_not_seen`.
 - 그 다섯은 `unprovided.jsonl` 에서 빠졌다. ES 자신의 `es#67`(`cfe_es_api.c:618`)도 빠졌다. 행위자가 없어 관계는 되지 않는다(`infer_run.json` 의 `consumers_without_actor_provided`).
-- 빠진 것: 다른 앱들의 RUNNING → 단계 5. 모델은 단계 5 의 전제를 적지 않았다. PI 에게 여쭐 것이다(`STATUS.md`).
+- 빠진 것: 다른 앱들의 RUNNING → 단계 5. 모델은 단계 5 의 전제를 적지 않았다. lead 가 2단계에서 함께 다루기로 했다(`STATUS.md`).
 - 판정은 "일부 찾음"이다. 뒤 고리(단계 → 대기)는 나오고 앞 고리(앱의 상태 → 단계)는 없다.
 - C1 의 앱은 이 대기를 부르지 않는다. C1 의 새 단계 관계는 단계 3 → 코어 앱의 대기 4 행이다.
 

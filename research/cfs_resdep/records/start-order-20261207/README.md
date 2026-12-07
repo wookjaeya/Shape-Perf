@@ -61,8 +61,8 @@
 **E05** (개발 대상).
 
 - 전: `es_system_state` 의 association 만 있었다. 대기 4 곳(`cs#17`, `hs#12`, `sbn#23`, `to_lab#7`)이 `unprovided.jsonl` 에 `no_provider` 로 남았다.
-- 뒤: `step:5:es_main_start` → 그 넷과 `sbn#35`(`CFE_ES_WaitForSystemState`, `sbn_app.c:1536`)의 resource_dependency 5 행이 생겼다. 모두 `may_run_before` 다. 넷은 `unmet_pre_tolerated`, `sbn#35` 는 `consumer_retries`, `consumer_tests_unmet_code` 다. 그 다섯은 unprovided 에서 빠졌다.
-- 없는 것: "단계 5 는 모든 앱의 RUNNING 을 전제한다"는 앞 고리다. 단계 5 는 제공 쪽으로만 나온다. PI 질문 2 다.
+- 뒤: `step:5:es_main_start` → 그 넷과 `sbn#35`(`CFE_ES_WaitForSystemState`, `sbn_app.c:1536`)의 resource_dependency 5 행이 생겼다. 모두 `may_run_before` 다. 넷은 `unmet_pre_tolerated`, `sbn#35` 는 `consumer_retries`, `consumer_tests_unmet_code`, `consumer_callers_not_seen` 이다. 그 다섯은 unprovided 에서 빠졌다.
+- 없는 것: "단계 5 는 모든 앱의 RUNNING 을 전제한다"는 앞 고리다. 단계 5 는 제공 쪽으로만 나온다. 2단계에서 함께 다룬다(아래 "lead 가 정한 것" 2).
 - C1 의 앱은 이 대기를 부르지 않는다. C1 에서 새 단계 관계는 단계 3 → 코어 앱 대기 4 행뿐이다.
 
 **그 밖**: C1 의 BP 생성 → CF 조회 2 행(`bp#16/kN` → `cf#5/kN`)은 두 빌드 모두 `may_run_before` 다. 두 앱 모두 시작 스크립트로 뜨고, ES 는 task 를 만들고 바로 다음 줄로 간다. 수정 전 빌드는 required_candidate 그대로다. E08 의 `core:CFE_*:es_core_start` → `hs#1/kN`, `hs#3/kN` 10 행과 코어 앱 대기 `+also0` → `hs#3/kN` 5 행이 `always_after` 다. 모두 꺼짐 그대로다. E02 의 `model:sb_cmd_enable_sub_reporting` → `to_lab#18+also2` 는 `may_run_before` 다. 명령은 SB task 가 돈 뒤 언제든 올 수 있다. E11 의 비슷한 관계(`time#14` → `time#32`)는 same_actor 이고 `may_run_before` 다(대상 밖).
@@ -113,7 +113,7 @@
   - `always_after` 583 은 코어→앱 541, 코어끼리 36, 층 `other` 6 이다. 모두 `ordered_by_start_up` 이 붙고, 그것만이 까닭인 것은 0 이다.
   - `always_before` 16 은 모두 코어끼리다. R2 의 ES·EVS 초기화 12 행(상태 둘씩)과 같은 초기화의 구독 보고 4 행(`model:sb_cmd_enable_sub_reporting` → `es#50+also2` 등)이다.
   - 앱끼리 resource_dependency 84 행은 모두 `may_run_before` 다. 앱은 모두 시작 스크립트로 뜨고 ES 는 기다리지 않는다.
-- `initial_state_satisfies` 참 → 거짓 3 행: 코어 앱이 초기화에서 자기 ID 를 묻는 관계다(`evs#9` `cfe_evs_task.c:273`, `sb#7` `cfe_sb_task.c:138`, `tbl#22` `cfe_tbl_task.c:196`). 단계 3 전에 끝나므로 처음 상태(`holds_from` 단계 3)가 아직 없다. 등급은 그대로다(`provider_starts_consumer`). `checks.initial_state_from` 이 70 행에 붙었다(after 57, partly 10, before 3).
+- `initial_state_satisfies` 참 → 거짓 3 행: 코어 앱이 초기화에서 자기 ID 를 묻는 관계다(`evs#9` `cfe_evs_task.c:273`, `sb#7` `cfe_sb_task.c:138`, `tbl#22` `cfe_tbl_task.c:196`). 단계 3 전에 끝나므로 처음 상태(`holds_from` 단계 3)가 아직 없다. 등급은 그대로다(`provider_starts_consumer`). `checks.initial_state_from` 이 79 행에 붙었다(사용 쪽이 단계 3 뒤 62, 걸침 14, 앞 3). C1 은 빌드마다 14 행이다(걸침 10, 앞 3, 뒤 1).
 - same_actor 854 → 855. 더해진 것은 단계 3 → ES 자신의 대기 `es#43`(`cfe_es_task.c:134`)이다(제공 행위자가 CFE_ES). 855 행 모두 `may_run_before` 다. 같은 앱 안의 순서는 보지 않는다.
 - unprovided 90 → 84. 빠진 6 행: 앱의 대기 5(위)와 `es#67`(ES 의 `CFE_ES_WaitForStartupSync` 본문, `cfe_es_api.c:618`, 행위자 없음). `es#67` 은 제공자가 생겼으나 행위자가 없어 관계가 되지 않는다. `infer_run.json` 의 `consumers_without_actor_provided` 33 에 든다.
 - `unresolved.json` 의 `non_api_ops_skipped` 13 → 12(`es_main_start` 가 사건이 됨). `unresolved.tsv`, `bounds.tsv`, `compare.tsv`(기준선)는 바이트까지 같다.
@@ -152,7 +152,7 @@
 
 - `core`: 개발 대상에서 관계 17 행의 값이 바뀐다(`may_run_before` → `always_after` 12, → `always_before` 5). C1 의 두 빌드는 11 행씩이다(`always_before` 7, `always_after` 4). 등급은 바뀌지 않는다.
 - `all`: `core` 와 같은 수다(개발 대상에서 센 대기만 5 → 6).
-- 이것은 "대기는 상태에 닿아서 끝난다"는 시간 가정 위의 수다. 순서의 사실이 아니다. PI 질문 1 이다.
+- 이것은 "대기는 상태에 닿아서 끝난다"는 시간 가정 위의 수다. 순서의 사실이 아니다. 기본값 `none` 으로 둔다(아래 "lead 가 정한 것" 1).
 
 ## 실제 코드에서 쓰인 수
 

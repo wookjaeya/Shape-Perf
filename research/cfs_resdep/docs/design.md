@@ -792,24 +792,31 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
 | `performed_in` 으로 놓은 사건 | 4 / 4 / 4 |
 | 관계의 값 `always_after` / `always_before` / `may_run_before` / `unknown` | 583 / 16 / 236 / 0, 175 / 8 / 90 / 0, 175 / 8 / 90 / 0 |
 | `ordered_by_start_up` (그것만이 까닭인 관계) | 583(0) / 175(0) / 175(0) |
-| `holds_from` 으로 `initial_state_satisfies` 가 거짓이 된 관계 | 4 / 4 / 4 |
+| `holds_from` 으로 `initial_state_satisfies` 가 거짓이 된 관계 | 3 / 3 / 3 |
 | 나누는 호출에서 양쪽에 놓인 사건(기다림) | 5 / 5 / 5 |
-| 간접 호출 때문에 양쪽으로 연 앞쪽 코드 | 0 / 0 / 0 |
+| 행위자 없는 코드도 닿아 넓힌 사건(`events_also_reached_from_code_without_actor`) | 52 / 77 / 77 |
+| 따라가지 않는 간접 호출이 닿을 수 있어 넓힌 사건(`events_opened_by_unfollowed_indirect_calls`) | 33 / 50 / 50 |
+| 가장 이른 따라가지 않는 간접 호출의 때 | 3 / 3 / 3 |
+| 빌드에서 대상을 읽어 뺀 간접 호출 | 2 / 1 / 1 |
+| 시작을 읽어 뺀 진입 함수(main, startup, child, callback. 풀린 대상의 읽기가 있는 것) | 5, 8, 12, 19(1) / 5, 5, 6, 3(6) / 5, 5, 6, 3(6) |
 | 행위자 없는 코드도 만드는 자식 task 의 사건 | 2 / 2 / 2 |
+| 따라가지 않는 간접 호출로도 만들어지는 자식 task 의 사건 | 2 / 2 / 2 |
 | 행위자 없는 사용 쪽인데 제공 쪽이 있는 것(`consumers_without_actor_provided`) | 33 / 23 / 23 |
 | 시간 제한 대기를 센 것(기본값 `none`) | 0 / 0 / 0 |
 
 - `ordered_by_start_up` 만으로 등급이 바뀐 관계는 세 빌드 모두 없다. 다른 까닭(`unmet_pre_tolerated` 등)이 이미 있었다.
-- `holds_from` 의 4 는 코어 앱이 초기화에서 자기 ID 를 묻는 관계다(제공 쪽 `es_core_start`, `provider_starts_consumer` 로 이미 필수 후보가 아님). 그 값은 `may_run_before` 다. 일이 띄운 task 는 그 일 안에서 시작하기 때문이다.
+- `holds_from` 의 3 은 코어 앱이 초기화에서 자기 ID 를 묻는 관계다(제공 쪽 `es_core_start`, `provider_starts_consumer` 로 이미 필수 후보가 아님). 그 값은 `may_run_before` 다. 일이 띄운 task 는 그 일 안에서 시작하기 때문이다. 넷째였던 `evs#16`(C1 `evs#14`, `EVS_GetCurrentContext`)은 `CFE_EVS_SendTimedEvent` 도 부르므로 이제 끝이 없고(`partly`), `initial_state_satisfies` 는 참 그대로다.
+- 넓히는 두 규칙(검증 2 회차)으로 값(`always_after` 등)이 바뀐 관계는 세 빌드 모두 없다. 바뀐 것은 사건 위치(개발 대상 53, C1 78)와 `initial_state_from` 의 값 넷(개발 대상: 위 `evs#16` 이 `before`→`partly`, `startup:9/10/13` → `fs#1@DS/FM/MM` 이 `after`→`partly`. `CFE_FS_WriteHeader` 를 TBL 의 닿지 않은 `CFE_TBL_WriteHeaders` 도 부른다)이다. C1 은 `evs#14` 하나다.
 - 단계 3 → 코어 앱 대기 4 관계(개발 대상 `evs#6`, `sb#4`, `tbl#16`, `time#10`, 같은 앱 `es#43`)는 `may_run_before` 다. 대기가 단계 3 뒤까지 이어질 수 있기 때문이다. 사용 쪽이 양쪽(`partly`)이라 `initial_state_satisfies` 는 처음 상태의 값(참) 그대로다.
 - 행위자 없는 코드도 만드는 자식 task 는 `CFE_ES:child:CFE_ES_TaskEntryPoint` 하나다(`es#65`, `es#66`). `CFE_ES_StartAppTask` 를 `CFE_ES_CreateObjects` 도 부른다. 관계는 바뀌지 않았다(제공 쪽에 행위자가 없다).
-- 실제 코드로 확인되지 않은 것(`fixture` 로만 시험함): 라이브러리 초기화 코드의 위치(세 빌드 모두 그 코드에 모델 API 사건이 없다. C1 의 라이브러리는 초기화 함수가 없다), 표가 상수가 아님, 매개변수 `None`, RUNNING 호출에 조건이 있음(놓침), 알 수 없는 대기 매개변수 값. EarlyInit 의 일(개발 대상 7)은 목록에 들어가나 그 자리에 놓인 사건은 0 이다.
-- `core` 로 바꾸면 개발 대상에서 관계 22 개의 값이 바뀐다(17 개가 `always_after`, 5 개가 `always_before`). C1 의 두 빌드에서는 16 개다(9, 7). 등급은 바뀌지 않는다. 이것은 위의 시간 가정 위에서의 수다.
+- 실제 코드로 확인되지 않은 것(`fixture` 로만 시험함): 라이브러리 초기화 코드의 위치(세 빌드 모두 그 코드에 모델 API 사건이 없다. C1 의 라이브러리는 초기화 함수가 없다), 표가 상수가 아님, 매개변수 `None`, RUNNING 호출에 조건이 있음(놓침), 알 수 없는 대기 매개변수 값, 플랫폼 모듈의 행위자 없는 코드가 주는 하한(첫 일. 세 빌드 모두 그 하한으로 놓인 사건 0), 자식 task 안의 따라가지 않는 간접 호출(가장 이른 때는 세 빌드 모두 ES 의 행위자 없는 코드(`CFE_ES_CleanUpApp` 등)가 주는 기동 차례의 첫 일, 3). EarlyInit 의 일(개발 대상 7)은 목록에 들어가나 그 자리에 놓인 사건은 0 이다.
+- `core` 로 바꾸면 개발 대상에서 관계 17 개의 값이 바뀐다(12 개가 `always_after`, 5 개가 `always_before`). C1 의 두 빌드에서는 11 개다(4, 7). 등급은 바뀌지 않는다. 이것은 위의 시간 가정 위에서의 수다(검증 2 회차 전에는 22 개, 16 개였다. 넓히는 두 규칙으로 끝이 없어진 사용 쪽은 대기를 세어도 순서가 서지 않는다).
 
 대조 실험(`targets/cfs-v7.0.1-native_std-cpu1/variants.yaml` 의 `V_CORE_ORDER`)은 빌드가 만든 `cfe_static_module_list.c` 에서 CFE_EVS 와 CFE_SB 의 행을 바꾼다. 소스로 본 기대: SB 의 task 가 EVS 의 task 보다 먼저 서고, ES 의 task 는 여전히 SB 보다 먼저다.
 
-- 개발 대상과 견주면 값이 바뀐 관계는 16 개이고 모두 사용 쪽이 CFE_EVS 인 `sb_service` 관계다. EVS 초기화의 `app_id_set`·`evs_registered` 6 개가 `always_before` → `always_after`, EVS 의 반복 쪽 코드 8 개가 `may_run_before` → `always_after`, EVS 초기화의 구독과 `sub_reporting` 2 개가 `always_before` → `may_run_before` 다. 새 `always_after` 14 개에 `ordered_by_start_up` 이 붙는다.
-- ES 초기화의 관계는 `always_before` 그대로다. 사건(시작 위치의 수만 다름), 관계의 집합, 키, 등급, `same_actor.jsonl` 의 값, `unprovided.jsonl` 은 같다. `resdep crossbuild` 로도 관계 16 개만 다르다.
+- 개발 대상과 견주면 값이 바뀐 관계는 12 개이고 모두 사용 쪽이 CFE_EVS 인 `sb_service` 관계다. EVS 초기화의 `app_id_set`·`evs_registered` 6 개가 `always_before` → `always_after`, EVS 의 반복 쪽 코드 4 개(`evs#7+also1`, `evs#13+also0`)가 `may_run_before` → `always_after`, EVS 초기화의 구독과 `sub_reporting` 2 개가 `always_before` → `may_run_before` 다. 새 `always_after` 10 개에 `ordered_by_start_up` 이 붙는다.
+- 검증 2 회차 전에는 16 개였다. `EVS_GenerateEventTelemetry`(`evs#19+also0`, `evs#21+also0`, 상태 둘씩 4 개)는 EVS 의 API 구현(다른 모듈에서 불리는 코드, 행위자 없음)도 부르므로 이제 끝이 없어 `may_run_before` 그대로다.
+- ES 초기화의 관계는 `always_before` 그대로다. 사건(시작 위치의 수만 다름), 관계의 집합, 키, 등급, `same_actor.jsonl` 의 값, `unprovided.jsonl` 은 같다. `resdep crossbuild` 로도 관계 12 개만 다르다.
 
 `unresolved.json` 의 `non_api_ops_skipped` 는 13 에서 12 가 되었다(`es_main_start` 가 사건이 됨).
 

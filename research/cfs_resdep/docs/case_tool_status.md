@@ -169,7 +169,7 @@
 ### E06 (개발 대상, C1)
 
 - 기대: 앱의 `CFE_TIME_RegisterSynchCallback` → TIME 의 1 Hz 통지. 수명: `Unregister`.
-- 출력: 개발 대상과 C1 두 빌드의 어느 앱도 `CFE_TIME_RegisterSynchCallback` 을 부르지 않는다. facts 는 모델 밖 함수의 호출도 적는데(예: `CFE_EVS_SendEvent`), 세 대상 모두 이 이름은 `time` 모듈의 정의에만 나온다. 그 함수 안의 `time#29`(`CFE_ES_GetAppID`, `cfe_time_api.c:625`. C1 `:743`)과 `time#30`(`:664`. C1 `:782`)은 행위자가 없다("no execution context: the key is the calling application, which is not known"). 관계는 제공 없음 → `time#29`, unknown.
+- 출력: 개발 대상과 C1 두 빌드의 어느 앱도 `CFE_TIME_RegisterSynchCallback` 을 부르지 않는다. facts 는 모델 밖 함수의 호출도 적는데(예: `CFE_EVS_SendEvent`), 세 대상 모두 이 이름은 `time` 모듈의 정의에만 나온다. 그 함수 안의 `time#29`(`CFE_ES_GetAppID`, `cfe_time_api.c:625`. C1 `:743`)과 `time#30`(`:664`. C1 `:782`)은 행위자가 없다. 까닭(`context_reason`)은 "core service code not reached from the service's entries (callers in other modules are not followed)" 이다. "no execution context: the key is the calling application, which is not known" 은 키의 `why_unknown` 이다. 관계는 제공 없음 → `time#29`, unknown.
 - 판정: 못 찾음. 등록하는 앱이 이 대상에 없다(사). TIME 의 API 도 모델에 없다(가).
 
 ### E09 (개발 대상)

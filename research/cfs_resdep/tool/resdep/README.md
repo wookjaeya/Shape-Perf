@@ -122,9 +122,9 @@ python3 -m resdep report $W/out
 ## 기동 순서 (3.13 절)
 
 - `config.py`: 코어 객체 표의 순서를 빌드에서 읽는다(`core_table_order`). v7.0.1 은 `core_start_function` 의 간접 호출이 읽는 상수 표, 표 하나로 선언하는 cFE 는 `core_object_table` 의 행 번호. `contexts.json` 의 `configuration.core_order`.
-- `order.py`: 기동 문맥의 일의 목록(모델의 `sequence` 와 `start_order`, 빌드의 표와 시작 스크립트)과 사건마다의 `start_position`. 코어 앱의 주 task 는 RUNNING 을 만드는 첫 호출에서 앞뒤로 나눈다. `contexts.json` 의 `start_order`, `run.json` 의 `start_order`.
+- `order.py`: 기동 문맥의 일의 목록(모델의 `sequence` 와 `start_order`, 빌드의 표와 시작 스크립트)과 사건마다의 `start_position`. 코어 앱의 주 task 는 RUNNING 을 만드는 첫 호출에서 앞뒤로 나눈다. 그 호출의 효과 중 RUNNING 을 만드는 것만 앞쪽이고, 뒤따르는 기다림은 양쪽이다. 일이 띄운 task 는 그 일 안에서 시작한다(그 일의 효과와 순서가 없다). `contexts.json` 의 `start_order`, `run.json` 의 `start_order`.
 - `resolve.py`: `es_main_start` 의 단계마다 사건(`step:<키>:es_main_start`). 모든 사건에 `start_position`.
-- `infer.py`: `checks.consumer_may_run_before_provider`(`always_after`, `always_before`, `may_run_before`, `unknown`), `checks.start_order`(두 위치와 까닭), `checks.initial_state_from`. `always_after` 는 `not_required_because` 에 `ordered_by_start_up` 을 더한다. `infer_run.json` 의 `counts.start_order`.
+- `infer.py`: `checks.consumer_may_run_before_provider`(`always_after`, `always_before`, `may_run_before`, `unknown`), `checks.start_order`(두 위치와 까닭), `checks.initial_state_from`. `always_after` 는 `not_required_because` 에 `ordered_by_start_up` 을 더한다. `infer_run.json` 의 `counts.start_order`. 행위자가 없는 사용 쪽인데 행위자 있는 제공 쪽이 있는 것(관계도 `unprovided` 행도 되지 않음)은 `infer_run.json` 의 `consumers_without_actor_provided` 에 적는다.
 - `crossbuild.py`: `consumer_may_run_before_provider` 도 견준다.
 
 ## 매개변수

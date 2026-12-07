@@ -8,8 +8,12 @@ The start-up context runs actions one after the other. Action i takes time 2i+1;
 position is an interval [from, to] of these times, `to` None meaning no end:
 
   an event of the start-up context in action i          [2i+1, 2i+1]
-  code of a task that action a starts                    [2a+2, ...]
-  ... that ends before action a+1 starts                 [2a+2, 2a+2]
+  code of a task that action a starts                    [2a+1, ...]
+  ... that ends before action a+1 starts                 [2a+1, 2a+1]
+
+A task that action a starts begins during action a, not after it: the action finishes the application record only
+after the task exists, and the new task waits only for its own task record (cfe_es_apps.c:575-582, 848-869;
+cfe_es_start.c:800-818). So an effect of action a is not ordered before the code of the task it starts.
 
 Of two events P and C, P ends before C starts when P.to < C.from. The interval of a task that may still run when
 the next action starts has no end; two events in the same gap are not ordered.
@@ -55,6 +59,10 @@ PART_KINDS = ((": before ", "task, before the call that ends its start"),
               (": after ", "task, from the call that ends its start on"),
               (": whole task", "task, not divided"),
               (": created by ", "child task or callback"),
+              (": also created by code without an actor", "child task also created by code without an actor"),
+              (": also created through an indirect call", "child task also created through an unfollowed indirect call"),
+              (": also reached from code without an actor", "code also reached from code without an actor"),
+              (": may be called by an indirect call", "code an unfollowed indirect call may reach"),
               (": startup script line ", "library initialisation"),
               (": platform start-up", "platform start-up"),
               (": code of its module that no task reaches", "application code that no task reaches"))
@@ -84,13 +92,27 @@ class StartOrder:
         self.index = {}       # action key -> index
         self.problems = []
         self.seq_op = None
+        self.seq_first = None
         self.splits = {}      # root index -> split record (or a miss)
         self._api_by_caller = {}
         self._reach_cache = {}
         self.counts = {"core_rows_read": 0, "core_rows_with_early_init": 0, "core_rows_with_task_main": 0,
                        "script_entries": 0, "steps": 0, "split_found": 0, "split_missed": {},
                        "waits_counted": 0, "events": {"with_position": 0, "without_position": {}},
-                       "events_by_part": {}}
+                       "events_by_part": {}, "split_call_events_on_both_sides": 0,
+                       "created_also_from_code_without_actor": 0, "created_also_by_unfollowed_indirect_calls": 0,
+                       "events_also_reached_from_code_without_actor": 0,
+                       "events_opened_by_unfollowed_indirect_calls": 0,
+                       "address_taken_entries_excluded": {}, "address_taken_reach": 0, "read_dispatch_sites": 0,
+                       "address_taken_entries_excluded_with_target_reads": 0,
+                       "earliest_unfollowed_indirect_call": None}
+        self.opened = []      # events whose position an unfollowed indirect call opens (contexts.json)
+        self._ataken_reach = None
+        self._excluded = None
+        self._callers = None
+        self._bound_cache = {}
+        self._earliest = None
+        self._root_lo_cache = {}
         mode = params.get("waits_counted_for_start_order")
         if mode not in WAIT_MODES:
             self.problems.append(f"parameter waits_counted_for_start_order {mode!r} is not one of {WAIT_MODES}; "
@@ -116,6 +138,7 @@ class StartOrder:
             self._add(PLATFORM_ACTION, "platform start-up (before the cFE main function is called)")
         name, items = self.model.start_sequence()
         self.seq_op = name
+        self.seq_first = len(self.actions)  # index of the first action of the sequence
         if name is None:
             self.problems.append("the model gives no start-up sequence (one non_api_op with `sequence`)")
             return self
@@ -286,6 +309,12 @@ class StartOrder:
             for nxt in self.ctx.call_successors(r.module, m, c, count=False):
                 (before if k < site else after).append(nxt)
         B, A = self._reach(before), self._reach(after)
+        # indirect calls the graph does not follow, on the after side: they may call any address-taken function
+        late = [c for c in m.calls_by_caller.get(r.function, []) if _site_key(c.get("site")) > site]
+        for mod, fn in A:
+            mm = self.facts.modules.get(mod)
+            late += mm.calls_by_caller.get(fn, []) if mm else []
+        unfollowed = sum(1 for c in late if self._unfollowed(c))
         for mod, fn in sorted(B):
             for c2 in self._api_calls_of(mod, fn):
                 if self.sets_state(c2, state, kind) is not False:
@@ -293,13 +322,206 @@ class StartOrder:
                                     f"entry function ({c2.get('id')})"}
         loc = call.get("site") or {}
         rec = {"call": call.get("id"), "api": call.get("api"), "site": site,
-               "at": f"{loc.get('file')}:{loc.get('line')}", "before": B, "after": A}
+               "at": f"{loc.get('file')}:{loc.get('line')}", "before": B, "after": A,
+               "state": state, "after_unfollowed_indirect_calls": unfollowed}
         step = self._wait_step(call)
         if step is not None and (self.wait_mode == "all" or (self.wait_mode == "core" and kind == CORE)):
             rec["after_from"] = 2 * self.index[("step", step)] + 2
             rec["waits_for_step"] = step
             self.counts["waits_counted"] += 1
         return rec
+
+    def _unfollowed(self, call):
+        """A call site whose callees the graph does not know: an indirect call whose target is not followed."""
+        if not (call.get("indirect") or not call.get("callee")):
+            return False
+        return not (self.params.get("follow_resolved_indirect_calls") and call.get("target") is not None)
+
+    def _address_taken_reach(self):
+        """Functions that an indirect call the graph does not follow may reach: the address-taken functions and what
+        they call, without the entries excluded by _excluded_entries."""
+        if self._ataken_reach is None:
+            excluded = self._excluded_entries()
+            starts = [(mod, fn) for fn in sorted(self.ctx.global_address_taken)
+                      for mod in self.facts.defined_in.get(fn) or [] if (mod, fn) not in excluded]
+            self._ataken_reach = self._reach(starts)
+            self.counts["address_taken_reach"] = len(self._ataken_reach)
+        return self._ataken_reach
+
+    def _excluded_entries(self):
+        """Entry functions of roots whose address is taken only where the tool reads the root's start: the argument
+        of an API that starts a task or registers a callback (model fn_args), the TaskMain of the row of the core
+        object table of that core service, the Init slot of the platform module's API structure. The start of such a
+        root is placed already (its action, or its creating call with no end), and every call through such an address
+        is that start (cfe_es_apps.c:566/639 CFE_ES_TaskEntryPoint calls the entry kept in the task record;
+        cfe_psp_module.c:94-104 CFE_PSP_ModuleInitList calls the Init slot). A function whose address is also taken
+        anywhere else (another global's initializer, another call argument) is not excluded. The resolved target of an
+        indirect call is a read of an address taken at one of these places, not a place of its own (count
+        address_taken_entries_excluded_with_target_reads); a function address that code stores other than as a call
+        argument is not in the facts (an assumption)."""
+        if self._excluded is None:
+            start_globals = {}
+            for a in self.config.cores.values():
+                g = (a.origin or {}).get("global")
+                if g:
+                    start_globals.setdefault(a.entry, set()).add(g)
+            for e in self.config.platform_entries:
+                g = (e.get("origin") or {}).get("api_global")
+                if g:
+                    start_globals.setdefault(e["entry"], set()).add(g)
+            starts = {}
+            for fn, why in self._taking_sites().items():
+                taken = [s for s in why if s[0] != "target"]
+                ok = all(s[0] == "arg" and s[2] in self._fn_arg_indexes(s[1]) or
+                         s[0] == "global" and s[1] in start_globals.get(fn, ()) for s in taken)
+                if ok and taken:
+                    starts[fn] = len(taken) != len(why)
+            self._excluded = set()
+            for r in self.ctx.roots:
+                entries = [(r.module, r.function)] + list(self.ctx.extra_entries.get(self.ctx.root_keys[(r.actor,
+                                                                                                           r.task)], []))
+                for mod, fn in entries:
+                    if fn in starts and (mod, fn) not in self._excluded:
+                        self._excluded.add((mod, fn))
+                        d = self.counts["address_taken_entries_excluded"]
+                        d[r.kind] = d.get(r.kind, 0) + 1
+                        if starts[fn]:
+                            self.counts["address_taken_entries_excluded_with_target_reads"] += 1
+        return self._excluded
+
+    def _fn_arg_indexes(self, api):
+        return {i for i, _runs_in, _spec in self.model.fn_args(api) or []}
+
+    def _taking_sites(self):
+        """For every function name: the places where its address is taken (as Facts.address_taken collects them)."""
+        from .facts import fn_names_in
+        out = {}
+        for m in self.facts.modules.values():
+            for c in m.calls:
+                for fa in c.get("fn_args") or []:
+                    if isinstance(fa, dict) and fa.get("fn"):
+                        callee = c.get("callee")
+                        out.setdefault(fa["fn"], []).append(("arg", callee, fa.get("index")) if
+                                                            self.model.api(callee) else ("call", callee))
+                if c.get("target") is not None:
+                    for f in fn_names_in(c["target"], set()):
+                        out.setdefault(f, []).append(("target", c.get("caller")))
+            for g in m.globals.values():
+                for f in fn_names_in(g.get("init"), set()):
+                    out.setdefault(f, []).append(("global", g.get("name")))
+            for a in m.api_calls.values():
+                for arg in a.get("args") or []:
+                    for f in fn_names_in(arg.get("value"), set()):
+                        out.setdefault(f, []).append(("arg", a.get("api"), arg.get("index")))
+        return out
+
+    def earliest_unfollowed(self):
+        """The earliest time at which an indirect call that the graph does not follow may run (False: there is no
+        such call). A root's earliest time is the start of its action (a child or callback: of the roots that
+        create it); code without an actor is bounded as in _without_actor_bound; 1 when nothing is known."""
+        if self._earliest is None:
+            best = False
+            read = self._read_dispatch_sites()
+            for mname, m in sorted(self.facts.modules.items()):
+                for caller, calls in sorted(m.calls_by_caller.items()):
+                    if not any(self._unfollowed(c) and _site_key(c.get("site")) not in read for c in calls):
+                        continue
+                    node = (mname, caller)
+                    los = [self._root_lo(j) for j in sorted(self.ctx.reach.get(node) or [])]
+                    b = self._without_actor_bound(mname, caller)
+                    if b is not False:
+                        los.append(1 if b is None else b)
+                    if los:
+                        best = min(los) if best is False else min(best, *los)
+            self._earliest = best
+            self.counts["earliest_unfollowed_indirect_call"] = None if best is False else best
+        return self._earliest
+
+    def _read_dispatch_sites(self):
+        """Indirect call sites whose targets the configuration has read from the build: the core start function's
+        call of the EarlyInit field of the rows of the core object table (config.core_order sites), and the PSP's
+        call of the Init slot of its base modules (platform entries' dispatch_site). They call exactly the functions
+        read there, so they are not calls of an unknown address-taken function."""
+        sites = {_site_key(s) for s in (self.config.core_order or {}).get("sites") or [] if isinstance(s, dict)}
+        for e in self.config.platform_entries:
+            ds = (e.get("origin") or {}).get("dispatch_site")
+            if isinstance(ds, dict):
+                sites.add(_site_key(ds))
+        self.counts["read_dispatch_sites"] = len(sites)
+        return sites
+
+    def _root_lo(self, j, _seen=None):
+        """A lower bound of the start of root j (1 when it is not known)."""
+        if j in self._root_lo_cache:
+            return self._root_lo_cache[j]
+        _seen = set(_seen or ()) | {j}
+        r = self.ctx.roots[j]
+        lo = None
+        if r.actor == PLATFORM:
+            lo = self.time_of(PLATFORM_ACTION)
+        elif r.kind == "main":
+            key = ("core_start", r.actor) if self.config.actor_kind(r.actor) == CORE else \
+                ("script", (r.origin or {}).get("startup_line"))
+            lo = self.time_of(key)
+        elif r.kind == "startup":
+            times = [self.time_of(("script", (lib.get("origin") or {}).get("startup_line"))) for lib in self.config.libs]
+            times = [t for t in times if t is not None]
+            lo = min(times) if times else None
+        else:
+            o = r.origin or {}
+            m = self.facts.modules.get(o.get("module"))
+            call = m.api_calls.get(o.get("api_call")) if m else None
+            if call is not None:
+                los = [self._root_lo(k, _seen) for k in sorted(self.ctx.reach.get((o["module"], call["caller"])) or [])
+                       if k not in _seen]
+                b = self._without_actor_bound(o["module"], call["caller"])
+                if b is not False:
+                    los.append(1 if b is None else b)
+                lo = min(los) if los else None
+        lo = 1 if lo is None else lo
+        if len(_seen) == 1:
+            self._root_lo_cache[j] = lo
+        return lo
+
+    def _indirect_from(self, module, fn):
+        """False when no unfollowed indirect call may reach code of (module, fn); else the earliest time at which one
+        may. Code of an application's own module runs only after its startup-script entry has loaded the module (as
+        in _of_tasks), so not before that entry's action."""
+        if (module, fn) not in self._address_taken_reach():
+            return False
+        t = self.earliest_unfollowed()
+        if t is False:
+            return False
+        load = self._app_load_time(module)
+        return t if load is None else max(t, load)
+
+    def _app_load_time(self, module):
+        owner = self.config.module_owner.get(module) if self.config.module_role.get(module) == APP else None
+        if owner is not None and owner in self.config.apps:
+            i = self.index.get(("script", (self.config.apps[owner].origin or {}).get("startup_line")))
+            if i is not None:
+                return 2 * i + 1
+        return None
+
+    def _widen(self, module, fn, pos, who):
+        """The position of code of (module, fn) widened by the code that may run it outside the roots: code without
+        an actor (from its earliest place, no end) and indirect calls the graph does not follow (from the earliest
+        one, no end). Returns (position, which rules applied)."""
+        applied = []
+        if pos is None or pos.get("from") is None:
+            return pos, applied
+        b = self._without_actor_bound(module, fn)
+        if b is None:
+            return unknown("code without an actor also reaches this code and its place is not known"), ["no_actor"]
+        if b is not False:
+            pos = union(pos, {"from": b, "to": None, "parts": [f"{who}: also reached from code without an actor"]})
+            applied.append("no_actor")
+        t = self._indirect_from(module, fn)
+        if t is not False:
+            pos = union(pos, {"from": t, "to": None,
+                              "parts": [f"{who}: may be called by an indirect call that the graph does not follow"]})
+            applied.append("indirect")
+        return pos, applied
 
     def _reach(self, starts):
         seen = set()
@@ -320,9 +542,10 @@ class StartOrder:
 
     # ------------------------------------------------------------------ positions
 
-    def in_root(self, idx, module, fn, site=None, _seen=None):
+    def in_root(self, idx, module, fn, site=None, _seen=None, effect=None):
         """Position of code of function fn of module in the task of root idx (site: the call site, for code of the
-        entry function itself); None when the root's place is not known (with the reason in `why`)."""
+        entry function itself; effect: the model effect of the event at that site); None when the root's place is
+        not known."""
         r = self.ctx.roots[idx]
         akind = self.config.actor_kind(r.actor)
         task = r.task
@@ -359,7 +582,7 @@ class StartOrder:
             i = None
         if i is None:
             return None
-        lo = 2 * i + 2
+        lo = 2 * i + 1
         whole = {"from": lo, "to": None, "parts": [f"{task}: whole task"]}
         sp = self.split(idx)
         if not sp or "miss" in sp:
@@ -370,11 +593,20 @@ class StartOrder:
         if fn == r.function and module == r.module:
             if site is None:
                 return union(init, after)
-            return init if _site_key(site) <= sp["site"] else after
+            k = _site_key(site)
+            if k == sp["site"]:
+                # the call that ends the start: only its effect that makes the state holds before the next action
+                # starts; the rest of the call (a wait that follows, cfe_es_api.c:584-607) may go on after it
+                if effect is not None and _makes(effect, sp.get("state")):
+                    return init
+                self.counts["split_call_events_on_both_sides"] += 1
+                return union(init, after)
+            return init if k < sp["site"] else after
         b, a = (module, fn) in sp["before"], (module, fn) in sp["after"]
         if b and a:
             return union(init, after)
         if b:
+            # code that an unfollowed indirect call may reach is opened for every event (_widen), not here
             return init
         if a:
             return after
@@ -398,11 +630,70 @@ class StartOrder:
             lo = p["from"] if lo is None else min(lo, p["from"])
         if lo is None:
             return None
-        return {"from": lo, "to": None, "parts": [f"{r.task}: created by {o.get('api_call')}"]}
+        parts = [f"{r.task}: created by {o.get('api_call')}"]
+        bound = self._without_actor_bound(o["module"], call["caller"])
+        if bound is not False:
+            # the creating function is also called by code that no task reaches (the start-up context's own code,
+            # unreached code of a module): that call may come from that code's earliest place
+            if bound is None:
+                return None
+            lo = min(lo, bound)
+            parts.append(f"{r.task}: also created by code without an actor")
+            self.counts["created_also_from_code_without_actor"] += 1
+        t = self._indirect_from(o["module"], call["caller"])
+        if t is not False:
+            # the creating function may be called by an indirect call that the graph does not follow
+            lo = min(lo, t)
+            parts.append(f"{r.task}: also created through an indirect call that the graph does not follow")
+            self.counts["created_also_by_unfollowed_indirect_calls"] += 1
+        return {"from": lo, "to": None, "parts": parts}
 
-    def event_position(self, base, site=None, action=None):
+    def _without_actor_bound(self, module, fn):
+        """False when every chain of direct calls to (module, fn) comes from code that a root reaches; else the
+        earliest time at which code without an actor on such a chain may run (None: not known). Unreached code of
+        an application's own module runs from its startup-script line on (as in _of_tasks); other code without an
+        actor from the first action of the start-up sequence on."""
+        if self._callers is None:
+            self._callers = {}
+            for mname, m in self.facts.modules.items():
+                for caller, calls in m.calls_by_caller.items():
+                    for c in calls:
+                        callee = c.get("callee")
+                        if c.get("indirect") or not callee or self.model.api(callee):
+                            continue
+                        tgt = mname if callee in m.functions else (self.facts.defined_in.get(callee) or [None])[0]
+                        if tgt is not None:
+                            self._callers.setdefault((tgt, callee), set()).add((mname, caller))
+        if (module, fn) in self._bound_cache:
+            return self._bound_cache[(module, fn)]
+        seen, stack, bounds = set(), [(module, fn)], []
+        while stack:
+            node = stack.pop()
+            if node in seen:
+                continue
+            seen.add(node)
+            if not self.ctx.reach.get(node):
+                bounds.append(self._unreached_from(node[0]))
+            stack.extend(self._callers.get(node, ()))
+        out = False if not bounds else (None if None in bounds else min(bounds))
+        self._bound_cache[(module, fn)] = out
+        return out
+
+    def _unreached_from(self, module):
+        load = self._app_load_time(module)
+        if load is not None:
+            return load
+        if self.config.module_role.get(module) == PLATFORM and self.actions:
+            # the platform's own start-up code (the PSP's start function) runs from the first action on, before
+            # the start-up sequence (design.md 4.1)
+            return 1
+        if self.seq_first is None or self.seq_first >= len(self.actions):
+            return None
+        return 2 * self.seq_first + 1
+
+    def event_position(self, base, site=None, action=None, effect=None):
         """Start position of an event (base: the event's fields; action: the key of the start-up action of a
-        model operation that is one)."""
+        model operation that is one; effect: the model effect of an API event)."""
         op = base.get("non_api_op")
         if action is not None:
             t = self.time_of(action)
@@ -411,10 +702,17 @@ class StartOrder:
         elif op:
             pos = self._performed_in(base)
         else:
-            pos = self._of_tasks(base, site)
+            pos = self._of_tasks(base, site, effect)
         return pos
 
-    def _of_tasks(self, base, site):
+    def _count_widen(self, base, applied):
+        if "no_actor" in applied:
+            self.counts["events_also_reached_from_code_without_actor"] += 1
+        if "indirect" in applied:
+            self.counts["events_opened_by_unfollowed_indirect_calls"] += 1
+            self.opened.append(f"{base.get('id')}: {base.get('module')}:{base.get('function')}")
+
+    def _of_tasks(self, base, site, effect=None):
         actor, tasks = base.get("actor"), base.get("tasks") or []
         if actor and not tasks and self.config.actor_kind(actor) == APP and \
                 self.config.module_owner.get(base.get("module")) == actor:
@@ -423,17 +721,20 @@ class StartOrder:
             # after the startup-script entry has loaded the module and created the main task
             i = self.index.get(("script", (self.config.apps[actor].origin or {}).get("startup_line")))
             if i is not None:
-                return {"from": 2 * i + 2, "to": None,
+                return {"from": 2 * i + 1, "to": None,
                         "parts": [f"{actor}: code of its module that no task reaches"]}
         if not actor or not tasks:
             return unknown("no execution context")
         out = None
         for t in tasks:
             idx = self.ctx.root_keys.get((actor, t))
-            p = self.in_root(idx, base.get("module"), base.get("function"), site) if idx is not None else None
+            p = self.in_root(idx, base.get("module"), base.get("function"), site, effect=effect) \
+                if idx is not None else None
             if p is None:
                 return unknown(f"no start position of task {t}")
             out = union(out, p)
+        out, applied = self._widen(base.get("module"), base.get("function"), out, actor)
+        self._count_widen(base, applied)
         return out
 
     def _performed_in(self, base):
@@ -450,6 +751,11 @@ class StartOrder:
                     if p is None:
                         return unknown(f"no start position of task {self.ctx.roots[j].task}")
                     out = union(out, p)
+                if out is not None and self.ctx.reach.get((mod, fn)):
+                    out, applied = self._widen(mod, fn, out, base.get("actor") or "code")
+                    self._count_widen(base, applied)
+                    if out.get("from") is None:
+                        return out
         return out or unknown("no task of the actor reaches the function of performed_in")
 
     def count_events(self, events):
@@ -483,8 +789,16 @@ class StartOrder:
         return {"sequence_op": self.seq_op, "actions": self.actions, "wait_mode": self.wait_mode,
                 "splits": {self.ctx.roots[i].task: ({k: v for k, v in s.items() if k not in ("before", "after")}
                                                     if s else None) for i, s in sorted(self.splits.items())},
-                "counts": self.counts, "problems": self.problems,
+                "counts": self.counts, "problems": self.problems, "opened_by_unfollowed_indirect_calls": self.opened,
                 "assumed": list(ASSUMED)}
+
+
+def _makes(effect, state):
+    """True when a model effect makes state {resource, state} (post, or a post_if of that state)."""
+    if not isinstance(state, dict) or getattr(effect, "resource", None) != state.get("resource"):
+        return False
+    st = state.get("state")
+    return st in (effect.post or []) or any(p.get("state") == st for p in effect.post_if or [])
 
 
 ASSUMED = (
@@ -495,4 +809,16 @@ ASSUMED = (
     "not reach RUNNING in time (start_order.on_timeout), so on every run that goes on the order holds",
     "code reached from a call site before the call that ends the start runs before it, code reached from a later "
     "site runs after it; code reached from both is placed on both sides",
+    "the graph does not follow indirect calls (parameter follow_resolved_indirect_calls): code that an address-taken "
+    "function reaches may run from the earliest indirect call that is not followed on, with no end (count "
+    "events_opened_by_unfollowed_indirect_calls). Excluded are root entries whose address is taken only where the "
+    "tool reads the root's start (count address_taken_entries_excluded), and code of an application's module runs "
+    "only after its module is loaded",
+    "code that code without an actor (the start-up context's own code, the platform's start code, unreached code) "
+    "also reaches by direct calls may run from that code's earliest place on, with no end (count "
+    "events_also_reached_from_code_without_actor)",
+    "a task that a start-up action starts begins during that action: the action's effects are not ordered before "
+    "the task's code (the record is finished after the task exists, cfe_es_apps.c:848-869)",
+    "of the call that ends the start, only the effect that makes the awaited state is before the next action; its "
+    "other effects (the wait that follows) are placed on both sides",
 )

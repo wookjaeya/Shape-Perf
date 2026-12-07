@@ -450,6 +450,7 @@ class Inference:
         self.same_actor = []
         self.unprovided = []
         self.rows_without_key = []
+        self.consumers_without_actor_provided = []
         self.counts = {"events": len(events), "events_without_actor": 0, "events_unresolved": 0,
                        "events_without_model_effect": len(self.no_effect),
                        "same_actor_pairs": {"association": 0, "resource_dependency": 0, "required_candidate": 0},
@@ -683,6 +684,10 @@ class Inference:
                             "relation; why no actor was found is in provider_contexts (this does not say that " \
                             "the code is not run)"
                     elif len(off) != len(with_actor):
+                        if not c.actor:
+                            # a consumer without an actor forms no relation; with a provider that has an actor it is
+                            # not unprovided either: it is listed here so that it is not lost from every output
+                            self.consumers_without_actor_provided.append(f"{c.id} {s}")
                         continue
                     elif without:
                         kind, reason = "providers_off_or_without_actor", \
@@ -862,7 +867,9 @@ def run_infer(model_dir, events_path, outdir, options=None):
                           same_actor_rows=len(inf.same_actor),
                           calls_with_rows_without_key=len(inf.rows_without_key),
                           rows_without_key=sum(r["rows"]["count"] for r in inf.rows_without_key),
-                          consumer_loop_readings=loop_readings, start_order=order_counts),
+                          consumer_loop_readings=loop_readings, start_order=order_counts,
+                          consumers_without_actor_provided=len(inf.consumers_without_actor_provided)),
+           "consumers_without_actor_provided": inf.consumers_without_actor_provided,
            "activity": {"relations_by_status": by_activity,
                         "relations_undecided_by_unevaluated_guards_of_an_ungated_side": undecided_by_side,
                         "relations_whose_providers_are_all_off": all_off,

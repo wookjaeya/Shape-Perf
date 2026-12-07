@@ -121,6 +121,26 @@ apis:
       ready: {returns: NOT_READY, tolerated: false, evidence: ["%(e)s"]}
     unmet_pre_tolerated: false
     evidence: ["%(e)s"]
+  PEEK:
+    resource: es_system_state
+    op: query
+    args:
+      - {index: 0, role: key, what: state, normalize: "{value}"}
+    pre: [reached]
+    post: []
+    on_unmet_pre:
+      reached: {returns: NOT_YET, tolerated: false, evidence: ["%(e)s"]}
+    unmet_pre_tolerated: false
+    evidence: ["%(e)s"]
+  CHILD:
+    resource: svc
+    op: use
+    key_const: SVC
+    args:
+      - {index: 0, role: fn, what: entry, runs_in: new task}
+    pre: []
+    post: []
+    evidence: ["%(e)s"]
   GET_ID:
     resource: es_app
     op: query
@@ -158,16 +178,28 @@ def core(case, name, service, prefix):
     return m
 
 
-def build(order=("es", "b", "a"), app_uses=True, table_constant=True):
-    """ES, CFE_A and CFE_B in the core object table in `order`, one application APPX."""
+NULL_ROW = "null"
+
+
+def build(order=("es", "b", "a"), app_uses=True, table_constant=True, rows=None, field=1, index="*",
+          second_table=False, app_wait6=False):
+    """ES, CFE_A and CFE_B in the core object table in `order`, one application APPX. rows: the table's rows
+    (names, NULL_ROW for the null row; default `order` and a null row); field, index: the field and the index of the
+    indirect call of CreateObjects; second_table: CreateObjects also calls the field of the rows of another table;
+    app_wait6: APPX first waits for state 6."""
     c = Case(MODEL)
     es = core(c, "es", "CFE_ES", "ES")
     es.fn("CreateObjects")
-    target = LOAD(LOAD(LOAD("@CFG", F(0)), {"index": "*", "var": "CreateObjects:iv1:0:1"}), F(1))
+    target = LOAD(LOAD(LOAD("@CFG", F(0)), {"index": index, "var": "CreateObjects:iv1:0:1"}), F(field))
     es.call("CreateObjects", None, indirect=True, target=target)
-    es.glob("OBJTAB", ARRAY(4, *[ADDR(f"@CFE_{n.upper()}_ModuleEntry") for n in order], I(0, 64)),
-            constant=table_constant)
+    rows = list(order) + [NULL_ROW] if rows is None else rows
+    es.glob("OBJTAB", ARRAY(len(rows), *[I(0, 64) if n == NULL_ROW else ADDR(f"@CFE_{n.upper()}_ModuleEntry")
+                                         for n in rows]), constant=table_constant)
     es.glob("CFG", STRUCT(ADDR("@OBJTAB")), constant=True)
+    if second_table:
+        es.call("CreateObjects", None, indirect=True,
+                target=LOAD(LOAD("@OBJTAB2", {"index": "*", "var": "CreateObjects:iv2:0:1"}), F(1)))
+        es.glob("OBJTAB2", ARRAY(2, ADDR("@CFE_ES_ModuleEntry"), I(0, 64)), constant=True)
     a = core(c, "a", "CFE_A", "A")
     b = core(c, "b", "CFE_B", "B")
     # CFE_A uses the service in its initialisation and in its loop, and looks CFE_B up in its initialisation
@@ -179,6 +211,8 @@ def build(order=("es", "b", "a"), app_uses=True, table_constant=True):
     app.fn("APPX_Main").fn("APPX_Helper")
     if app_uses:
         app.api("APPX_Main", "USE_SVC", {}, id="appx#use")
+    if app_wait6:
+        app.api("APPX_Main", "WAIT", {0: I(6), 1: I(1000)}, id="appx#wait6")
     app.api("APPX_Main", "WAIT", {0: I(5), 1: I(1000)}, id="appx#wait5")
     app.api("APPX_Main", "WAIT", {0: I(3), 1: I(1000)}, id="appx#wait3")
     app.api("APPX_Helper", "USE_SVC", {}, id="appx#helper")  # no task reaches it
@@ -304,8 +338,20 @@ class CheckTest(unittest.TestCase):
         out = run(build())
         r = rel(out, "core:CFE_B:es_core_start", "b#getb")
         self.assertTrue(r["checks"]["provider_starts_consumer"])
-        self.assertEqual(r["checks"]["consumer_may_run_before_provider"], "always_after")
         self.assertEqual(r["checks"]["provider_runs_before_consumer"], False)
+
+    def test_a_task_begins_during_the_action_that_starts_it(self):
+        # ES finishes the record after the task exists (cfe_es_apps.c:848-869): the action's effect is not ordered
+        # before the task's code; the action of an earlier row is
+        out = run(build(order=("es", "b", "a")))
+        r = rel(out, "core:CFE_B:es_core_start", "b#getb")
+        self.assertEqual(r["checks"]["consumer_may_run_before_provider"], "may_run_before")
+        self.assertNotIn("ordered_by_start_up", r["checks"]["not_required_because"])
+        r = rel(out, "core:CFE_B:es_core_start", "a#getb")
+        self.assertEqual(r["checks"]["consumer_may_run_before_provider"], "always_after")
+        p = ev(out, "b#getb")["start_position"]
+        self.assertEqual(p["from"], ev(out, "core:CFE_B:es_core_start")["start_position"]["from"])
+        self.assertEqual(p["from"], p["to"])
 
 
 class StepsTest(unittest.TestCase):
@@ -323,10 +369,16 @@ class StepsTest(unittest.TestCase):
         self.assertEqual(r["checks"]["consumer_may_run_before_provider"], "may_run_before")
         self.assertFalse([u for u in out["unprovided"] if u["consumer"] == "appx#wait5"])
 
-    def test_a_core_wait_is_before_its_step(self):
+    def test_the_wait_of_the_call_that_ends_the_start_is_on_both_sides(self):
+        # the call raises RUNNING and then waits for the step (cfe_es_api.c:528-607): the effect that makes
+        # RUNNING is before the next action, the wait may go on after the step
         out = run(build())
         r = rel(out, "step:3:es_main_start", "a#wait")
-        self.assertEqual(r["checks"]["consumer_may_run_before_provider"], "always_before")
+        self.assertEqual(r["checks"]["consumer_may_run_before_provider"], "may_run_before")
+        wait, running = ev(out, "a#wait")["start_position"], ev(out, "a#wait+also0")["start_position"]
+        self.assertIsNone(wait["to"])
+        self.assertEqual(running["from"], running["to"])
+        self.assertEqual(wait["from"], running["from"])
 
 
 class LibraryTest(unittest.TestCase):
@@ -381,10 +433,17 @@ class LibraryTest(unittest.TestCase):
 
 class InitialStateFromTest(unittest.TestCase):
     def test_initial_state_holds_only_after_its_step(self):
-        out = run(build())
+        c = build()
+        a = [m for m in c.mods if m.name == "a"][0]
+        a.api("A_Init", "PEEK", {0: I(3)}, id="a#peek")
+        out = run(c)
+        peek = rel(out, "step:3:es_main_start", "a#peek")
+        self.assertFalse(peek["checks"]["initial_state_satisfies"])
+        self.assertEqual(peek["checks"]["initial_state_from"]["consumer"], "before")
+        # a consumer on both sides of the step keeps the value of the instances
         core_wait = rel(out, "step:3:es_main_start", "a#wait")
-        self.assertFalse(core_wait["checks"]["initial_state_satisfies"])
-        self.assertEqual(core_wait["checks"]["initial_state_from"]["consumer"], "before")
+        self.assertEqual(core_wait["checks"]["initial_state_from"]["consumer"], "partly")
+        self.assertTrue(core_wait["checks"]["initial_state_satisfies"])
         app_wait = rel(out, "step:3:es_main_start", "appx#wait3")
         self.assertTrue(app_wait["checks"]["initial_state_satisfies"])
         self.assertEqual(app_wait["checks"]["initial_state_from"]["consumer"], "after")
@@ -419,6 +478,339 @@ class SplitMissTest(unittest.TestCase):
         with open(os.path.join(out["paths"]["out"], "run.json")) as f:
             counts = json.load(f)["start_order"]["counts"]
         self.assertEqual(sum(counts["split_missed"].values()), 1)
+
+
+def mod(case, name):
+    return [m for m in case.mods if m.name == name][0]
+
+
+def counts(out):
+    with open(os.path.join(out["paths"]["out"], "run.json")) as f:
+        return json.load(f)["start_order"]["counts"]
+
+
+class BoundaryTest(unittest.TestCase):
+    """The edges of the rules: equal times are not ordered, and the bounds of initial_state_at."""
+
+    def test_equal_ends_are_not_ordered(self):
+        self.assertEqual(compare({"from": 3, "to": 5}, {"from": 5, "to": None})[0], "may_run_before")
+        self.assertEqual(compare({"from": 5, "to": None}, {"from": 3, "to": 5})[0], "may_run_before")
+        self.assertEqual(compare({"from": 3, "to": 4}, {"from": 5, "to": None})[0], "always_after")
+        self.assertEqual(compare({"from": 6, "to": None}, {"from": 3, "to": 5})[0], "always_before")
+
+    def test_initial_state_at(self):
+        from resdep.infer import initial_state_at
+
+        def where(lo, hi, at=7):
+            return initial_state_at({"start_position": {"from": lo, "to": hi, "initial_state_from":
+                                                        {"op": "x", "step": 3, "time": at}}}, True)["consumer"]
+        self.assertEqual(where(8, None), "after")
+        self.assertEqual(where(7, 7), "partly")     # in the step's own action: not after it
+        self.assertEqual(where(3, 6), "before")
+        self.assertEqual(where(3, 7), "partly")
+        self.assertEqual(where(3, None), "partly")  # no end: not before
+        self.assertEqual(where(None, None), "unknown")
+
+
+class SplitRulesTest(unittest.TestCase):
+    def test_code_reached_from_both_sides_is_on_both_sides(self):
+        c = build()
+        a = mod(c, "a")
+        a.fn("A_Common")
+        at(a.call("A_Main", "A_Common", loops=[]), 5)
+        at(a.call("A_Main", "A_Common", loops=[]), 35)
+        a.api("A_Common", "USE_SVC", {}, id="a#common")
+        out = run(c)
+        p = ev(out, "a#common")["start_position"]
+        self.assertIsNone(p["to"])
+        self.assertEqual(p["from"], ev(out, "a#init")["start_position"]["from"])
+
+    def test_running_call_in_a_loop_is_a_miss(self):
+        c = build()
+        wait = [x for x in mod(c, "a").api_calls if x["caller"] == "A_Main"][0]
+        wait["loops"], wait["in_loop"] = [7], True
+        out = run(c)
+        self.assertEqual(out["contexts"]["start_order"]["splits"]["CFE_A:main"],
+                         {"miss": "the first call that makes es_app running hold is under a condition or in a loop"})
+        self.assertIsNone(ev(out, "a#init")["start_position"]["to"])
+
+    def test_the_first_running_call_in_the_source_is_the_split(self):
+        c = build()
+        a = mod(c, "a")
+        a.api("A_Main", "WAIT", {0: I(4), 1: I(1)}, id="a#wait4", loops=[])
+        at(a, 40)
+        out = run(c)
+        self.assertEqual(out["contexts"]["start_order"]["splits"]["CFE_A:main"]["call"], "a#wait")
+
+    def test_running_call_reached_before_the_first_one_is_a_miss(self):
+        c = build()
+        mod(c, "a").api("A_Init", "WAIT", {0: I(3), 1: I(1)}, id="a#early", loops=[])
+        out = run(c)
+        self.assertTrue(out["contexts"]["start_order"]["splits"]["CFE_A:main"]["miss"].startswith(
+            "a call that may make es_app running hold is reached before the first one"))
+        self.assertIsNone(ev(out, "a#init")["start_position"]["to"])
+
+    def test_if_arg_bounds_decide_the_split_of_an_application(self):
+        # waits counted for every application: the split is the first call that makes RUNNING for an application,
+        # state 5 and not 6 (if_arg app: min 5, max 5)
+        out = run(build(app_wait6=True), waits_counted_for_start_order="all")
+        sp = out["contexts"]["start_order"]["splits"]["APPX:main"]
+        self.assertEqual(sp["call"], "appx#wait5")
+        # the action of an application does not wait for a state: the code before the split has no end
+        self.assertIsNone(ev(out, "appx#use")["start_position"]["to"])
+
+    def test_core_mode_does_not_split_applications(self):
+        out = run(build(), waits_counted_for_start_order="core")
+        self.assertIsNone(out["contexts"]["start_order"]["splits"].get("APPX:main"))
+        self.assertIsNone(ev(out, "appx#use")["start_position"]["to"])
+        self.assertEqual(counts(out)["waits_counted"], 3)
+
+
+class ChildTest(unittest.TestCase):
+    def build(self, from_code_without_actor):
+        c = build()
+        es = mod(c, "es")
+        es.fn("ES_Spawn").fn("ES_Child")
+        at(es.call("ES_Main", "ES_Spawn", loops=[]), 40)
+        es.api("ES_Spawn", "CHILD", {0: FN("ES_Child")}, id="es#spawn")
+        es.api("ES_Child", "USE_SVC", {}, id="es#child")
+        if from_code_without_actor:
+            es.call("CreateObjects", "ES_Spawn")
+        return run(c)
+
+    def test_a_child_task_has_no_end_and_starts_at_its_creating_call(self):
+        out = self.build(False)
+        p = ev(out, "es#child")["start_position"]
+        self.assertIsNone(p["to"])
+        self.assertEqual(p["from"], ev(out, "es#spawn")["start_position"]["from"])
+        self.assertEqual(counts(out)["created_also_from_code_without_actor"], 0)
+
+    def test_creating_function_also_called_by_code_without_an_actor(self):
+        # CreateObjects is code of the start-up context that no task reaches: the child may start from the first
+        # action of the sequence on
+        out = self.build(True)
+        p = ev(out, "es#child")["start_position"]
+        self.assertEqual(p["from"], 1)
+        self.assertIn("CFE_ES:child:ES_Child: also created by code without an actor", p["parts"])
+        self.assertGreater(counts(out)["created_also_from_code_without_actor"], 0)
+        from resdep.order import part_kind
+        self.assertEqual(part_kind("CFE_ES:child:ES_Child: also created by code without an actor"),
+                         "child task also created by code without an actor")
+
+
+class UnfollowedIndirectCallTest(unittest.TestCase):
+    """Code that an address-taken function reaches may be called by any indirect call that the graph does not
+    follow, from the earliest such call on, with no end (design.md 3.13)."""
+
+    def check(self, out, p, c):
+        return rel(out, p, c)["checks"]["consumer_may_run_before_provider"]
+
+    def build(self, indirect_in=None, provider_taken=False, consumer_taken=False):
+        c = build()
+        a = mod(c, "a")
+        a.fn("A_Cb")
+        a.call("A_Init", "A_Cb")
+        a.api("A_Cb", "USE_SVC", {}, id="a#cb")
+        if consumer_taken:
+            a.call("A_Loop", "A_Cb")
+        a.glob("A_CBTAB", STRUCT(FN("A_Cb")), constant=True)
+        if provider_taken:
+            mod(c, "b").glob("B_TAB", STRUCT(FN("B_Init")), constant=True)
+        if indirect_in == "a_after":
+            at(mod(c, "a").call("A_Main", None, indirect=True), 35)
+        elif indirect_in == "es_loop":
+            mod(c, "es").call("ES_Loop", None, indirect=True)
+        return run(c)
+
+    def test_address_taken_code_before_the_split_is_opened_by_an_unfollowed_indirect_call(self):
+        out = self.build("a_after")
+        p = ev(out, "a#cb")["start_position"]
+        self.assertEqual((p["from"], p["to"]), (11, None))
+        self.assertEqual(counts(out)["events_opened_by_unfollowed_indirect_calls"], 1)
+        self.assertEqual(out["contexts"]["start_order"]["opened_by_unfollowed_indirect_calls"], ["a#cb: a:A_Cb"])
+        # code that no address-taken function reaches keeps its end
+        p = ev(out, "a#init")["start_position"]
+        self.assertEqual(p["from"], p["to"])
+
+    def test_without_an_unfollowed_indirect_call_it_keeps_its_end(self):
+        # the only indirect call is the start function's call of the EarlyInit rows, whose targets were read
+        out = self.build(None)
+        p = ev(out, "a#cb")["start_position"]
+        self.assertEqual(p["from"], p["to"])
+        self.assertEqual(counts(out)["events_opened_by_unfollowed_indirect_calls"], 0)
+        self.assertEqual(counts(out)["read_dispatch_sites"], 1)
+        self.assertIsNone(counts(out)["earliest_unfollowed_indirect_call"])
+
+    def test_provider_opened_by_the_indirect_call_of_another_task(self):
+        # B_Init is address-taken and ES's loop has an indirect call the graph does not follow: ES may call B_Init
+        # from ES's own start (7) on, so CFE_A's initialisation is not always after it
+        out = self.build("es_loop", provider_taken=True)
+        p = ev(out, "model:svc_task_init")["start_position"]
+        self.assertEqual((p["from"], p["to"]), (7, None))
+        self.assertEqual(self.check(out, "model:svc_task_init", "a#init"), "may_run_before")
+        self.assertEqual(counts(out)["earliest_unfollowed_indirect_call"], 7)
+
+    def test_without_the_address_the_provider_keeps_its_end(self):
+        out = self.build("es_loop")
+        self.assertEqual(self.check(out, "model:svc_task_init", "a#init"), "always_after")
+
+    def test_consumer_starts_at_the_earliest_unfollowed_indirect_call(self):
+        out = self.build("es_loop", consumer_taken=True)
+        p = ev(out, "a#cb")["start_position"]
+        self.assertEqual((p["from"], p["to"]), (7, None))
+        self.assertIn("CFE_A: may be called by an indirect call that the graph does not follow", p["parts"])
+        self.assertEqual(self.check(out, "model:svc_task_init", "a#cb"), "may_run_before")
+
+    def child(self, also_in_table):
+        c = build()
+        a = mod(c, "a")
+        a.fn("A_Child")
+        a.api("A_Init", "CHILD", {0: FN("A_Child")}, id="a#spawn")
+        a.api("A_Child", "USE_SVC", {}, id="a#child")
+        if also_in_table:
+            a.glob("A_CTAB", STRUCT(FN("A_Child")), constant=True)
+        mod(c, "es").call("ES_Loop", None, indirect=True)
+        return run(c)
+
+    def test_child_entry_whose_address_only_starts_the_child_is_excluded(self):
+        out = self.child(False)
+        self.assertEqual(ev(out, "a#child")["start_position"]["from"], 11)
+        self.assertEqual(self.check(out, "model:svc_task_init", "a#child"), "always_after")
+        self.assertEqual(counts(out)["address_taken_entries_excluded"], {"main": 3, "child": 1})
+
+    def test_a_resolved_target_is_a_read_of_the_address_not_a_place_of_its_own(self):
+        # an indirect call whose resolved target names the child entry (as ES's task entry point calls the entry kept
+        # in the task record) does not take the address anew: the entry stays excluded
+        c = build()
+        a = mod(c, "a")
+        a.fn("A_Child")
+        a.api("A_Init", "CHILD", {0: FN("A_Child")}, id="a#spawn")
+        a.api("A_Child", "USE_SVC", {}, id="a#child")
+        mod(c, "es").call("ES_Loop", None, indirect=True, target=FN("A_Child"))
+        out = run(c)
+        self.assertEqual(ev(out, "a#child")["start_position"]["from"], 11)
+        self.assertEqual(counts(out)["address_taken_entries_excluded_with_target_reads"], 1)
+
+    def test_child_entry_whose_address_is_also_in_a_table_is_not_excluded(self):
+        out = self.child(True)
+        self.assertEqual(ev(out, "a#child")["start_position"]["from"], 7)
+        self.assertEqual(self.check(out, "model:svc_task_init", "a#child"), "may_run_before")
+        self.assertEqual(counts(out)["address_taken_entries_excluded"], {"main": 3})
+
+    def test_application_code_is_not_called_before_its_module_is_loaded(self):
+        c = build()
+        app = mod(c, "appx")
+        app.fn("APPX_Cb")
+        app.call("APPX_Main", "APPX_Cb")
+        app.api("APPX_Cb", "USE_SVC", {}, id="appx#cb")
+        app.glob("APPX_TAB", STRUCT(FN("APPX_Cb")), constant=True)
+        mod(c, "es").call("ES_Loop", None, indirect=True)
+        out = run(c)
+        load = ev(out, "appx#use")["start_position"]["from"]
+        self.assertEqual(ev(out, "appx#cb")["start_position"]["from"], load)
+        self.assertGreater(load, 7)
+
+    def test_creating_function_reached_by_an_unfollowed_indirect_call(self):
+        c = build()
+        es = mod(c, "es")
+        es.fn("ES_Spawn").fn("ES_Child")
+        at(es.call("ES_Main", "ES_Spawn", loops=[]), 40)
+        es.api("ES_Spawn", "CHILD", {0: FN("ES_Child")}, id="es#spawn")
+        es.api("ES_Child", "USE_SVC", {}, id="es#child")
+        mod(c, "b").glob("B_TAB", STRUCT(FN("ES_Spawn")), constant=True)
+        mod(c, "b").call("B_Loop", None, indirect=True)
+        out = run(c)
+        p = ev(out, "es#child")["start_position"]
+        self.assertEqual(p["from"], 7)
+        self.assertIn("CFE_ES:child:ES_Child: also created through an indirect call that the graph does not follow",
+                      p["parts"])
+        self.assertEqual(counts(out)["created_also_by_unfollowed_indirect_calls"], 1)
+
+
+class CodeWithoutActorTest(unittest.TestCase):
+    """Code that code without an actor also reaches by direct calls may run from that code's earliest place on,
+    with no end; not only when it creates a child task (design.md 3.13)."""
+
+    def test_provider_also_called_by_the_start_up_context(self):
+        c = build()
+        mod(c, "es").call("CreateObjects", "B_Init")
+        out = run(c)
+        p = ev(out, "model:svc_task_init")["start_position"]
+        self.assertEqual((p["from"], p["to"]), (1, None))
+        self.assertIn("CFE_B: also reached from code without an actor", p["parts"])
+        self.assertEqual(rel(out, "model:svc_task_init", "a#init")["checks"]["consumer_may_run_before_provider"],
+                         "may_run_before")
+
+    def test_consumer_also_called_by_the_start_up_context(self):
+        c = build()
+        a = mod(c, "a")
+        a.fn("A_Helper")
+        a.call("A_Init", "A_Helper")
+        a.api("A_Helper", "USE_SVC", {}, id="a#help")
+        mod(c, "es").call("CreateObjects", "A_Helper")
+        out = run(c)
+        p = ev(out, "a#help")["start_position"]
+        self.assertEqual((p["from"], p["to"]), (1, None))
+        self.assertEqual(counts(out)["events_also_reached_from_code_without_actor"], 1)
+        self.assertEqual(rel(out, "model:svc_task_init", "a#help")["checks"]["consumer_may_run_before_provider"],
+                         "may_run_before")
+
+    def test_platform_start_code_bounds_from_the_first_action(self):
+        # the PSP's start function runs at the platform start-up, before the start-up sequence
+        from resdep.config import CORE, PLATFORM
+        from resdep.order import StartOrder
+
+        class Cfg:
+            module_role = {"psp": PLATFORM, "es": CORE}
+            module_owner = {}
+            apps = {}
+        o = StartOrder.__new__(StartOrder)
+        o.config, o.index = Cfg(), {}
+        o.actions = [{"index": 0}, {"index": 1}]
+        o.seq_first = 1
+        self.assertEqual(o._unreached_from("psp"), 1)
+        self.assertEqual(o._unreached_from("es"), 3)
+
+
+class TableRefusalTest(unittest.TestCase):
+    def problems(self, out):
+        return [p["what"] for p in out["contexts"]["configuration"]["problems"]]
+
+    def test_table_without_null_row(self):
+        out = run(build(rows=["es", "b", "a"]))
+        self.assertIn("core start order not read: the table has no null row", self.problems(out))
+        self.assertIsNone(out["contexts"]["configuration"]["core_order"]["rows"])
+
+    def test_rows_after_the_null_row_are_not_read(self):
+        out = run(build(rows=["es", "b", NULL_ROW, "a"]))
+        co = out["contexts"]["configuration"]["core_order"]
+        self.assertEqual([r["name"] for r in co["rows"]], ["CFE_ES", "CFE_B"])
+        self.assertIn("core services that are not rows of the core object table", self.problems(out))
+
+    def test_two_tables_are_refused(self):
+        out = run(build(second_table=True))
+        self.assertTrue([p for p in self.problems(out) if "exactly one table" in p])
+        self.assertIsNone(out["contexts"]["configuration"]["core_order"]["rows"])
+
+    def test_only_the_early_init_field_of_every_row_is_read(self):
+        for kw in ({"field": 2}, {"index": 0}):
+            out = run(build(**kw))
+            self.assertTrue([p for p in self.problems(out) if "exactly one table" in p], kw)
+            self.assertIsNone(out["contexts"]["configuration"]["core_order"]["rows"], kw)
+
+
+class ConsumerWithoutActorTest(unittest.TestCase):
+    def test_a_provided_consumer_without_an_actor_is_listed(self):
+        c = build()
+        b = mod(c, "b")
+        b.fn("B_Unreached")
+        b.api("B_Unreached", "USE_SVC", {}, id="b#lost")
+        out = run(c)
+        self.assertFalse([u for u in out["unprovided"] if u["consumer"] == "b#lost"])
+        with open(os.path.join(out["paths"]["out"], "infer_run.json")) as f:
+            r = json.load(f)
+        self.assertIn("b#lost ready", r["consumers_without_actor_provided"])
+        self.assertEqual(r["counts"]["consumers_without_actor_provided"], len(r["consumers_without_actor_provided"]))
 
 
 MODEL_CHECK_BAD = [

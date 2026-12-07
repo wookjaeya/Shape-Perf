@@ -719,11 +719,14 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
 
 - 기동 문맥은 일을 하나씩 한다. 일 i 의 시각은 2i+1, 그 뒤의 틈은 2i+2 다. 위치는 구간 `[from, to]` 이다. `to` 가 `null` 이면 끝이 없다. `contexts.json` 의 `start_order.actions` 에 일의 목록이 있다.
 - 일 자체의 사건(`es_core_start`, 시작 스크립트 줄, 단계): `[2i+1, 2i+1]`. 플랫폼 기동(4.1 절의 순서를 읽었을 때)이 일 0 이다.
-- 코어 앱의 주 task: 진입 함수에서 자기 앱의 `next_after` 상태(RUNNING)를 만드는 첫 호출을 찾는다(모델의 `post`, `post_if` 와 `if_arg`). 그 호출보다 앞의 호출 지점에서 닿는 코드는 `[2c+2, 2c+2]` 이다. 다음 일 전에 끝난다. 뒤의 지점에서 닿는 코드는 `[2c+2, null]` 이다. 양쪽에서 닿으면 합친다.
-- 그 호출이 없거나, 조건이나 루프 안에 있거나, 인자가 상수가 아니거나, 앞에서 닿는 코드에 RUNNING 을 만들 수 있는 호출이 있으면 나누지 않는다. task 전체가 `[2c+2, null]` 이고 `split_missed` 에 센다.
-- 앱의 주 task: `[2a+2, null]`(a 는 그 줄의 일). 앱 모듈의 코드인데 어느 task 도 닿지 않은 것도 같다. 모듈이 그 줄에서 적재되기 때문이다.
+- 일이 띄운 task 는 그 일 안에서 시작한다(시각 2i+1). 틈(2i+2)이 아니다. ES 는 task 를 만든 뒤에야 앱 기록을 끝낸다(`AppRecordSetUsed`, `cfe_es_apps.c:848-869`, `cfe_es_start.c:800-818`). 새 task 는 자기 task 기록만 보고 기다린다(`cfe_es_apps.c:575-582`). 그래서 그 일의 효과는 그 task 의 코드보다 먼저라고 하지 않는다. 앞 일의 효과는 먼저다.
+- 코어 앱의 주 task: 진입 함수에서 자기 앱의 `next_after` 상태(RUNNING)를 만드는 첫 호출을 찾는다(모델의 `post`, `post_if` 와 `if_arg`). 그 호출보다 앞의 호출 지점에서 닿는 코드는 `[2c+1, 2c+1]` 이다. 다음 일 전에 끝난다. 뒤의 지점에서 닿는 코드는 `[2c+1, null]` 이다. 양쪽에서 닿으면 합친다.
+- 나누는 호출 자신: 그 상태를 만드는 효과만 앞쪽 `[2c+1, 2c+1]` 이다. 나머지 효과는 양쪽 `[2c+1, null]` 이다. `CFE_ES_WaitForSystemState` 는 RUNNING 을 먼저 올리고 그 뒤에 단계를 기다린다(`cfe_es_api.c:528-576`, `584-607`). 기다림은 다음 일 뒤에도 이어질 수 있다. 수는 `split_call_events_on_both_sides`.
+- 앞쪽에만 닿는 코드라도, 뒤쪽에 그래프가 따라가지 않는 간접 호출이 있고 그 코드가 주소가 잡힌 함수에서 닿으면 양쪽에 놓는다(주 task 의 진입 함수는 셈에서 뺀다. ES 만 그것을 task 로 띄운다). 수는 `init_only_opened_by_indirect_calls`, 목록은 `contexts.json` 의 `start_order.init_only_opened`.
+- 그 호출이 없거나, 조건이나 루프 안에 있거나, 인자가 상수가 아니거나, 앞에서 닿는 코드에 RUNNING 을 만들 수 있는 호출이 있으면 나누지 않는다. task 전체가 `[2c+1, null]` 이고 `split_missed` 에 센다.
+- 앱의 주 task: `[2a+1, null]`(a 는 그 줄의 일). 앱 모듈의 코드인데 어느 task 도 닿지 않은 것도 같다. 모듈이 그 줄에서 적재되기 때문이다.
 - 라이브러리 초기화: 그 줄의 일 `[2a+1, 2a+1]`.
-- 자식 task 와 콜백: 만든 호출이 있는 곳의 `from` 부터, 끝이 없다.
+- 자식 task 와 콜백: 만든 호출이 있는 곳의 `from` 부터, 끝이 없다. 만든 함수를 어느 task 도 닿지 않는 코드(기동 문맥의 코드 등)도 부르면, 그 코드가 놓일 수 있는 가장 이른 곳부터다. 앱 모듈의 코드면 그 줄의 일, 그 밖이면 기동 차례의 첫 일이다. 수는 `created_also_from_code_without_actor`(사건 수).
 - 비 API 동작: `performed_in` 함수가 그 행위자의 task 에서 놓인 곳. 없으면 모른다.
 - 행위자를 모르는 코드: 모른다(`why_unknown`).
 
@@ -739,23 +742,29 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
 - 등급: `always_after` 는 `not_required_because` 에 `ordered_by_start_up` 을 더하고 필수 후보에서 뺀다. `provider_starts_consumer` 와 같은 뜻이고 그것을 넓힌 것이다. 옛 두 필드(`provider_starts_consumer`, `provider_runs_before_consumer`)는 그대로 둔다. 나머지 값은 등급을 바꾸지 않는다.
 - 처음 상태: 그 형에 `holds_from` 이 있고 사용 쪽이 그 단계 전에 끝나면(`before`) `initial_state_satisfies` 는 거짓이다. 뒤(`after`)면 전과 같다. 양쪽에 걸치거나(`partly`) 모르면 전 값을 그대로 둔다. `checks.initial_state_from` 에 적는다. 제공자가 없는 사용 쪽(`unprovided.jsonl`)도 같은 규칙이다.
 - 수는 `infer_run.json` 의 `counts.start_order`, Pass 4 의 수는 `run.json` 의 `start_order.counts` 다.
+- 계획(`docs/model_extension_plan.md` 단계 1)과 다른 점: 계획은 `always_before` 를 두지 않았고, R2 에서 ES, EVS 의 `CreatePipe` 가 `may_run_before` 라고 보았다. 소스에서 ES 와 EVS 의 초기화는 SB 의 초기화보다 앞 행에서 끝나므로 도구는 그 초기화 쪽을 `always_before` 로 적는다. 반복 쪽은 `may_run_before` 다.
 
 가정(`contexts.json` 의 `start_order.assumed`).
 
 1. 진입 함수 안에서, RUNNING 을 만드는 호출보다 소스에서 뒤에 있는 호출은 뒤에 돈다. 앞에 있는 것은 앞에 돈다. 그 호출에 조건과 루프가 없을 때만이다. facts 에 제어 흐름 순서가 없다. 4.1 절 가정 2 와 같다.
 2. 코어 앱이 RUNNING 이 되지 않으면 ES 가 시스템을 멈춘다. 계속 도는 실행에서는 순서가 선다.
-3. 앞 호출 지점에서 닿는 코드는 앞, 뒤에서 닿는 코드는 뒤에 놓는다. 둘 다면 양쪽이다.
+3. 앞 호출 지점에서 닿는 코드는 앞, 뒤에서 닿는 코드는 뒤에 놓는다. 둘 다면 양쪽이다. 그래프는 간접 호출을 따라가지 않는다(`follow_resolved_indirect_calls`). 그래서 뒤쪽에 따라가지 않은 간접 호출이 있으면, 주소가 잡힌 함수에서 닿는 코드는 양쪽에 놓는다.
+4. 일이 띄운 task 는 그 일 안에서 시작한다. 그 일의 효과와 그 task 의 코드 사이에는 순서를 두지 않는다.
+5. 나누는 호출에서 상태를 만드는 효과만 다음 일 전이다. 같은 호출의 다른 효과(뒤따르는 기다림)는 양쪽이다.
 
 시간 제한이 있는 대기(매개변수 `waits_counted_for_start_order`).
 
 - 코어 앱은 RUNNING 을 만든 뒤 CORE_READY 를 기다린다. 제한은 30 초이고 결과를 보지 않는다. 앱의 OPERATIONAL 대기도 시간이 지나면 끝나고, ES 는 1 초 뒤 그냥 넘어간다(`cfe_es_start.c:210-228`).
 - 기본값 `none`: 대기를 순서로 보지 않는다. 대기 뒤의 코드는 그 task 가 시작한 뒤라는 것만 안다.
 - `core`: 코어 앱의 대기 뒤 코드를 그 단계(3) 뒤에 놓는다. `all`: 앱의 진입 함수에 있는 대기도 같이 센다. 둘 다 "대기는 상태에 닿아서 끝난다"는 가정이다. PI 의 결정을 기다린다.
+- `core` 도 순서의 사실이 아니라 시간의 가정이다. 코어 task 의 CORE_READY 대기(`es_task.c:134`, `evs_task.c:229`, `sb_task.c:93`, `tbl_task.c:74`, `time_task.c:88`)와 ES 가 다음 행을 기다리는 대기(`cfe_es_start.c:835`)는 같은 30 초를 쓰지만 시작하는 때가 다르다. 앞 행의 task 의 대기는 뒤 행이 아직 초기화 중일 때 끝날 수 있다. C1 에서는 ES 의 대기가 `* 1000` 이라 그 차이가 더 크다(`targets/c1-bpxfer-pre-1df262a-tx/model_applicability.md`).
 
 하지 않은 것.
 
 - EarlyInit 과 `CFE_ES_Main` 자신의 코드에는 행위자가 없다. 간접 호출로만 닿기 때문이다(4 절). 일의 목록에는 있으나(개발 대상 7 행) 그 코드의 사건은 관계를 만들지 않는다. 행위자를 붙이는 것은 문맥 규칙(4.1 절)의 변경이라 이 단계에 넣지 않았다.
 - 대기 호출이 막는다(`blocks`)는 것은 등급에 쓰지 않는다.
+- `ordered_by_start_up` 은 상태가 그 사이에 없어질 수 있는가(`state_can_be_removed`)를 보지 않는다. 다른 순서 까닭(`provider_starts_consumer` 등)과 같다. 그 값은 같은 행의 `checks.state_can_be_removed` 에 있다.
+- `runs_in` 이 서비스 task 가 아닌 비 API 동작(`sb_cleanup_app`, `tbl_cleanup_app`)에는 `performed_in` 을 적지 않았다. 세 빌드 모두 사건이 0 이다.
 - ES 의 단계 5 가 모든 앱의 RUNNING 을 전제한다는 앞 고리(E05 의 앞 절반)는 없다. 단계 5 는 제공 쪽으로만 나온다.
 
 개발 대상과 C1 의 두 빌드에서 쓰인 횟수(개발 대상 / C1 pre / C1 post).
@@ -769,16 +778,21 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
 | 위치가 있는 사건(모르는 사건) | 1576(133) / 601(116) / 601(116) |
 | task 가 닿지 않은 앱 코드의 규칙 | 19 / 10 / 10 |
 | `performed_in` 으로 놓은 사건 | 4 / 4 / 4 |
-| 관계의 값 `always_after` / `always_before` / `may_run_before` / `unknown` | 598 / 20 / 217 / 0, 185 / 12 / 76 / 0, 185 / 12 / 76 / 0 |
-| `ordered_by_start_up` (그것만이 까닭인 관계) | 598(0) / 185(0) / 185(0) |
-| `holds_from` 으로 `initial_state_satisfies` 가 거짓이 된 관계 | 8 / 8 / 8 |
+| 관계의 값 `always_after` / `always_before` / `may_run_before` / `unknown` | 583 / 16 / 236 / 0, 175 / 8 / 90 / 0, 175 / 8 / 90 / 0 |
+| `ordered_by_start_up` (그것만이 까닭인 관계) | 583(0) / 175(0) / 175(0) |
+| `holds_from` 으로 `initial_state_satisfies` 가 거짓이 된 관계 | 4 / 4 / 4 |
+| 나누는 호출에서 양쪽에 놓인 사건(기다림) | 5 / 5 / 5 |
+| 간접 호출 때문에 양쪽으로 연 앞쪽 코드 | 0 / 0 / 0 |
+| 행위자 없는 코드도 만드는 자식 task 의 사건 | 2 / 2 / 2 |
+| 행위자 없는 사용 쪽인데 제공 쪽이 있는 것(`consumers_without_actor_provided`) | 33 / 23 / 23 |
 | 시간 제한 대기를 센 것(기본값 `none`) | 0 / 0 / 0 |
 
 - `ordered_by_start_up` 만으로 등급이 바뀐 관계는 세 빌드 모두 없다. 다른 까닭(`unmet_pre_tolerated` 등)이 이미 있었다.
-- `holds_from` 의 8 은 코어 앱이 초기화에서 자기 ID 를 묻는 관계 4(제공 쪽 `es_core_start`, `provider_starts_consumer` 로 이미 필수 후보가 아님)와 단계 3 → 코어 앱의 대기 4 다.
-- 단계 3 → 코어 앱 대기 4 관계는 `always_before` 이고 `consumer_callers_not_seen` 으로만 필수 후보가 아니다. 코어 앱의 진입 함수는 주소가 잡혀 있어 호출 경로가 "따라가지 못함"으로 끝나기 때문이다(3.11 절의 알려진 빈 곳). 그 빈 곳을 고치면 이 넷은 필수 후보가 된다. 대기가 막는다는 것을 등급에 쓸지는 PI 의 결정을 기다린다.
+- `holds_from` 의 4 는 코어 앱이 초기화에서 자기 ID 를 묻는 관계다(제공 쪽 `es_core_start`, `provider_starts_consumer` 로 이미 필수 후보가 아님). 그 값은 `may_run_before` 다. 일이 띄운 task 는 그 일 안에서 시작하기 때문이다.
+- 단계 3 → 코어 앱 대기 4 관계(개발 대상 `evs#6`, `sb#4`, `tbl#16`, `time#10`, 같은 앱 `es#43`)는 `may_run_before` 다. 대기가 단계 3 뒤까지 이어질 수 있기 때문이다. 사용 쪽이 양쪽(`partly`)이라 `initial_state_satisfies` 는 처음 상태의 값(참) 그대로다.
+- 행위자 없는 코드도 만드는 자식 task 는 `CFE_ES:child:CFE_ES_TaskEntryPoint` 하나다(`es#65`, `es#66`). `CFE_ES_StartAppTask` 를 `CFE_ES_CreateObjects` 도 부른다. 관계는 바뀌지 않았다(제공 쪽에 행위자가 없다).
 - 실제 코드로 확인되지 않은 것(`fixture` 로만 시험함): 라이브러리 초기화 코드의 위치(세 빌드 모두 그 코드에 모델 API 사건이 없다. C1 의 라이브러리는 초기화 함수가 없다), 표가 상수가 아님, 매개변수 `None`, RUNNING 호출에 조건이 있음(놓침), 알 수 없는 대기 매개변수 값. EarlyInit 의 일(개발 대상 7)은 목록에 들어가나 그 자리에 놓인 사건은 0 이다.
-- `core` 로 바꾸면 개발 대상에서 관계 17 개의 값이 바뀐다(ES, EVS 의 반복 쪽 코드 → `sb_service` 12 개가 `always_after`, TBL, TIME 초기화의 구독 → `sub_reporting` 5 개가 `always_before`). C1 의 두 빌드에서는 11 개다. 등급은 바뀌지 않는다.
+- `core` 로 바꾸면 개발 대상에서 관계 22 개의 값이 바뀐다(17 개가 `always_after`, 5 개가 `always_before`). C1 의 두 빌드에서는 16 개다(9, 7). 등급은 바뀌지 않는다. 이것은 위의 시간 가정 위에서의 수다.
 
 대조 실험(`targets/cfs-v7.0.1-native_std-cpu1/variants.yaml` 의 `V_CORE_ORDER`)은 빌드가 만든 `cfe_static_module_list.c` 에서 CFE_EVS 와 CFE_SB 의 행을 바꾼다. 소스로 본 기대: SB 의 task 가 EVS 의 task 보다 먼저 서고, ES 의 task 는 여전히 SB 보다 먼저다.
 

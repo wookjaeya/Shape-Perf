@@ -327,10 +327,10 @@ class Pass4:
         # start-up order (design.md 3.13): the place of every event in the start-up
         self.order = StartOrder(model, config, contexts, facts, params).build()
 
-    def start_position(self, base, rtype, site=None, action=None):
+    def start_position(self, base, rtype, site=None, action=None, effect=None):
         """The event's start position, with the time from which the initial state of its resource type holds when
         the model gives one (design.md 3.13)."""
-        pos = dict(self.order.event_position(base, site, action))
+        pos = dict(self.order.event_position(base, site, action, effect))
         frm = self.order.initial_state_from(rtype)
         if frm is not None:
             pos["initial_state_from"] = frm
@@ -486,7 +486,8 @@ class Pass4:
                         if loop:
                             extra["loop"] = loop
                         extra["call_paths"] = self.ge.call_paths(m, call["caller"])
-                        extra["start_position"] = self.start_position(base, effect.resource, call.get("site"))
+                        extra["start_position"] = self.start_position(base, effect.resource, call.get("site"),
+                                                                      effect=effect)
                         self.emit(base, effect, vals, extra, (m, call, effect, actor))
 
     def non_api_events(self):

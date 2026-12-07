@@ -118,6 +118,18 @@ C1 빌드의 소스는 그보다 앞선 것이다(cFE `6cccb3f5`, OSAL `f34759d6
 4. 행위자의 모듈은 선언이 든 모듈(`es`)이 아니다. 진입 함수가 정의된 모듈을 사실에서 찾아야 한다(`CFE_EVS_TaskMain` 은 모듈 `evs`).
 5. `es.yaml` 의 `initial_state.instances` 다섯 개는 이름이 같아서 그대로 맞는다. 근거 줄만 C1 에 없다.
 
+## 기동 순서의 필드 (`docs/design.md` 3.13 절)
+
+v7.0.1 의 근거로 적은 필드가 C1 에서 어떻게 맞는지 본 것이다. 줄 번호는 C1 소스(`cfe/modules/es/fsw/src/`)의 것이다.
+
+| 필드 | v7.0.1 | C1 | 이 빌드에서 |
+|---|---|---|---|
+| `es_core_start.start_order.early_init: first` | EarlyInit 을 모두 먼저 부르고, 그 뒤에 주 task 행을 돈다(`cfe_es_start.c:751-773`, `775-847`) | 한 반복이 표를 행 순서대로 돈다. 함수 호출 행과 주 task 행이 섞일 수 있다(`cfe_es_start.c:716-858`) | 맞는다. 함수 호출 행(`cfe_es_objtab.c:62-90`)이 모두 주 task 행(`:100-128`) 앞에 있다. 도구는 C1 의 함수 호출 행을 읽지 않으므로 EarlyInit 의 일도 없다 |
+| `es_core_start.start_order.next_after: {es_app, running}` | 주 task 를 띄운 뒤 RUNNING 을 기다린다. 제한 `CFE_PLATFORM_CORE_MAX_STARTUP_MSEC`, 넘으면 Panic | 같다. 다만 제한이 `CFE_PLATFORM_CORE_MAX_STARTUP_MSEC * 1000` 이다(`cfe_es_start.c:811`) | 맞는다. 코어 task 의 CORE_READY 대기는 그대로 `CFE_PLATFORM_CORE_MAX_STARTUP_MSEC` 다(`es_task.c:110`, `evs_task.c:222`, `sb_task.c:80`, `tbl_task.c:116`, `time_task.c:87`). 대기 시간을 순서로 세지 않으므로(`waits_counted_for_start_order: none`) 결과는 같다 |
+| 일이 띄운 task 는 그 일 안에서 시작 | 기록을 task 를 만든 뒤에 끝낸다(`cfe_es_start.c:800-818`, `cfe_es_apps.c:848-869`) | 같다(`cfe_es_start.c:767-780`, `cfe_es_apps.c:768-788`) | 맞는다 |
+| `es_startup_entry.next_after: created`, `es_startup_lib_entry.next_after: returned` | `cfe_es_apps.c:313`, `427`, `1010-1020` | 비교하지 않았다 | 이 빌드의 시작 스크립트에는 라이브러리 초기화 함수가 없다 |
+| `WaitForSystemState` 의 `if_arg` | 코어 3 이상, 앱 5 (`cfe_es_api.c:545-563`) | 코어는 3 이상이 같다(`cfe_es_api.c:583-603`). 앱 쪽은 보지 않았다 | 나눈 코어 task 다섯(0 놓침)은 위 대기 줄에서 나뉜다 |
+
 ## 한계
 
 - 비교한 것은 위 표의 항목뿐이다. Software Bus 와 나머지 API 는 보지 않았다. 모델의 자체 검사가 `sb.yaml` 에서 126 건을 내므로, SB 관계를 C1 에서 쓰려면 같은 비교가 필요하다.

@@ -705,12 +705,6 @@ class StartOrder:
             pos = self._of_tasks(base, site, effect)
         return pos
 
-    def _count_widen(self, base, applied):
-        if "no_actor" in applied:
-            self.counts["events_also_reached_from_code_without_actor"] += 1
-        if "indirect" in applied:
-            self.counts["events_opened_by_unfollowed_indirect_calls"] += 1
-            self.opened.append(f"{base.get('id')}: {base.get('module')}:{base.get('function')}")
 
     def _of_tasks(self, base, site, effect=None):
         actor, tasks = base.get("actor"), base.get("tasks") or []
@@ -733,8 +727,7 @@ class StartOrder:
             if p is None:
                 return unknown(f"no start position of task {t}")
             out = union(out, p)
-        out, applied = self._widen(base.get("module"), base.get("function"), out, actor)
-        self._count_widen(base, applied)
+        out, _applied = self._widen(base.get("module"), base.get("function"), out, actor)
         return out
 
     def _performed_in(self, base):
@@ -752,8 +745,7 @@ class StartOrder:
                         return unknown(f"no start position of task {self.ctx.roots[j].task}")
                     out = union(out, p)
                 if out is not None and self.ctx.reach.get((mod, fn)):
-                    out, applied = self._widen(mod, fn, out, base.get("actor") or "code")
-                    self._count_widen(base, applied)
+                    out, _applied = self._widen(mod, fn, out, base.get("actor") or "code")
                     if out.get("from") is None:
                         return out
         return out or unknown("no task of the actor reaches the function of performed_in")
@@ -761,7 +753,14 @@ class StartOrder:
     def count_events(self, events):
         """Counts of run.json: events with and without a start position, and the kinds of their parts."""
         for ev in events:
-            self._count(ev.get("start_position") or unknown("no record"))
+            pos = ev.get("start_position") or unknown("no record")
+            self._count(pos)
+            parts = " ".join(pos.get("parts") or [])
+            if ": also reached from code without an actor" in parts:
+                self.counts["events_also_reached_from_code_without_actor"] += 1
+            if ": may be called by an indirect call" in parts:
+                self.counts["events_opened_by_unfollowed_indirect_calls"] += 1
+                self.opened.append(f"{ev.get('id')}: {ev.get('module')}:{ev.get('function')}")
 
     def _count(self, pos):
         if pos.get("from") is None:

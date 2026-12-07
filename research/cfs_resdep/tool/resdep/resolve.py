@@ -604,6 +604,7 @@ class Pass4:
         self.api_events()
         self.non_api_events()
         self.activities()
+        self.order.count_events(self.events)
         return self
 
 

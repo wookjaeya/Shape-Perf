@@ -51,6 +51,23 @@ def compare(p, c):
     return "may_run_before", "the start-up order does not put the provider before the consumer"
 
 
+PART_KINDS = ((": before ", "task, before the call that ends its start"),
+              (": after ", "task, from the call that ends its start on"),
+              (": whole task", "task, not divided"),
+              (": created by ", "child task or callback"),
+              (": startup script line ", "library initialisation"),
+              (": platform start-up", "platform start-up"),
+              (": code of its module that no task reaches", "application code that no task reaches"))
+
+
+def part_kind(text):
+    """The kind of one part of a position, for the counts of run.json."""
+    for marker, kind in PART_KINDS:
+        if marker in text:
+            return kind
+    return "start-up action"
+
+
 def _site_key(site):
     site = site or {}
     return (site.get("file") or "", site.get("line") or 0, site.get("col") or 0)
@@ -395,7 +412,6 @@ class StartOrder:
             pos = self._performed_in(base)
         else:
             pos = self._of_tasks(base, site)
-        self._count(pos)
         return pos
 
     def _of_tasks(self, base, site):
@@ -436,6 +452,11 @@ class StartOrder:
                     out = union(out, p)
         return out or unknown("no task of the actor reaches the function of performed_in")
 
+    def count_events(self, events):
+        """Counts of run.json: events with and without a start position, and the kinds of their parts."""
+        for ev in events:
+            self._count(ev.get("start_position") or unknown("no record"))
+
     def _count(self, pos):
         if pos.get("from") is None:
             d = self.counts["events"]["without_position"]
@@ -443,10 +464,7 @@ class StartOrder:
             return
         self.counts["events"]["with_position"] += 1
         for p in pos["parts"]:
-            k = p.split(": ", 1)[-1].split(" at ")[0].split(" (")[0]
-            k = "startup script line" if k.startswith("startup script line") else k
-            k = "row" if k.startswith("row ") else k
-            k = "created by" if k.startswith("created by") else k
+            k = part_kind(p)
             self.counts["events_by_part"][k] = self.counts["events_by_part"].get(k, 0) + 1
 
     def initial_state_from(self, rtype):

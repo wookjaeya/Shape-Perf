@@ -44,6 +44,13 @@ cFE 와 OSAL 의 공개 API 가 자원에 무엇을 하는지 적은 자료다. 
 - `message_size`(sb.yaml): 메시지 머리말의 크기 칸(바이트 4–5, 크기 = 값 + 7. `check_model.py` 가 칸의 자리를 `field.member` 로 인용한 머리 파일의 구조체에서, `size_offset` 을 `size_offset_macro` 의 정의에서, `field_max` 를 `CFE_MSG_SetSize` 가 거절하는 크기에서 읽어 견준다), 그것을 정하는 함수(`set_by`: `CFE_MSG_Init`), 머리말이 주는 만큼 복사하는 함수(`copies_by_size`: `CFE_SB_TransmitMsg`, 복사 줄 `cfe_sb_api.c:1628`, 메시지를 쓰지 않음 `reads_only`). 호출 지점에서 크기 칸이 보일 때만 쓴다(design.md 5). `check_model.py` 가 정의 범위, 복사 줄, `const` 원형을 본다. `reads_only` 의 근거는 `const` 원형만이 아니라 소스를 읽은 것이다(`const` 를 떼고 쓸 수 있으므로 원형만으로는 쓰지 않는다는 것이 보이지 않는다). `check_model.py` 는 `const` 만 본다.
 - `format_functions`, `read_only_functions`(libc.yaml): C 라이브러리 함수다. 근거는 번들 줄이 아니라 `standard`(C 표준의 절)이고 `check_model.py` 는 꼴만 본다.
 - `codes`: 파일에 나온 상태 코드의 값이다. 헤더에서 기계적으로 뽑는다.
+- 기동 순서(`docs/design.md` 3.13 절). 규칙만 적고 값은 적지 않는다. 코어 객체 표의 순서와 시작 스크립트의 순서는 빌드 설정이라 도구가 빌드에서 읽는다.
+  - `es_main_start.sequence`: 기동 문맥이 하는 일의 차례. 항목은 `{ops, order_from}`(되풀이되는 일. `order_from` 은 `core object table` 또는 `startup script`) 또는 `{step: 키}`.
+  - `steps[].key` 와 `key: {from_steps: key}`: 단계마다 사건 하나. 단계에도 `evidence` 를 단다.
+  - `start_order`: 한 일이 끝나야 다음 일이 시작되는가. `next_after` 는 `{resource, state}`(띄운 task 가 그 상태가 될 때까지 기다림), `created`(task 를 만들고 바로 다음), `returned`(함수가 끝난 뒤 다음). `early_init: first` 는 모든 EarlyInit 이 첫 주 task 전에 돈다는 뜻이다.
+  - `performed_in`: 서비스 task 에서 도는 비 API 동작을 하는 함수(`{function, evidence}` 또는 그 목록). `runs_in: service task` 인 동작 모두에 적었다.
+  - `initial_state.holds_from: {op, step, evidence}`: 처음 상태가 그 단계부터 성립한다.
+  - `post_if[].if_arg: {index, core: {min, max}, app: {min, max}}`: 상태를 만드는 조건이 인자의 범위일 때. `max` 가 없으면 위 끝이 없다.
 
 ## 목록의 선택 기준
 
@@ -71,6 +78,7 @@ python3 model/cfs-v7.0.1/check_model.py model/cfs-v7.0.1 <번들 뿌리>
 - 항목에 적은 상태 코드, 이벤트 ID, 매크로, 카운터가 그 항목이나 그것을 품은 항목이 인용한 줄에 나오는지 본다.
 - 상태 코드의 값이 헤더와 같은지 본다. `--fix-codes` 를 주면 `codes` 를 헤더에서 다시 만든다.
 - 찍기 함수마다 `format` 이 0 이상의 정수이고, 인용한 헤더 줄에 그 원형과 `OS_PRINTF(format + 1, format + 2)` 가 있고, 인용한 `.c` 범위에 그 함수의 정의가 있는지 본다.
+- 기동 순서의 필드: `sequence` 의 동작 이름과 `order_from`, 단계의 키와 근거, `start_order` 의 값, `holds_from` 의 동작과 단계, `if_arg` 의 꼴, `performed_in` 함수의 정의가 인용한 `.c` 범위에 있는지.
 
 ## v0 에 없는 것
 

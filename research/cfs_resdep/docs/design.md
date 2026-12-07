@@ -250,8 +250,8 @@ Pass 5 의 출력.
 - SRC(3.4): `fn`(쓴 라이브러리 함수), `scope`(`enclosing`, `maybe_enclosing`, `part`), `{passed_to, arg, site}`(주소가 정의 없는 함수로 넘어감).
 - GUARD(3.5): `unsigned`. switch 는 `eq` 와 경우 값의 `phi`. 비교가 아닌 조건은 `lhs != 0`.
 - 모델(3.6): `on_unmet_pre` 는 상태마다 `{returns, events, tolerated, ...}`. 키 꼴 `{arg, normalize|via}`, `{const}`, `{caller: true}`, `{script_field: i}`, `{core_entry_field: F}`, `{through_link: l, of_arg: i}`. `links`(파이프-메시지 ID 구독 연결), `non_api_ops`(API 가 아닌 동작: 기동, 명령, 정리), `codes`, `value_wrappers`.
-- 사건(3.7): `call`, `actor`, `actor_kind`, `function`, `context_reason`, `effect`(`api` 또는 `also[i]`), `when`, `result`, `non_api_op`. id 는 `<call>`, 키 대안마다 `/k<j>`, 라이브러리 코드를 부른 행위자마다 `@<ACTOR>`, `also` 효과마다 `+also<i>`, 모델 동작은 `startup:<줄>:<op>`, `core:<이름>:<op>`, `model:<op>`. `resource` 에 `reasons`, `unresolved_parts`, `counts`.
-- 관계(3.8): `provider_actor`, `consumer_actor`, `provider_op`, `consumer_op`, `removals`, `candidate_providers`(unknown 행). `checks` 에 `other_provider_actors`, `unmet_pre_tolerated`, `consumer_tests_unmet_codes`, `provider_starts_consumer`, `provider_runs_before_consumer`, `removed_by_non_api_ops`, `not_required_because`. 층 `other`(구성에 없는 행위자), unknown 행은 층 `null`.
+- 사건(3.7): `call`, `actor`, `actor_kind`, `function`, `context_reason`, `effect`(`api` 또는 `also[i]`), `when`, `result`, `non_api_op`, `start_position`(3.13 절). id 는 `<call>`, 키 대안마다 `/k<j>`, 라이브러리 코드를 부른 행위자마다 `@<ACTOR>`, `also` 효과마다 `+also<i>`, 모델 동작은 `startup:<줄>:<op>`, `core:<이름>:<op>`, `step:<키>:<op>`(3.13 절), `model:<op>`. `resource` 에 `reasons`, `unresolved_parts`, `counts`.
+- 관계(3.8): `provider_actor`, `consumer_actor`, `provider_op`, `consumer_op`, `removals`, `candidate_providers`(unknown 행). `checks` 에 `other_provider_actors`, `unmet_pre_tolerated`, `consumer_tests_unmet_codes`, `provider_starts_consumer`, `provider_runs_before_consumer`, `consumer_may_run_before_provider`·`start_order`·`initial_state_from`(3.13 절), `removed_by_non_api_ops`, `not_required_because`. 층 `other`(구성에 없는 행위자), unknown 행은 층 `null`.
 - 필수 후보의 두 검사: 사용 쪽이 결과를 그 상태가 없을 때의 반환 코드와 비교하면(`consumer_tests_unmet_codes`) 그 결과를 따로 다루는 것이라 후보로 올리지 않는다. 제공 동작이 사용 쪽 행위자의 주 task 를 띄우는 동작이면(`provider_starts_consumer`: 모델의 `fn.runs_in: new task` 이고 키가 그 행위자) 순서가 구조로 정해져 있어 후보로 올리지 않는다. 제공 동작이 플랫폼 시작 task 에서만 도는 플랫폼의 동작이면(`provider_runs_before_consumer`, 4.1 절) 사용 쪽 행위자는 그때 아직 없어 순서가 구조로 정해져 있다. 이 관계는 `resource_dependency` 로 두고 `not_required_because` 에 `provider_runs_before_consumer` 를 적는다.
 - 출력 파일: `unresolved.json`, `contexts.json`, `run.json`(매개변수, 입력 sha256, 한계에 닿은 수), `same_actor.jsonl`, `unprovided.jsonl`, `rows_without_key.jsonl`(3.11 절), `infer_run.json`, `report.md`, `report.json`.
 
@@ -690,6 +690,103 @@ CS 의 이름 재공유(`cs_compute.c:222`)를 찾으려고 더한 계약이다.
 
 Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`). 포인터 `phi` 안의 널 대안으로는 읽지 않는다(`null_pointer_alternatives_dropped`). 주소에서의 적재(`resource.other_load_paths`)는 5 절이다.
 
+### 3.13 기동 순서 (모델 확장 단계 1)
+
+관계마다 "사용 쪽이 제공 쪽보다 먼저 돌 수 있는가"를 적는다. 규칙은 모델에 적는다. 순서 자체(코어 객체 표의 순서, 시작 스크립트의 순서)는 빌드 설정이라 도구가 빌드에서 읽는다. 모델에는 값을 적지 않는다.
+
+모델의 규칙(`model/cfs-v7.0.1/es.yaml`, 머리 주석에 필드 설명).
+
+- `es_main_start.sequence`: 기동 문맥(`CFE_ES_Main`)이 하는 일의 차례다. 코어 객체 표의 행마다 `es_core_start`, 단계 3, 시작 스크립트의 줄마다 `es_startup_entry` 또는 `es_startup_lib_entry`, 단계 4, 단계 5. 근거 `cfe_es_start.c:183-234`, `cfe_es_apps.c:222-326`.
+- `order_from`: 되풀이되는 일의 차례를 어디서 읽는가. `core object table` 또는 `startup script` 둘뿐이다.
+- `start_order`: 한 일이 끝나야 다음 일이 시작되는가.
+  - `es_core_start`: `early_init: first`(모든 행의 EarlyInit 이 표 순서로 먼저 돈다), `next_after: {resource: es_app, state: running}`(띄운 코어 앱이 RUNNING 이 되어야 다음 행을 띄운다. 시간 안에 안 되면 ES 가 시스템을 멈춘다). 근거 `cfe_es_start.c:751-773`, `775-847`, `860-918`.
+  - `es_startup_entry`: `next_after: created`. task 를 만들고 바로 다음 줄로 간다. 기다리지 않는다. 근거 `cfe_es_apps.c:313`, `427`, `876-902`.
+  - `es_startup_lib_entry`: `next_after: returned`. 초기화 함수가 끝나야 다음 줄을 읽는다. 근거 `cfe_es_apps.c:313`, `1010-1020`.
+- `es_main_start.key: {from_steps: key}`: 단계마다 사건 하나를 낸다(`step:<키>:es_main_start`, 키 3, 4, 5). 대기 API(`CFE_ES_WaitForSystemState`, `CFE_ES_WaitForStartupSync`)의 전제 `reached` 는 이미 모델에 있었다. 제공하는 사건이 없었을 뿐이다. 이제 모든 대기 호출이 같은 규칙으로 그 단계와 이어진다(사례 E05).
+- `performed_in`: 서비스 task 에서 도는 비 API 동작을 실제로 하는 함수다. `runs_in: service task` 인 동작 13 개 모두에 적었다. 사건이 있는 것은 넷이다(`sb_task_init`: `CFE_SB_AppInit`, `tbl_task_init`: `CFE_TBL_TaskInit`, `sb_cmd_enable_sub_reporting`, `sb_cmd_disable_sub_reporting`).
+- `initial_state.holds_from: {op, step}`: 처음 상태가 그 단계부터 성립한다. `es_app`(코어 앱 다섯의 기록)과 `es_system_state`(3)에 적었다. 둘 다 단계 3(CORE_READY)이다. `cds` 의 처음 상태는 TBL 의 EarlyInit 에서 생기고, 모든 task 의 코드는 그 뒤에 돈다. 그래서 적지 않았다.
+- `post_if[].if_arg`: 조건이 인자의 값일 때의 기계가 읽는 꼴이다. `CFE_ES_WaitForSystemState` 는 코어 앱이면 인자 0 이 3 이상일 때, 다른 앱이면 5 일 때 부른 앱을 RUNNING 으로 올린다. 6 이상이면 STOPPED 이다. 근거 `cfe_es_api.c:545-563`.
+- `check_model.py` 와 `resdep model check` 가 이 필드들의 꼴, 이름, 단계 키, `performed_in` 함수의 정의가 인용한 줄에 있는지를 본다.
+
+빌드에서 읽는 것(Pass 4, `contexts.json` 의 `configuration.core_order`).
+
+- v7.0.1(개발 대상): 매개변수 `core_start_function`(기본값 `CFE_ES_CreateObjects`)의 함수에서, 행의 `EarlyInit` 칸을 부르는 간접 호출을 찾는다. 그 호출이 읽는 표를 상수 전역을 따라 찾는다(`GLOBAL_CONFIGDATA` 의 `CoreObjectTable` 칸 → `CFE_CORE_MODULE_OBJTAB`). 표의 초기값을 배열 순서대로 널 행까지 읽는다. 행마다 `Name`, `EarlyInit`, `TaskMain` 을 읽는다(`core_entry_fields`). 이름으로 표를 찾지 않는다.
+- 그 함수가 빌드에 없으면 읽지 않고 그렇게 적는다. 함수가 둘이거나, 표가 하나가 아니거나, 상수가 아니거나, 널 행이 없거나, 행이 코어 기록이 아니면 문제로 적고 읽지 않는다.
+- 서비스를 표 하나의 행으로 선언하는 cFE(C1): `core_object_table` 의 행 번호 순서다. 함수 호출 행(초기화)은 읽지 않는다.
+- 시작 스크립트의 줄은 전처럼 읽는다.
+
+위치(Pass 4, 사건의 `start_position`).
+
+- 기동 문맥은 일을 하나씩 한다. 일 i 의 시각은 2i+1, 그 뒤의 틈은 2i+2 다. 위치는 구간 `[from, to]` 이다. `to` 가 `null` 이면 끝이 없다. `contexts.json` 의 `start_order.actions` 에 일의 목록이 있다.
+- 일 자체의 사건(`es_core_start`, 시작 스크립트 줄, 단계): `[2i+1, 2i+1]`. 플랫폼 기동(4.1 절의 순서를 읽었을 때)이 일 0 이다.
+- 코어 앱의 주 task: 진입 함수에서 자기 앱의 `next_after` 상태(RUNNING)를 만드는 첫 호출을 찾는다(모델의 `post`, `post_if` 와 `if_arg`). 그 호출보다 앞의 호출 지점에서 닿는 코드는 `[2c+2, 2c+2]` 이다. 다음 일 전에 끝난다. 뒤의 지점에서 닿는 코드는 `[2c+2, null]` 이다. 양쪽에서 닿으면 합친다.
+- 그 호출이 없거나, 조건이나 루프 안에 있거나, 인자가 상수가 아니거나, 앞에서 닿는 코드에 RUNNING 을 만들 수 있는 호출이 있으면 나누지 않는다. task 전체가 `[2c+2, null]` 이고 `split_missed` 에 센다.
+- 앱의 주 task: `[2a+2, null]`(a 는 그 줄의 일). 앱 모듈의 코드인데 어느 task 도 닿지 않은 것도 같다. 모듈이 그 줄에서 적재되기 때문이다.
+- 라이브러리 초기화: 그 줄의 일 `[2a+1, 2a+1]`.
+- 자식 task 와 콜백: 만든 호출이 있는 곳의 `from` 부터, 끝이 없다.
+- 비 API 동작: `performed_in` 함수가 그 행위자의 task 에서 놓인 곳. 없으면 모른다.
+- 행위자를 모르는 코드: 모른다(`why_unknown`).
+
+검사(Pass 5, `checks.consumer_may_run_before_provider`, `checks.start_order`).
+
+| 값 | 뜻 |
+|---|---|
+| `always_after` | 제공 쪽의 `to` < 사용 쪽의 `from`. 기동 순서가 제공을 먼저 끝낸다 |
+| `always_before` | 사용 쪽의 `to` < 제공 쪽의 `from`. 그 호출 때는 매번 전제가 서지 않았다 |
+| `may_run_before` | 둘 다 아니다 |
+| `unknown` | 한쪽의 위치를 모른다 |
+
+- 등급: `always_after` 는 `not_required_because` 에 `ordered_by_start_up` 을 더하고 필수 후보에서 뺀다. `provider_starts_consumer` 와 같은 뜻이고 그것을 넓힌 것이다. 옛 두 필드(`provider_starts_consumer`, `provider_runs_before_consumer`)는 그대로 둔다. 나머지 값은 등급을 바꾸지 않는다.
+- 처음 상태: 그 형에 `holds_from` 이 있고 사용 쪽이 그 단계 전에 끝나면(`before`) `initial_state_satisfies` 는 거짓이다. 뒤(`after`)면 전과 같다. 양쪽에 걸치거나(`partly`) 모르면 전 값을 그대로 둔다. `checks.initial_state_from` 에 적는다. 제공자가 없는 사용 쪽(`unprovided.jsonl`)도 같은 규칙이다.
+- 수는 `infer_run.json` 의 `counts.start_order`, Pass 4 의 수는 `run.json` 의 `start_order.counts` 다.
+
+가정(`contexts.json` 의 `start_order.assumed`).
+
+1. 진입 함수 안에서, RUNNING 을 만드는 호출보다 소스에서 뒤에 있는 호출은 뒤에 돈다. 앞에 있는 것은 앞에 돈다. 그 호출에 조건과 루프가 없을 때만이다. facts 에 제어 흐름 순서가 없다. 4.1 절 가정 2 와 같다.
+2. 코어 앱이 RUNNING 이 되지 않으면 ES 가 시스템을 멈춘다. 계속 도는 실행에서는 순서가 선다.
+3. 앞 호출 지점에서 닿는 코드는 앞, 뒤에서 닿는 코드는 뒤에 놓는다. 둘 다면 양쪽이다.
+
+시간 제한이 있는 대기(매개변수 `waits_counted_for_start_order`).
+
+- 코어 앱은 RUNNING 을 만든 뒤 CORE_READY 를 기다린다. 제한은 30 초이고 결과를 보지 않는다. 앱의 OPERATIONAL 대기도 시간이 지나면 끝나고, ES 는 1 초 뒤 그냥 넘어간다(`cfe_es_start.c:210-228`).
+- 기본값 `none`: 대기를 순서로 보지 않는다. 대기 뒤의 코드는 그 task 가 시작한 뒤라는 것만 안다.
+- `core`: 코어 앱의 대기 뒤 코드를 그 단계(3) 뒤에 놓는다. `all`: 앱의 진입 함수에 있는 대기도 같이 센다. 둘 다 "대기는 상태에 닿아서 끝난다"는 가정이다. PI 의 결정을 기다린다.
+
+하지 않은 것.
+
+- EarlyInit 과 `CFE_ES_Main` 자신의 코드에는 행위자가 없다. 간접 호출로만 닿기 때문이다(4 절). 일의 목록에는 있으나(개발 대상 7 행) 그 코드의 사건은 관계를 만들지 않는다. 행위자를 붙이는 것은 문맥 규칙(4.1 절)의 변경이라 이 단계에 넣지 않았다.
+- 대기 호출이 막는다(`blocks`)는 것은 등급에 쓰지 않는다.
+- ES 의 단계 5 가 모든 앱의 RUNNING 을 전제한다는 앞 고리(E05 의 앞 절반)는 없다. 단계 5 는 제공 쪽으로만 나온다.
+
+개발 대상과 C1 의 두 빌드에서 쓰인 횟수(개발 대상 / C1 pre / C1 post).
+
+| 규칙 | 수 |
+|---|---|
+| 읽은 코어 행(EarlyInit 있는 행, TaskMain 있는 행) | 10(7, 5) / 5(읽지 않음, 5) / 5(읽지 않음, 5) |
+| 시작 스크립트의 줄 | 17 / 7 / 7 |
+| 단계 사건 | 3 / 3 / 3 |
+| RUNNING 호출로 나눈 코어 task(놓친 것) | 5(0) / 5(0) / 5(0) |
+| 위치가 있는 사건(모르는 사건) | 1576(133) / 601(116) / 601(116) |
+| task 가 닿지 않은 앱 코드의 규칙 | 19 / 10 / 10 |
+| `performed_in` 으로 놓은 사건 | 4 / 4 / 4 |
+| 관계의 값 `always_after` / `always_before` / `may_run_before` / `unknown` | 598 / 20 / 217 / 0, 185 / 12 / 76 / 0, 185 / 12 / 76 / 0 |
+| `ordered_by_start_up` (그것만이 까닭인 관계) | 598(0) / 185(0) / 185(0) |
+| `holds_from` 으로 `initial_state_satisfies` 가 거짓이 된 관계 | 8 / 8 / 8 |
+| 시간 제한 대기를 센 것(기본값 `none`) | 0 / 0 / 0 |
+
+- `ordered_by_start_up` 만으로 등급이 바뀐 관계는 세 빌드 모두 없다. 다른 까닭(`unmet_pre_tolerated` 등)이 이미 있었다.
+- `holds_from` 의 8 은 코어 앱이 초기화에서 자기 ID 를 묻는 관계 4(제공 쪽 `es_core_start`, `provider_starts_consumer` 로 이미 필수 후보가 아님)와 단계 3 → 코어 앱의 대기 4 다.
+- 단계 3 → 코어 앱 대기 4 관계는 `always_before` 이고 `consumer_callers_not_seen` 으로만 필수 후보가 아니다. 코어 앱의 진입 함수는 주소가 잡혀 있어 호출 경로가 "따라가지 못함"으로 끝나기 때문이다(3.11 절의 알려진 빈 곳). 그 빈 곳을 고치면 이 넷은 필수 후보가 된다. 대기가 막는다는 것을 등급에 쓸지는 PI 의 결정을 기다린다.
+- 실제 코드로 확인되지 않은 것(`fixture` 로만 시험함): 라이브러리 초기화 코드의 위치(세 빌드 모두 그 코드에 모델 API 사건이 없다. C1 의 라이브러리는 초기화 함수가 없다), 표가 상수가 아님, 매개변수 `None`, RUNNING 호출에 조건이 있음(놓침), 알 수 없는 대기 매개변수 값. EarlyInit 의 일(개발 대상 7)은 목록에 들어가나 그 자리에 놓인 사건은 0 이다.
+- `core` 로 바꾸면 개발 대상에서 관계 17 개의 값이 바뀐다(ES, EVS 의 반복 쪽 코드 → `sb_service` 12 개가 `always_after`, TBL, TIME 초기화의 구독 → `sub_reporting` 5 개가 `always_before`). C1 의 두 빌드에서는 11 개다. 등급은 바뀌지 않는다.
+
+대조 실험(`targets/cfs-v7.0.1-native_std-cpu1/variants.yaml` 의 `V_CORE_ORDER`)은 빌드가 만든 `cfe_static_module_list.c` 에서 CFE_EVS 와 CFE_SB 의 행을 바꾼다. 소스로 본 기대: SB 의 task 가 EVS 의 task 보다 먼저 서고, ES 의 task 는 여전히 SB 보다 먼저다.
+
+- 개발 대상과 견주면 값이 바뀐 관계는 16 개이고 모두 사용 쪽이 CFE_EVS 인 `sb_service` 관계다. EVS 초기화의 `app_id_set`·`evs_registered` 6 개가 `always_before` → `always_after`, EVS 의 반복 쪽 코드 8 개가 `may_run_before` → `always_after`, EVS 초기화의 구독과 `sub_reporting` 2 개가 `always_before` → `may_run_before` 다. 새 `always_after` 14 개에 `ordered_by_start_up` 이 붙는다.
+- ES 초기화의 관계는 `always_before` 그대로다. 사건(시작 위치의 수만 다름), 관계의 집합, 키, 등급, `same_actor.jsonl` 의 값, `unprovided.jsonl` 은 같다. `resdep crossbuild` 로도 관계 16 개만 다르다.
+
+`unresolved.json` 의 `non_api_ops_skipped` 는 13 에서 12 가 되었다(`es_main_start` 가 사건이 됨).
+
 ## 4. 실행 문맥
 
 - 주 task 의 진입 함수: Startup Script 의 진입 기호, 코어 서비스 표의 `TaskMain`(표 하나로 선언하는 cFE 에서는 `FuncPtrUnion` 안의 함수. 3.11 절).
@@ -703,6 +800,7 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
 사례에 모델을 적용해 보다가 드러난 빈 곳이다(`docs/case_applicability.md`). 첫 측정 뒤에 다시 본다.
 
 - 기동 문맥(코어를 띄우고 시작 스크립트의 앱을 적재하는 문맥)은 ES 의 문맥으로 둔다(`CFE_ES:startup`).
+  - 그 문맥 안의 차례와, 코어 앱과 앱이 그 차례의 어디서 시작하는가는 3.13 절이다. 플랫폼 기동은 그 차례의 첫 일이다(아래 순서를 읽었을 때).
 - 앱이 넘긴 콜백 함수가 그 앱의 모듈에 정의되어 있으면 그 앱의 문맥으로 둔다(`APP:callback:<함수>`). 플랫폼이 스스로 거는 처리기는 따로 된 행위자 `platform`으로 둔다. 플랫폼 진입점은 PSP 의 기본 모듈 목록에서 읽는다.
   - 매개변수 `psp_base_modules` 가 읽는 방법을 준다. 대상이 `analysis_params` 로 줄 수 있고 기본값은 cFS PSP 다. `{"global": 목록 전역, "startup_function", "init_function", "dispatch_function", "module_kind", "row_fields": {"Name": i, "Api": j}, "api_fields": {"ModuleType": i, "Init": j}, "evidence": "파일:줄"}`. 기본값은 `CFE_PSP_BASE_MODULE_LIST`, `OS_Application_Startup`, `CFE_PSP_ModuleInit`, `CFE_PSP_ModuleInitList`, 모듈 종류 `psp`, 행 필드 Name 0·Api 1, API 필드 ModuleType 0·Init 2 이고 근거는 `cfe_psp_start.c:391`, `cfe_psp_module.c:94-104,125` 다. `None` 이면 읽지 않는다.
   - 읽는 조건. 시작 함수·초기화 함수·분배 함수가 그 종류의 모듈에 하나씩 정의되어 있다. 시작 함수에서 초기화 함수로, 초기화 함수에서 분배 함수로 직접 호출이 있다. 분배 함수의 간접 호출이 목록 행의 `Api` 가 가리키는 구조체의 `Init` 칸을 읽는다. 목록과 각 행의 API 전역은 상수다. 이름이 널인 행(0 으로 채운 행)이 목록의 끝이고, 모듈 종류가 0 인 행과 `Init` 이 0 인 행은 분배 함수처럼 건너뛴다.
@@ -840,6 +938,8 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
 - 한계에 닿은 요약은 개발 대상에서 22 개이고 모두 `reach_widen` 이다(바로 멈춘 것 14, 피호출 함수에서 물려받은 것 8. `hits.reach_widen` 15 는 기호 목록에 적지 않는 내부 함수의 요약을 더한 수다). C1 의 두 빌드에서는 각각 23 개다(바로 멈춘 것 12, 물려받은 것 11, `hits.reach_widen` 13). 전에는 `why` 가 `summary limit reached` 인 것만 세어 이것들이 빠졌다(개발 대상 2 개). 형 깊이와 상수 수, typedef 단계에 닿은 것은 없다. 행 고정과 쓴 호출의 키의 수(`indirect_calls.receiver_*`, `copy_rows_pinned`, `api_out_key_at`)와 두 주소의 차로 정한 판정의 수(`indirect_calls.escapes_by_pointer_distance`, `indirect_calls.pointer_distance_decided_again`, `member_extent.kept_unplaced_by_pointer_distance`)도 facts 의 `params` 에 있다. C 의 형 규칙에 기댄 읽기는 facts 의 `params.type_rule`, `extract_run.json` 과 `run.json` 의 `type_rule` 이다. 놓지 못한 쓰기는 facts 의 `params.indirect_calls.unplaced_writes` 와 `extract_run.json` 의 `unplaced_writes` 다. 버퍼로 서식화한 변환은 `extract_run.json` 의 `print_only_conversions.formatted` 와 `run.json` 의 `member_extent.formatted_conversions` 이다. 이 단계는 새 한계값을 더하지 않았다(지역 객체와 버퍼의 쓰임을 따라가는 것은 요약의 `reach_values` 4096 에서 멈춘다). 형 규칙이 읽기의 형과 칸의 형을 내려가 보는 것은 `pointer_type_depth` 32 에서 멈추고 닿은 횟수를 `hits.pointer_type_depth` 에 센다(전에는 읽기의 형에 세지 않는 4096 원소의 끝이 있었다). 놓지 못한 쓰기가 닿을 객체를 거슬러 찾는 것(`pointerObjects`)과 바이트 첨자의 시작을 찾는 것(`byteStepObjects`)은 값마다 한 번만 보거나 피연산자만 거슬러 오르므로 한계가 없다. 모델의 `extent_arg` 는 다른 인자의 번호여야 하고, 아니면 추출기가 모델을 받지 않는다(전에는 64 이상을 말없이 버렸다). `type_rule` 에 `copies`·`copy_sites`(버린 색인은 `discarded_pass_` 를 붙인 것)를, `unplaced_writes` 에 `by_calls`·`byte_steps_over_objects` 를, 둘째 고침에서 `through_loaded_pointers`·`past_member`·`length_not_known` 을 더했다. 둘째 고침도 새 한계값을 더하지 않았다(바이트 첨자를 호출을 거슬러 찾는 것은 값마다 한 번만 본다). `member_extent.applied_with_extent_size_not_known` 과 항목의 `extent_size_not_known` 은 없앴다(크기를 모르면 적용하지 않는다).
 
 추출기의 간접 호출 규칙(`indirect_target_rule`)은 facts 의 `params` 와 `extract_run.json` 의 `params` 에 남고, 그 규칙과 행 복사·포인터 칸의 수는 `extract_run.json` 의 `rule_counts` 에 모듈을 더해 남는다(3.12 절). `run_dev.sh --indirect-target-rule` 로 바꾼다. 분석이 기대는 가정(테이블 내용은 기본 이미지, 멤버 범위, 빌드의 닫힌 세계가 실행 중에 이름으로 찾는 것을 보지 못함)은 `run.json` 의 `assumptions` 에 남는다(5 절).
+
+기동 순서의 매개변수(3.13 절)는 `core_start_function`(코어 객체 표를 도는 함수와 근거. `None` 이면 순서를 읽지 않는다), `core_entry_fields` 의 `EarlyInit`, `waits_counted_for_start_order`(`none`, `core`, `all`)다. 값은 `run.json` 의 `params`, 쓰인 수는 `run.json` 의 `start_order.counts`(나눈 task, 놓친 것과 그 까닭, 센 대기, 위치가 있는 사건)와 `infer_run.json` 의 `counts.start_order` 다.
 
 대상이 정하는 매개변수(`core_object_table`, `psp_base_modules`, 근거 줄을 바꾸는 `startup_no_entry_evidence`)는 그 대상의 `target.yaml` `analysis_params` 에 근거 줄과 함께 적고, 실행할 때 `--param` 으로 넘긴다. 값은 `run.json` 의 `params` 에 남는다.
 

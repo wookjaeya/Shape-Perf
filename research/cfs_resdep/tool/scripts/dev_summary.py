@@ -14,6 +14,7 @@ Tables of the activity statuses (docs/design.md 3.10), all taken from report.jso
   events_ungated_unevaluated.tsv         ungated events by the guards of the call path that were not evaluated
   events_gated_rules.tsv                 gated events by the counted rules that their guards rest on
   dependencies_app_app_connections.tsv   app-app dependency rows as (unordered pair, type, key) connections
+  relations_start_order.tsv              relations by consumer_may_run_before_provider and level/layer (design 3.13)
 """
 import argparse
 import collections
@@ -138,6 +139,10 @@ def main():
     table(os.path.join(rec, "events_layer_activity.tsv"), "layer", cross(ev, lambda e: e["layer"], act), statuses)
     table(os.path.join(rec, "relations_level_layer_activity.tsv"), "level/layer",
           cross(rel, lambda r: f"{r['level']}/{r.get('layer')}", act), statuses)
+    # start-up order (docs/design.md 3.13): the value of consumer_may_run_before_provider by level and layer
+    order = lambda r: (r.get("checks") or {}).get("consumer_may_run_before_provider") or "(no check)"
+    table(os.path.join(rec, "relations_start_order.tsv"), "start order",
+          cross(rel, order, lambda r: f"{r['level']}/{r.get('layer')}"))
     guards = (rep["activity"]["guards"] or {})
     rows = [["kind", k, v] for k, v in (guards.get("guards_by_kind") or {}).items()]
     rows += [["verdict", k, v] for k, v in (guards.get("configuration_guards_by_verdict") or {}).items()]
@@ -267,6 +272,8 @@ def main():
             "events": len(vev), "without_actor": vrep["events"]["without_actor"],
             "relations": len(vrel), "by_level": lvl(vrel)},
         "baselines_compared_tool_relations": cmp_["tool"],
+        "start_order": {"pass4": run.get("start_order"),
+                        "pass5": load(os.path.join(P, "infer_run.json"))["counts"].get("start_order")},
     }
     with open(os.path.join(rec, "counts.json"), "w") as f:
         json.dump(counts, f, indent=1, sort_keys=True)

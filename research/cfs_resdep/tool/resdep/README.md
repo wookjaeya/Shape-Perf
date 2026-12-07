@@ -119,6 +119,14 @@ python3 -m resdep report $W/out
 - 등급: `consumer_on_failure` 의 `retries` 는 자기 함수의 루프가 같은 키 식으로 호출을 되풀이할 때만이다. 행을 돌며 한 번씩 조회하는 루프는 `returns_error` 다. `required_candidate` 는 `consumer_call_paths` 가 `once_from_a_task_entry` 일 때만 올린다(`docs/design.md` 3.11).
 - `crossbuild.py`: `python3 -m resdep crossbuild A B [-o 파일]`. 두 빌드의 출력을 id 나 줄이 아니라 자리와 키로 맞추어 견준다.
 
+## 기동 순서 (3.13 절)
+
+- `config.py`: 코어 객체 표의 순서를 빌드에서 읽는다(`core_table_order`). v7.0.1 은 `core_start_function` 의 간접 호출이 읽는 상수 표, 표 하나로 선언하는 cFE 는 `core_object_table` 의 행 번호. `contexts.json` 의 `configuration.core_order`.
+- `order.py`: 기동 문맥의 일의 목록(모델의 `sequence` 와 `start_order`, 빌드의 표와 시작 스크립트)과 사건마다의 `start_position`. 코어 앱의 주 task 는 RUNNING 을 만드는 첫 호출에서 앞뒤로 나눈다. `contexts.json` 의 `start_order`, `run.json` 의 `start_order`.
+- `resolve.py`: `es_main_start` 의 단계마다 사건(`step:<키>:es_main_start`). 모든 사건에 `start_position`.
+- `infer.py`: `checks.consumer_may_run_before_provider`(`always_after`, `always_before`, `may_run_before`, `unknown`), `checks.start_order`(두 위치와 까닭), `checks.initial_state_from`. `always_after` 는 `not_required_because` 에 `ordered_by_start_up` 을 더한다. `infer_run.json` 의 `counts.start_order`.
+- `crossbuild.py`: `consumer_may_run_before_provider` 도 견준다.
+
 ## 매개변수
 
 `resolve --param 이름=값` 으로 바꾼다. 쓴 값은 `run.json` 에 남고, 한계에 닿은 횟수는 `run.json` 과 보고서에 나온다. 기본값은 `params.py` 에 있다.
@@ -131,7 +139,7 @@ python3 -m resdep report $W/out
 | `follow_resolved_indirect_calls` | 추출기가 대상을 푼 간접 호출을 따라갈지(기본: 따라가지 않음) |
 | `content_out_whats` | 자원 내용의 주소를 쓰는 out 인자의 `what` |
 | `load_source_type_whats` | 적재가 내용을 어디서 가져오는지 말하는 인자의 `what`. 모델의 `values.address` 가 주소에서 적재하는 값이다(`other_load_paths`) |
-| `core_entry_fields`, `table_filedef_fields` | 구조체 필드의 위치(근거: `core_entry_evidence`, `table_filedef_evidence`) |
+| `core_entry_fields`, `table_filedef_fields` | 구조체 필드의 위치(근거: `core_entry_evidence`, `table_filedef_evidence`). 코어 기록은 `Name`, `EarlyInit`, `TaskMain` |
 | `drop_zero_alternatives` | 0 과 빈 문자열 대안을 뺄지 |
 | `weak_sources` | `maybe_enclosing` 쓰기를 뺄지(키와 조건에 같이 쓴다) |
 | `guard_initial_zero` | 구성 값을 복사해 둔 위치의 처음 0 을 판정에서 빼는 규칙: `drop_when_copy_proven`(기본값. 복사가 증명될 때만), `keep`, `drop_when_config_source`(증명 없이 뺀다. 첫 판의 규칙) |
@@ -140,6 +148,8 @@ python3 -m resdep report $W/out
 | `guard_values_shown`, `guard_writers_shown` | 사건에 적는 값과 쓰기의 수(전체 수는 따로 적는다) |
 | `core_object_table` | 코어 서비스를 표 하나로 선언하는 cFE 의 표(전역 이름, 필드 위치, 코어 앱인 `ObjectType` 값, 근거). 기본값은 없음. 대상의 `target.yaml` `analysis_params` 가 준다 |
 | `psp_base_modules` | 플랫폼의 시작 함수가 부르는 PSP 기본 모듈 목록을 읽는 방법(목록 전역, 시작·초기화·분배 함수, 모듈 종류, 행과 API 구조체의 필드 위치, 근거). 기본값은 cFS PSP 의 것이고 `None` 이면 읽지 않는다. 같은 설명으로 시작 함수가 주 함수를 부르는 순서도 읽는다(가정 셋은 `contexts.json` 의 `platform_start_order.assumed`). 읽지 못한 것은 `configuration.problems` 에 `platform start-up:` 으로 남는다 |
+| `core_start_function` | 코어 객체 표를 도는 함수와 근거(기본값 `CFE_ES_CreateObjects`). 그 함수가 행의 `EarlyInit` 칸을 부르는 간접 호출로 표를 찾는다. `None` 이면 순서를 읽지 않는다 |
+| `waits_counted_for_start_order` | 시간 제한이 있는 대기를 순서로 볼지: `none`(기본값), `core`(코어 앱의 대기 뒤 코드를 그 단계 뒤에 놓음), `all`(앱도) |
 | `startup_no_entry_symbol` | 라이브러리 항목에서 "초기화 함수 없음"을 뜻하는 진입점 글(기본값 `NULL`, 근거 `startup_no_entry_evidence`) |
 
 ## 시험

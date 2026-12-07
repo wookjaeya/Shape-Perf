@@ -102,3 +102,24 @@ variants:
         sha256: 2322a4c4ce556ea5e7562e2f5f3b23328c8e9f71c03a90700971907379ca41cc
         lines:
           - {line: 42, old: '     { 0, 0, { 0, "" } },', new: '     { 0, 0, { 0, "SAMPLE_APP.ExampleTable" } },'}
+
+  V_CORE_ORDER:
+    what: >-
+      control - the order of the core object table. Rows 2 and 4 of CFE_CORE_MODULE_OBJTAB (the CFE_EVS and the CFE_SB
+      entry) change places in the list that the build generates from the order of MISSION_CORE_MODULES
+      (cfe/cmake/mission_defaults.cmake:26-40, cfe/cmake/target/CMakeLists.txt:55-71,88-101); nothing else changes.
+      What it tests: whether the start-up order that the analysis reports follows the order of the build, which it
+      reads from the table (docs/design.md 3.13), and whether everything that does not depend on that order stays
+      the same. Expected of real cFE, read from the source: CFE_ES_CreateObjects walks the table in array order
+      (cfe_es_start.c:751-773 for EarlyInit, 775-847 for the main tasks), so CFE_SB_EarlyInit runs before
+      CFE_FS_EarlyInit and CFE_EVS_EarlyInit, and the main task of CFE_SB is created after that of CFE_ES and before
+      that of CFE_EVS; ES waits until CFE_SB is RUNNING before it creates the CFE_EVS task
+      (cfe_es_start.c:833-846, 860-918). The CFE_EVS task initialisation then runs after the CFE_SB task has set
+      its application ID (cfe_sb_task.c:77,138, before its wait at :93), and the CFE_ES task initialisation still
+      runs before it. Whether this build would run correctly is not claimed.
+    changes:
+      - source: build-native_std/native/default_cpu1/cpu1/cfe_static_module_list.c
+        sha256: 4ce2e4f8f10e2bb8291362621e73773aee246a5b53d04095487e43fdc27b1a1c
+        lines:
+          - {line: 39, old: '&CFE_EVS_ModuleEntry,', new: '&CFE_SB_ModuleEntry,'}
+          - {line: 41, old: '&CFE_SB_ModuleEntry,', new: '&CFE_EVS_ModuleEntry,'}

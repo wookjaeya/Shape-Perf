@@ -489,6 +489,11 @@ def core_table_order(c, facts, params):
                        detail="needs core_start_function.function and core_entry_fields Name, EarlyInit, TaskMain")
     fn = spec["function"]
     defs = facts.defined_in.get(fn) or []
+    if not defs:
+        # a build without that function (another cFE, a partial build): the order is not read; StartOrder records
+        # that the core applications have no start position
+        c.core_order = {"source": None, "note": f"the start function {fn} is not defined in the build"}
+        return
     if len(defs) != 1:
         return problem("the start function is not defined in exactly one module", function=fn, modules=list(defs))
     module = facts.modules[defs[0]]

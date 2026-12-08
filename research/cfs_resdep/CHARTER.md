@@ -35,7 +35,13 @@ cFS 애플리케이션 사이의 자원 의존성을 컴파일러 분석으로 �
 
 보고서의 분류표에서 이 연구가 맡는 칸은 "자원 기반 실행 의존성: 한 앱의 자원 상태 변경이 다른 앱의 성공에 필요한가?"이다. PI 의 말로는 "앱/서비스/태스크 간의 Resource Dependency"를 알아내는 것이다(0.1 절).
 
-가제 후보(보고서). 가제는 PI 가 정한다.
+1차 논문의 제목(PI 결정, 2026-12-08):
+
+> Compiler-Based Identification of Implicit Resource Dependencies between Applications and Core Services in NASA's core Flight System
+
+NASA 의 공식 표기는 "core Flight System"(첫 글자 소문자)이다.
+
+아래는 보고서에 있던 가제 후보다(기록으로 남긴다).
 
 - Compiler-Based Semantic Analysis of Inter-Application Resource Dependencies in the NASA Core Flight System
 - Resource-Aware Inter-Application Dependency Analysis for the NASA Core Flight System

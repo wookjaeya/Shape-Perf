@@ -29,8 +29,69 @@ class EventEffect:
         self.removes = list(effect.removes) if effect else []
 
 
+STEP_PRE_LABEL = re.compile(r"^steps\[(.+)\]\.pre$")
+
+
+def command_codes(ev):
+    """The command codes a send or a trigger event names (design.md 3.14): a set, or None when the event carries no
+    code or its code is not known (it may then be any code)."""
+    cc = ((ev or {}).get("resource") or {}).get("command_code")
+    if not isinstance(cc, dict) or cc.get("resolution") == "unknown" or not cc.get("values"):
+        return None
+    return set(cc["values"])
+
+
+def codes_compatible(p, c):
+    """False when both events name command codes and they have none in common: the message the provider sends is
+    not the one the consumer needs. An unknown code may be any code (the message ID alone decides)."""
+    a, b = command_codes(p), command_codes(c)
+    return a is None or b is None or bool(a & b)
+
+
+def code_check(p, c):
+    """The record of the command codes of a relation whose two sides carry them (None otherwise)."""
+    pc = ((p or {}).get("resource") or {}).get("command_code")
+    cc = ((c or {}).get("resource") or {}).get("command_code")
+    if not isinstance(pc, dict) or not isinstance(cc, dict):
+        return None
+    a, b = command_codes(p), command_codes(c)
+    return {"provider": pc.get("values"), "provider_resolution": pc.get("resolution"),
+            "consumer": cc.get("values"), "consumer_resolution": cc.get("resolution"),
+            "match": "code_not_known" if a is None or b is None else ("same" if a == b and len(a) == 1 else "may")}
+SIDE_EFFECT_LABEL = re.compile(r"^side_effects\[(\d+)\]$")
+
+
+def is_side_transmit(ev):
+    """True for the event of a message that an API sends inside the call (design.md 3.14)."""
+    return bool(SIDE_EFFECT_LABEL.match(str((ev or {}).get("effect") or "")))
+
+
+def add_transmits(rel, p, c):
+    """The record of a message sent inside a call, on the side of a relation that is one (design.md 3.14)."""
+    for side, ev in (("provider", p), ("consumer", c)):
+        if is_side_transmit(ev) and isinstance(ev.get("transmit"), dict):
+            rel[f"{side}_transmit"] = ev["transmit"]
+
+
+def scope_call(ev):
+    """The call whose keys of other resource types scope this event (model scoped_by). A message sent inside the
+    call names no pipe, so the keys of the call's other effects (the pipe of a subscribe) do not scope it."""
+    return ("side effect", ev.get("id")) if is_side_transmit(ev) else ev.get("call")
+
+
 def find_effect(model, ev):
     label = ev.get("effect") or "api"
+    m = STEP_PRE_LABEL.match(label)
+    if m:
+        # what a step of a start-up operation needs (design.md 3.14)
+        return model.step_pre(ev.get("non_api_op"), m.group(1)) if ev.get("non_api_op") else None
+    if label == "trigger_message":
+        # the message that triggers a command-triggered operation (design.md 3.14)
+        return model.trigger_effect(ev.get("non_api_op")) if ev.get("non_api_op") else None
+    m = SIDE_EFFECT_LABEL.match(label)
+    if m:
+        # a message the API sends inside the call (design.md 3.14)
+        return model.side_effect(ev.get("api"), int(m.group(1))) if ev.get("api") else None
     idx = 0
     if label.startswith("also[") and label.endswith("]"):
         try:
@@ -456,11 +517,12 @@ class Inference:
                        "same_actor_pairs": {"association": 0, "resource_dependency": 0, "required_candidate": 0},
                        "same_actor_same_task_pairs": 0,
                        "scope_excluded_pairs": 0,
-                       "singleton_associations_dropped": 0}
+                       "singleton_associations_dropped": 0, "side_effect_associations_dropped": 0,
+                       "command_code_excluded_pairs": 0}
         # keys of every resource type that each call names (model scoped_by compares them)
         self.call_keys = {}
         for it in self.items:
-            call = it.ev.get("call")
+            call = scope_call(it.ev)
             if call is None:
                 continue
             ck = self.call_keys.setdefault(call, {})
@@ -498,13 +560,16 @@ class Inference:
     def scope_ok(self, p, c, s):
         """False when the model scopes state s by another resource type and the provider's call and the
         consumer's call name different instances of it (both resolved). A side that names no instance of
-        that type (a transmit names no pipe) is not restricted."""
+        that type (a transmit names no pipe) is not restricted. False also when both name command codes and they
+        differ (design.md 3.14)."""
+        if not codes_compatible(p.ev, c.ev):
+            return False
         sc = self.model.scoped_by(c.type)
         if not sc or s not in sc[1]:
             return True
         stype = sc[0]
-        pk = (self.call_keys.get(p.ev.get("call")) or {}).get(stype)
-        ck = (self.call_keys.get(c.ev.get("call")) or {}).get(stype)
+        pk = (self.call_keys.get(scope_call(p.ev)) or {}).get(stype)
+        ck = (self.call_keys.get(scope_call(c.ev)) or {}).get(stype)
         if not pk or not ck or not pk["keys"] or not ck["keys"]:
             return True
         return bool(pk["keys"] & ck["keys"])
@@ -561,6 +626,9 @@ class Inference:
         }
         if init_at is not None:
             checks["initial_state_from"] = init_at
+        cc = code_check(p.ev, c.ev)
+        if cc is not None:
+            checks["command_code"] = cc
         loop = consumer_loop(c.ev)
         if loop:
             # what consumer_on_failure read from the loops of the call's function
@@ -607,6 +675,7 @@ class Inference:
             "activity": relation_activity(p.ev, c.ev),
             "evidence": relation_evidence(p.ev, c.ev),
         }
+        add_transmits(rel, p.ev, c.ev)
         if same_actor:
             rel["same_task"] = bool(set(p.ev.get("tasks") or []) & set(c.ev.get("tasks") or []))
         return rel
@@ -630,6 +699,9 @@ class Inference:
                     for p, c in ((a, b), (b, a)):
                         for s, cond in p.provides:
                             if s in c.pre:
+                                if not codes_compatible(p.ev, c.ev):
+                                    self.counts["command_code_excluded_pairs"] += 1
+                                    continue
                                 if not self.scope_ok(p, c, s):
                                     self.counts["scope_excluded_pairs"] += 1
                                     continue
@@ -647,6 +719,12 @@ class Inference:
                             self.counts["same_actor_pairs"]["association"] += 1
                         elif self.model.is_singleton(rtype) and self.options["singleton_associations"] == "drop":
                             self.counts["singleton_associations_dropped"] += 1
+                        elif is_side_transmit(a.ev) and is_side_transmit(b.ev) and \
+                                self.options["singleton_associations"] == "drop":
+                            # two messages that the service sends inside the calls of two actors: the message ID is
+                            # the service's own, so such pairs are every pair of callers of the API (as for a
+                            # single-instance type). Counted, not written (design.md 3.14)
+                            self.counts["side_effect_associations_dropped"] += 1
                         else:
                             self.relations.append({
                                 "provider": a.id, "consumer": b.id,
@@ -663,6 +741,7 @@ class Inference:
                                 "evidence": relation_evidence(a.ev, b.ev),
                                 "note": "no post/pre connection; provider and consumer are the two events in the order of events.jsonl",
                             })
+                            add_transmits(self.relations[-1], a.ev, b.ev)
             # Consumers that no relation of this configuration provides for. The kinds of rows are kept apart:
             # no_provider (no event provides the state), providers_without_actor (the tool found no actor for
             # the providing events, so they form no relation), providers_off (every provider has an actor and is

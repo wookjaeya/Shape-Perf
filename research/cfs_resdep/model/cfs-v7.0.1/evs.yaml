@@ -7,6 +7,11 @@
 #     format                    index of the format argument (from the OS_PRINTF attribute of the prototype);
 #                               the arguments after it are only formatted into the text of a message
 #     notes, evidence           where the arguments go
+#   transmits_not_modelled.<f>  a function of the service that makes a transmit call (CFE_SB_TransmitMsg) inside the
+#                               API calls that reach it, and that the model leaves out on purpose (docs/design.md
+#                               3.14): what it sends, msgid ({macro: M}, documentation only), reached_from, why,
+#                               evidence. The tool counts every API that applications call whose code reaches such a
+#                               function as "not modelled" instead of "not accounted for".
 meta: {cfe: c5fb2b4d, osal: d2d877a6, bundle: 088b2fa8}
 
 print_functions:
@@ -40,3 +45,23 @@ print_functions:
       - "cfe/modules/core_api/fsw/inc/cfe_evs.h:258-262"
       - "cfe/modules/evs/fsw/src/cfe_evs.c:222-262"
       - "cfe/modules/evs/fsw/src/cfe_evs_utils.c:437-462"
+
+transmits_not_modelled:
+  EVS_GenerateEventTelemetry:
+    what: >-
+      the event message of every event that passes the filter: the long format message, or the short format
+      message, as the message format mode of Event Services says
+    msgid: [{macro: CFE_EVS_LONG_EVENT_MSG_MID}, {macro: CFE_EVS_SHORT_EVENT_MSG_MID}]
+    reached_from: >-
+      CFE_EVS_SendEvent, CFE_EVS_SendEventWithAppID and CFE_EVS_SendTimedEvent, and every service API that sends an
+      event (side_effects of kind event and the sb_service and tbl_service uses in the other files)
+    why: >-
+      left for stage 3 (Event Services). Applications call the three functions at many sites, and service APIs send
+      events too (the counts of the builds are in docs/design.md 3.14). Each would become a send of the event
+      message ID in the calling task, with a relation to every subscription and every receive of that ID. Before
+      adding them, the registration that event sending needs (CFE_EVS_Register) has to be modelled and the number
+      of rows measured.
+    evidence:
+      - "cfe/modules/evs/fsw/src/cfe_evs_utils.c:437-462"
+      - "cfe/modules/evs/fsw/src/cfe_evs_utils.c:495-514"
+      - "cfe/modules/evs/fsw/src/cfe_evs.c:119-161"

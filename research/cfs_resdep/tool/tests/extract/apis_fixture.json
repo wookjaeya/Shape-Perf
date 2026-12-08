@@ -1,6 +1,7 @@
 {
  "buffer_transforms": {"CFE_SB_MessageStringGet": {"dst": 0, "src": 1, "default": 2, "dst_size": 3, "src_size": 4}},
  "print_functions": {"CFE_EVS_SendEvent": {"format": 2}},
+ "recorded_calls": {"CFE_MSG_SetFcnCode": {"args": [0, 1]}},
  "format_functions": {"snprintf": {"destination": 0, "size": 1, "format": 2}},
  "read_only_functions": {"strlen": {"args": [0]}},
  "message_size": {"field_offset": 4, "field_bytes": 2, "size_offset": 7, "field_max": 65535, "set_by": {"CFE_MSG_Init": {"message_arg": 0, "size_arg": 2}}, "copies_by_size": {"CFE_SB_TransmitMsg": {"message_arg": 0, "reads_only": true, "sites": ["fixtures/zc_sb.c:33"]}}},

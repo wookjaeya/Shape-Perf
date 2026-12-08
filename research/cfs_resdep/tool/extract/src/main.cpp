@@ -41,7 +41,8 @@ static int usage(const char *argv0) {
 }
 
 static bool loadApis(const std::string &path, std::map<std::string, ApiSpec> &apis,
-                     BufferTransforms &transforms, PrintModel &pm, MessageSizeModel *msgSize = nullptr) {
+                     BufferTransforms &transforms, PrintModel &pm, MessageSizeModel *msgSize = nullptr,
+                     std::map<std::string, std::vector<unsigned>> *recorded = nullptr) {
   std::map<std::string, unsigned> &printers = pm.printers;
   auto buf = MemoryBuffer::getFile(path);
   if (!buf) {
@@ -114,6 +115,29 @@ static bool loadApis(const std::string &path, std::map<std::string, ApiSpec> &ap
                     c.sites.insert(s->str());
               msgSize->copiesBySize[e.first.str()] = std::move(c);
             }
+      }
+      continue;
+    }
+    if (kv.first == "recorded_calls") {
+      // calls listed with the values of some arguments, not APIs (design.md 3.14)
+      for (const auto &entry : *spec) {
+        const auto *t = entry.second.getAsObject();
+        const json::Array *a = t ? t->getArray("args") : nullptr;
+        if (!a) {
+          errs() << path << ": invalid recorded call " << entry.first << "\n";
+          return false;
+        }
+        std::vector<unsigned> idx;
+        for (const json::Value &x : *a) {
+          auto n = x.getAsInteger();
+          if (!n || *n < 0 || *n > INT32_MAX) {
+            errs() << path << ": invalid argument index of recorded call " << entry.first << "\n";
+            return false;
+          }
+          idx.push_back(static_cast<unsigned>(*n));
+        }
+        if (recorded)
+          (*recorded)[entry.first.str()] = std::move(idx);
       }
       continue;
     }
@@ -265,7 +289,8 @@ int main(int argc, char **argv) {
   BufferTransforms transforms;
   PrintModel printModel;
   MessageSizeModel msgSize;
-  if (!apisPath.empty() && !loadApis(apisPath, apis, transforms, printModel, &msgSize))
+  std::map<std::string, std::vector<unsigned>> recordedCalls;
+  if (!apisPath.empty() && !loadApis(apisPath, apis, transforms, printModel, &msgSize, &recordedCalls))
     return 1;
 
   auto inBuf = MemoryBuffer::getFile(inPath);
@@ -347,6 +372,7 @@ int main(int argc, char **argv) {
 
   Engine E(*M, modName, std::move(apis), B);
   E.bufferTransforms = std::move(transforms);
+  E.recordedCalls = std::move(recordedCalls);
   E.msgSize = std::move(msgSize);
   E.indirectRule = indirectRule;
   E.memberUnsummarised = memberUnsummarised;

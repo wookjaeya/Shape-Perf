@@ -187,6 +187,11 @@ resource_types:
         actor: CFE_TBL
         runs_in: service task
         trigger: load command message received by the CFE_TBL task
+        trigger_message:
+          msgid: {macro: CFE_TBL_CMD_MID}
+          command_code: {macro: CFE_TBL_LOAD_CC}
+          notes: the dispatch takes the handler from a table of message IDs, command codes and handlers
+          evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_dispatch.c:90"]
         key: TableName field of the table file header (data that is not in the code)
         op: update
         pre: [registered]
@@ -203,6 +208,11 @@ resource_types:
         actor: CFE_TBL
         runs_in: service task
         trigger: activate command message received by the CFE_TBL task
+        trigger_message:
+          msgid: {macro: CFE_TBL_CMD_MID}
+          command_code: {macro: CFE_TBL_ACTIVATE_CC}
+          notes: the dispatch takes the handler from a table of message IDs, command codes and handlers
+          evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_dispatch.c:97-101"]
         key: TableName field of the command (data that is not in the code)
         op: control
         pre: [registered]
@@ -218,6 +228,11 @@ resource_types:
         actor: CFE_TBL
         runs_in: service task
         trigger: validate command message received by the CFE_TBL task
+        trigger_message:
+          msgid: {macro: CFE_TBL_CMD_MID}
+          command_code: {macro: CFE_TBL_VALIDATE_CC}
+          notes: the dispatch takes the handler from a table of message IDs, command codes and handlers
+          evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_dispatch.c:92-96"]
         key: TableName field of the command (data that is not in the code)
         op: control
         pre: [registered]
@@ -236,6 +251,11 @@ resource_types:
         actor: CFE_TBL
         runs_in: service task
         trigger: abort-load command message received by the CFE_TBL task
+        trigger_message:
+          msgid: {macro: CFE_TBL_CMD_MID}
+          command_code: {macro: CFE_TBL_ABORT_LOAD_CC}
+          notes: the dispatch takes the handler from a table of message IDs, command codes and handlers
+          evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_dispatch.c:117-121"]
         key: TableName field of the command (data that is not in the code)
         op: control
         pre: [registered]
@@ -250,6 +270,11 @@ resource_types:
         actor: CFE_TBL
         runs_in: service task
         trigger: dump command message received by the CFE_TBL task
+        trigger_message:
+          msgid: {macro: CFE_TBL_CMD_MID}
+          command_code: {macro: CFE_TBL_DUMP_CC}
+          notes: the dispatch takes the handler from a table of message IDs, command codes and handlers
+          evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_dispatch.c:91"]
         key: TableName field of the command (data that is not in the code)
         op: use
         pre: [registered]

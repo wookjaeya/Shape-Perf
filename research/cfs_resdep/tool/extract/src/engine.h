@@ -486,6 +486,9 @@ public:
   std::map<std::string, ApiSpec> apis;
   Bounds B;
   BufferTransforms bufferTransforms;
+  // functions whose calls are listed with the values of the given arguments, their guards and loops, without being
+  // APIs (apis.json recorded_calls, design.md 3.14): the call stays an ordinary external call for every analysis
+  std::map<std::string, std::vector<unsigned>> recordedCalls;
 
   // call graph facts
   std::map<const llvm::Function *, std::vector<const llvm::CallBase *>> callSites;

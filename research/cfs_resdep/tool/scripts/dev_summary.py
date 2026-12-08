@@ -103,6 +103,33 @@ def run_counts(d):
     return ev, rel, rep
 
 
+def stage2_counts(ev, rel, run, infer_counts):
+    """The uses of the rules of docs/design.md 3.14 in one run: the events of the step that needs its instances, of
+    the messages sent inside API calls and of the messages that trigger operations; the command codes of the sends;
+    the relations those events form; the coverage record of the side-effect transmits."""
+    eff = lambda e: str(e.get("effect") or "")
+    kinds = {"step_pre": lambda e: eff(e).startswith("steps["), "side_effect_transmit": lambda e: eff(e).startswith(
+        "side_effects["), "trigger": lambda e: eff(e) == "trigger_message"}
+    ids = {k: {e["id"] for e in ev if f(e)} for k, f in kinds.items()}
+    out = {}
+    for k, s in ids.items():
+        rows = [r for r in rel if r.get("provider") in s or r.get("consumer") in s]
+        out[k] = {"events": len(s), "relations": len(rows),
+                  "relations_by_level": dict(collections.Counter(r["level"] for r in rows))}
+    st = run.get("start_order") or {}
+    out["step_pre"]["pass4"] = st.get("step_pre")
+    tx = run.get("side_effect_transmits") or {}
+    out["side_effect_transmit"]["pass4"] = {k: v for k, v in tx.items() if k != "coverage"}
+    out["side_effect_transmit"]["coverage"] = {k: v for k, v in (tx.get("coverage") or {}).items()
+                                               if k not in ("by_transmitting_function",)}
+    out["side_effect_transmit"]["associations_dropped"] = infer_counts.get("side_effect_associations_dropped")
+    out["command_codes"] = dict(run.get("command_codes") or {},
+                                excluded_pairs=infer_counts.get("command_code_excluded_pairs"),
+                                relations_with_code_check=sum(1 for r in rel if (r.get("checks") or {}).get(
+                                    "command_code")))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
@@ -274,6 +301,8 @@ def main():
         "baselines_compared_tool_relations": cmp_["tool"],
         "start_order": {"pass4": run.get("start_order"),
                         "pass5": load(os.path.join(P, "infer_run.json"))["counts"].get("start_order")},
+        # model extension stage 2 (docs/design.md 3.14): how often each new rule was used
+        "stage2": stage2_counts(ev, rel, run, load(os.path.join(P, "infer_run.json"))["counts"]),
     }
     with open(os.path.join(rec, "counts.json"), "w") as f:
         json.dump(counts, f, indent=1, sort_keys=True)

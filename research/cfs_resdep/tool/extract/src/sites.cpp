@@ -85,6 +85,7 @@ void Engine::emitFunctions(std::string &o) {
 }
 
 static void putCallGuards(Engine &E, const CallBase *CB, DominatorTree &DT, std::string &o);
+static void putRecordedCallGuards(Engine &E, const CallBase *CB, DominatorTree &DT, std::string &o);
 
 // The loops around an instruction, innermost first, as the positions of their header blocks: the <b> of
 // the counter names "<function>:iv<b>:<c>:<s>". A loop is a natural loop of LoopInfo.
@@ -205,6 +206,39 @@ void Engine::emitCalls(std::string &o) {
         counting = wasCounting;
         // the loops of the caller around the call site
         putLoops(*this, CB, *LI, o);
+      } else if (auto rc = G ? recordedCalls.find(G->getName().str()) : recordedCalls.end();
+                 rc != recordedCalls.end() && !apis.count(G->getName().str())) {
+        // a recorded call (design.md 3.14): the values of the listed arguments, evaluated as those of an API call,
+        // and the guards and loops of the call site. Nothing is counted and no store is listed for these guards,
+        // so the rest of the facts stay as they are without the record.
+        if (&F != domF) {
+          domF = &F;
+          DT = std::make_unique<DominatorTree>(const_cast<Function &>(F));
+          LI = std::make_unique<LoopInfo>(*DT);
+        }
+        bool wasCounting = counting;
+        counting = false;
+        o += ",\"args\":[";
+        {
+          KindScope ka(*this, 0);
+          for (size_t i = 0; i < rc->second.size(); ++i) {
+            unsigned idx = rc->second[i];
+            if (i)
+              o += ",";
+            AVp v = idx < CB->arg_size() ? eval(CB->getArgOperand(idx), nullptr, B.maxDepth)
+                                         : unknownAV("missing argument");
+            o += "{\"index\":" + std::to_string(idx) + ",\"value\":";
+            putAV(o, *v);
+            o += "}";
+          }
+        }
+        o += "]";
+        {
+          KindScope kg(*this, 1);
+          putRecordedCallGuards(*this, CB, *DT, o);
+        }
+        putLoops(*this, CB, *LI, o);
+        counting = wasCounting;
       }
       o += "}";
     }
@@ -562,6 +596,17 @@ static void putCallGuards(Engine &E, const CallBase *CB, DominatorTree &DT, std:
   E.collectStores = true;
   putGuards(E, o, guards);
   E.collectStores = false;
+}
+
+// The guards of a recorded call (design.md 3.14), without listing the stores they read: the section "stores" and the
+// numbers of its records stay as they are without the record.
+static void putRecordedCallGuards(Engine &E, const CallBase *CB, DominatorTree &DT, std::string &o) {
+  std::vector<Guard> guards;
+  guardsFor(E, CB, DT, guards);
+  if (guards.empty())
+    return;
+  o += ",\"guards\":";
+  putGuards(E, o, guards);
 }
 
 void Engine::emitStores(std::string &o) {

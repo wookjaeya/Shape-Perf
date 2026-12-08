@@ -71,6 +71,10 @@
 #                               the order the build gives) and {step: K} (the step of this operation with key K)
 #   non_api_ops.<op>.steps[]    key, when, evidence of each step of an operation that has steps; key
 #                               {from_steps: key} makes one event per step
+#   non_api_ops.<op>.steps[].pre  what the step needs before it is taken (docs/design.md 3.14): resource, op,
+#                               states, on_unmet_pre (per state, with tolerated), evidence, and the key
+#                               {created_before_step: true}: every instance of the resource type that the actions of
+#                               the sequence before the step create (the tool reads them from the build)
 #   non_api_ops.<op>.start_order  how one action of the sequence ends before the next one starts: next_after
 #                               {resource, state} (the next action waits until the task the action started holds
 #                               that state for its own key; on_timeout says what happens otherwise), created (the
@@ -243,6 +247,10 @@ resource_types:
         actor: CFE_ES
         runs_in: service task
         trigger: start-application command message received by the CFE_ES task
+        trigger_message:
+          msgid: {macro: CFE_ES_CMD_MID}
+          command_code: {macro: CFE_ES_START_APP_CC}
+          evidence: ["cfe/modules/es/fsw/src/cfe_es_dispatch.c:108-113", "cfe/modules/es/fsw/src/cfe_es_dispatch.c:280-301"]
         key: application name field of the command (data that is not in the code)
         op: create
         pre_absent: [registered]
@@ -397,7 +405,32 @@ resource_types:
         steps:
           - {key: 3, when: "all core applications have been started (es_core_start)", evidence: ["cfe/modules/es/fsw/src/cfe_es_start.c:188-194"]}
           - {key: 4, when: "all startup-script entries have been processed and every application record in use has a state of LATE_INIT or above, or CFE_PLATFORM_ES_STARTUP_SCRIPT_TIMEOUT_MSEC has passed", evidence: ["cfe/modules/es/fsw/src/cfe_es_start.c:201-216"]}
-          - {key: 5, when: "every application record in use is RUNNING or above, or CFE_PLATFORM_ES_STARTUP_SCRIPT_TIMEOUT_MSEC has passed since key 4 was reached", evidence: ["cfe/modules/es/fsw/src/cfe_es_start.c:218-234"]}
+          - key: 5
+            when: "every application record in use is RUNNING or above, or CFE_PLATFORM_ES_STARTUP_SCRIPT_TIMEOUT_MSEC has passed since key 4 was reached"
+            evidence: ["cfe/modules/es/fsw/src/cfe_es_start.c:218-234"]
+            pre:
+              resource: es_app
+              op: use
+              key: {created_before_step: true}
+              key_notes: >-
+                every application record in use when the step is reached: the records that the actions of the
+                sequence before this step create (the core applications and the applications of the startup-script
+                entries). The tool reads them from the build (core object table rows, startup script).
+              states: [running]
+              on_unmet_pre:
+                running:
+                  effect: >-
+                    ES polls the records every CFE_PLATFORM_ES_STARTUP_SYNC_POLL_MSEC; when a record is still below
+                    RUNNING after CFE_PLATFORM_ES_STARTUP_SCRIPT_TIMEOUT_MSEC it writes to the system log and raises
+                    the state to OPERATIONAL anyway
+                  tolerated: true
+                  evidence: ["cfe/modules/es/fsw/src/cfe_es_start.c:218-234", "cfe/modules/es/fsw/src/cfe_es_start.c:869-913"]
+              notes: >-
+                CFE_ES_MainTaskSyncDelay counts every application record in use whose state is below the one asked
+                for (RUNNING before this step), core applications included
+              evidence:
+                - "cfe/modules/es/fsw/src/cfe_es_start.c:218-226"
+                - "cfe/modules/es/fsw/src/cfe_es_start.c:869-888"
         sequence:
           - {ops: [es_core_start], order_from: core object table}
           - {step: 3}

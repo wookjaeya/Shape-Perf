@@ -307,9 +307,17 @@ def check_facts(d, module=None):
         for g in c.get("guards", []):
             assert not c["indirect"], f"calls: guards on an indirect call in {c['caller']}"
             check_guard(g, f"calls {c['caller']}>{c['callee']}", sids)
-        # the loops of the caller around the call site: beside the guards of a direct call (design.md 3.3)
+        # the loops of the caller around the call site: beside the guards of a direct call (design.md 3.3), or of a
+        # recorded call, which also lists the values of some arguments (design.md 3.14)
+        if "args" in c:
+            assert not c["indirect"] and c["callee"] not in names, f"calls: args on {c['caller']}>{c['callee']}"
+            assert isinstance(c["args"], list) and "loops" in c, f"calls: recorded call {c['caller']}>{c['callee']}"
+            for a in c["args"]:
+                assert set(a) == {"index", "value"} and isinstance(a["index"], int), f"calls: args {a}"
+                check_av(a["value"], f"calls {c['caller']}>{c['callee']}.args")
         if "loops" in c:
-            assert not c["indirect"] and c["callee"] in names, f"calls: loops on {c['caller']}>{c['callee']}"
+            assert not c["indirect"] and (c["callee"] in names or "args" in c), \
+                f"calls: loops on {c['caller']}>{c['callee']}"
             check_loops(c["loops"], f"calls {c['caller']}>{c['callee']}")
     ids = set()
     for i, c in enumerate(d["api_calls"]):
@@ -412,6 +420,38 @@ for _p in sorted(glob.glob(os.path.join(HERE, "expected", "*.json"))):
 
 
 class ToolTests(unittest.TestCase):
+    def test_recorded_calls_list_arguments_guards_and_loops(self):
+        # design.md 3.14: a call of a function of apis.json recorded_calls is listed with the values of the given
+        # arguments and its guards and loops; the call stays an ordinary external call (no API id, no write)
+        d = build_facts("zf_fcncode.c", "zf")
+        check_facts(d, "zf")
+        sets = [c for c in d["calls"] if c["callee"] == "CFE_MSG_SetFcnCode"]
+        self.assertEqual([(c["caller"], c["args"][1]["value"].get("v")) for c in sets],
+                         [("SendTwo", 9), ("SendTwo", 11), ("SendEach", None)])
+        self.assertEqual(sets[0]["args"][0]["value"], {"k": "addr", "loc": {"base": "local:SendTwo:Cmd", "path": []}})
+        self.assertEqual([c["loops"] != [] for c in sets], [False, False, True])
+        self.assertNotIn("guards", sets[0])
+        self.assertEqual([g["op"] for g in sets[1]["guards"]], ["ne"])
+        self.assertEqual(sets[2]["args"][1]["value"]["k"], "load")
+        self.assertFalse([c for c in d["api_calls"] if c["api"] == "CFE_MSG_SetFcnCode"])
+        # without the section the facts are the same apart from those three records
+        with open(APIS) as fh:
+            apis = json.load(fh)
+        del apis["recorded_calls"]
+        plain = os.path.join(WORK, "apis-without-recorded-calls.json")
+        with open(plain, "w") as fh:
+            json.dump(apis, fh)
+        src, bc, out = os.path.join(HERE, "fixtures", "zf_fcncode.c"), os.path.join(WORK, "zf.bc"), \
+            os.path.join(WORK, "zf-plain.json")
+        subprocess.run([EXTRACT, "--module", "zf", "--apis", plain, "--in", bc, "--out", out], check=True)
+        with open(out) as fh:
+            p = json.load(fh)
+        for c in d["calls"]:
+            if c["callee"] == "CFE_MSG_SetFcnCode":
+                for k in ("args", "guards", "loops"):
+                    c.pop(k, None)
+        self.assertEqual(d, p)
+
     def test_same_input_same_bytes(self):
         build_facts("f_table_ptr_loop.c", "det", tag="-1")
         build_facts("f_table_ptr_loop.c", "det", tag="-2")

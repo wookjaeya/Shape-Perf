@@ -13,6 +13,8 @@ from .guards import NO_GUARDS, STATUSES, GuardEvaluator, chain_vars
 from .model import Model
 from .order import StartOrder
 from .params import make as make_params
+from .commands import CommandCodes
+from .transmits import SideTransmits
 from .startup import (ENTRY_TYPES, load_manifest, load_modules_json, not_analysed_modules, parse_startup,
                       source_names)
 from .util import sha256_file, write_json, write_jsonl
@@ -322,10 +324,16 @@ class Pass4:
         self.unresolved = []
         self.apis_not_in_model = {}
         self.non_api_skipped = []
+        # the instances that steps of the start-up sequence need (design.md 3.14)
+        self.step_pre_stats = {"events": 0, "entries_left_out": 0, "actions_without_key": 0}
         # {module name: names of its sources inside the bitcode}, from the manifest
         self.module_sources = module_sources or {}
         # start-up order (design.md 3.13): the place of every event in the start-up
         self.order = StartOrder(model, config, contexts, facts, params).build()
+        # messages that service APIs send inside the call (design.md 3.14)
+        self.tx = SideTransmits(model, facts, config, self.ev)
+        # command codes of sent messages and the messages that trigger operations of the services (design.md 3.14)
+        self.cc = CommandCodes(model, facts, config, contexts, self.ev)
 
     def start_position(self, base, rtype, site=None, action=None, effect=None):
         """The event's start position, with the time from which the initial state of its resource type holds when
@@ -488,7 +496,132 @@ class Pass4:
                         extra["call_paths"] = self.ge.call_paths(m, call["caller"])
                         extra["start_position"] = self.start_position(base, effect.resource, call.get("site"),
                                                                       effect=effect)
+                        first = len(self.events)
                         self.emit(base, effect, vals, extra, (m, call, effect, actor))
+                        if effect.op == "send":
+                            self.set_code(self.cc.at_send(m, call, effect, actor), first)
+                    self.side_transmit_events(m, call, actor, cid, app, actor_kind, layer, tasks, reason)
+
+    def side_transmit_events(self, m, call, actor, cid, app, actor_kind, layer, tasks, reason):
+        """One send event per message that the called API sends inside the call (model side_effects with
+        sent_in, design.md 3.14), in the task of the caller: the actor and the place are those of the call. The
+        message ID is the key of the transmit call of the service function in the build."""
+        made = False
+        for i, se in self.model.transmit_side_effects(call["api"]):
+            effect = self.model.side_effect(call["api"], i)
+            if effect is None:
+                continue
+            vals, ids = self.tx.message_keys(call["api"], i, se)
+            if vals is None:
+                continue
+            made = True
+            base = {"id": f"{cid}+tx{i}", "call": call["id"], "app": app, "actor": actor, "actor_kind": actor_kind,
+                    "layer": layer, "module": m.name, "function": call["caller"], "tasks": tasks,
+                    "context_reason": reason}
+            if actor_kind == PLATFORM:
+                base["runs_before_actors"] = bool(tasks) and set(tasks) <= self.ctx.tasks_before_actors()
+            extra = {"op": effect.op, "api": call["api"], "effect": effect.label, "when": effect.when,
+                     "cond": call.get("guards") or [], "in_loop": bool(call.get("in_loop")),
+                     # the result of the call does not show the result of the transmit made inside it
+                     "result": None, "loc": _loc(call.get("site")),
+                     "transmit": {"message": se.get("message"), "sent_in": se["sent_in"].get("function"),
+                                  "transmit_calls": ids, "requires": se.get("requires")}}
+            loop = loop_record(call, effect)
+            if loop:
+                extra["loop"] = loop
+            extra["call_paths"] = self.ge.call_paths(m, call["caller"])
+            extra["start_position"] = self.start_position(base, effect.resource, call.get("site"), effect=effect)
+            first = len(self.events)
+            self.emit(base, effect, vals, extra, (m, call, effect, actor))
+            self.tx.counts["events"] += len(self.events) - first
+            # the code of the message is that of the transmit call in the service function
+            self.set_code(self.cc.merge([self.cc.at_send(m2, c2, self.model.effects(c2["api"])[0], None)
+                                         for m2, c2 in self.tx.transmits.get(se["sent_in"].get("function")) or []]),
+                          first)
+            for e in self.events[first:]:
+                k = str(e["resource"]["key"])
+                self.tx.counts["message_ids"][k] = self.tx.counts["message_ids"].get(k, 0) + 1
+        if made:
+            self.tx.counts["calls_with_side_effect_transmits"] += 1
+
+    def set_code(self, rec, first):
+        """The command code record of the send events from index `first` on (design.md 3.14)."""
+        if rec is None:
+            return
+        for e in self.events[first:]:
+            r = rec
+            if "by_message_id" in rec:
+                # a code per message ID from the rows of a table: the event's own ID gives its codes
+                key = str(e["resource"].get("key"))
+                r = {k: v for k, v in rec.items() if k not in ("by_message_id", "values_of_other_writes")}
+                if key in rec["by_message_id"]:
+                    r["values"] = sorted(set(rec["by_message_id"][key]) | set(rec["values_of_other_writes"])) or None
+                    r["rows_joined"] = True
+            e["resource"]["command_code"] = r
+            self.cc.count(r, 1)
+
+    def trigger_events(self):
+        """One event per message ID that may trigger a command-triggered operation of a service (model
+        trigger_message, design.md 3.14): the operation needs the command message sent. The command code is the
+        constant that the dispatch compares before the call of the operation's performed_in function; the message IDs
+        are those that the tasks of the actor that reach that function receive. Operations whose code or IDs are not
+        read from the build give no event; why is in run.json."""
+        from .values import Alt
+        for name, (_rtype, op) in sorted(self.model.non_api_ops.items()):
+            if not self.model.trigger_message(name):
+                continue
+            actor = op.get("actor") if isinstance(op.get("actor"), str) and IDENT.match(op.get("actor")) else None
+            effect = self.model.trigger_effect(name)
+            fns = self.model.performed_in(name)
+            rec = {"read": False}
+            if actor is None:
+                rec["why"] = f"actor {op.get('actor')!r} is not one service"
+            elif effect is None:
+                rec["why"] = "the model gives no command_code.trigger"
+            elif not fns:
+                rec["why"] = "the model gives no performed_in function"
+            if rec.get("why"):
+                self.cc.note_trigger(name, rec)
+                continue
+            codes, why = self.cc.trigger_code(fns)
+            tasks = self.cc.trigger_tasks(actor, fns)
+            if codes is None:
+                rec["why"] = why
+            elif not tasks:
+                rec["why"] = "no task of the actor reaches the performed_in function"
+            if rec.get("why"):
+                self.cc.note_trigger(name, rec)
+                continue
+            keys, ids = [], []
+            for e in self.events:
+                if e.get("actor") == actor and e.get("op") == "receive" and \
+                        (e.get("resource") or {}).get("type") == effect.resource and \
+                        (e["resource"].get("key") is not None) and set(e.get("tasks") or []) & tasks:
+                    if e["resource"]["key"] not in keys:
+                        keys.append(e["resource"]["key"])
+                    ids.append(e["id"])
+            if not keys:
+                rec["why"] = "the tasks that reach the performed_in function receive no message with a resolved ID"
+                self.cc.note_trigger(name, rec)
+                continue
+            v = Vals()
+            for k in keys:
+                v.add(Alt(k, len(keys) > 1, f"received by {', '.join(sorted(tasks))} ({', '.join(ids[:6])})"))
+            base = {"id": f"model:{name}+trigger", "call": None, "app": actor, "actor": actor,
+                    "actor_kind": self.actor_kind(actor), "layer": "core-service", "module": None, "function": None,
+                    "tasks": sorted(tasks), "context_reason": None}
+            extra = {"op": effect.op, "api": None, "non_api_op": name, "effect": effect.label,
+                     "when": op.get("trigger"), "cond": [], "in_loop": False, "result": None, "loc": None,
+                     "start_position": self.start_position(dict(base, non_api_op=name), effect.resource)}
+            first = len(self.events)
+            self.emit(base, effect, v, extra)
+            code = {"values": codes, "resolution": "must" if len(codes) == 1 else "may",
+                    "rule": "compared_before_performed_in"}
+            for e in self.events[first:]:
+                e["resource"]["command_code"] = code
+            n = len(self.events) - first
+            self.cc.counts["trigger_events"] += n
+            self.cc.note_trigger(name, {"read": True, "codes": codes, "message_ids": keys, "events": n})
 
     def non_api_events(self):
         """Events of the model's non-API operations whose key is a field of a startup-script entry
@@ -576,6 +709,66 @@ class Pass4:
                                                                    action=action)}
                     self.emit(base, effect, v, extra)
 
+    def created_before_step(self, step, rtype):
+        """[(key, text of the action)] of the instances of rtype that the actions of the start-up sequence before
+        step `step` create (design.md 3.14). The actions and their order are read from the build (core object table,
+        startup script); the key of each is the key form of its operation's effect on rtype that has a `post`.
+        Startup-script entries without a module in the build are counted and left out, as for their own events."""
+        i = self.order.index.get(("step", step))
+        out = []
+        if i is None:
+            return out
+        for a in self.order.actions[self.order.seq_first:i]:
+            op = a.get("op")
+            if not op:
+                continue
+            for eff in self.model.non_api_effects(op):
+                if eff.resource != rtype or not eff.post:
+                    continue
+                kf = eff.key
+                if kf["kind"] == "core_entry_field" and kf.get("field") == "Name" and a.get("core"):
+                    out.append((a["core"], a["what"]))
+                elif kf["kind"] == "script_field" and a.get("line") is not None:
+                    e = next((x for x in self.config.entries if x["line"] == a["line"]), None)
+                    tok = e["tokens"][kf["index"]] if e and kf["index"] < len(e["tokens"]) else None
+                    if e is None or not e.get("valid") or not e.get("module") or not tok:
+                        self.step_pre_stats["entries_left_out"] += 1
+                        continue
+                    out.append((tok, a["what"]))
+                else:
+                    self.step_pre_stats["actions_without_key"] += 1
+        return out
+
+    def step_pre_events(self):
+        """One event per instance that a step of the start-up sequence needs before it is taken (model
+        steps[].pre, design.md 3.14): the step uses the state of every instance created before it. The actor is the
+        operation's; the position is the step's."""
+        name = self.order.seq_op
+        if not name:
+            return
+        for k in self.model.steps_with_pre(name):
+            effect = self.model.step_pre(name, k)
+            _t, op = self.model.non_api_ops[name]
+            actor = op.get("actor") if isinstance(op.get("actor"), str) and IDENT.match(op.get("actor")) else None
+            if effect is None or effect.key.get("kind") != "created_before_step" or actor is None:
+                self.non_api_skipped.append({"non_api_op": name, "effect": f"steps[{k}].pre",
+                                             "why": "key is not machine-readable"})
+                continue
+            from .values import Alt
+            for key, what in self.created_before_step(k, effect.resource):
+                v = Vals()
+                v.add(Alt(key, False, f"created by start-up action: {what}"))
+                base = {"id": f"step:{k}:{name}+pre:{key}", "call": None, "app": actor, "actor": actor,
+                        "actor_kind": self.actor_kind(actor), "layer": "core-service", "module": None,
+                        "function": None, "tasks": [f"{actor}:startup"], "context_reason": None}
+                extra = {"op": effect.op, "api": None, "non_api_op": name, "effect": effect.label,
+                         "when": effect.when, "cond": [], "in_loop": False, "result": None,
+                         "loc": {"file": "start-up sequence", "line": None, "step": k},
+                         "start_position": self.start_position(dict(base, non_api_op=name), effect.resource,
+                                                               action=("step", k))}
+                self.emit(base, effect, v, extra)
+                self.step_pre_stats["events"] += 1
+
     def activities(self):
         """Activity of every API event (design.md 3.10). Runs after all keys are resolved, with counters of its
         own, so that the key resolution and its counts do not depend on it."""
@@ -604,6 +797,8 @@ class Pass4:
     def run(self):
         self.api_events()
         self.non_api_events()
+        self.step_pre_events()
+        self.trigger_events()
         self.activities()
         self.order.count_events(self.events)
         return self
@@ -678,8 +873,11 @@ def run_resolve(model_dir, facts_dir, modules_path, startup_path, outdir, params
         "bound_hits": {"pass4": p4.ev.stats["pass4_bound_hits"], "extractor_total": total,
                        "extractor_per_module": per_module},
         "extractor_params": facts.extractor_params(),
+        "side_effect_transmits": p4.tx.to_json(),
+        "command_codes": p4.cc.to_json(),
         "start_order": {"counts": p4.order.counts, "problems": p4.order.problems,
-                        "actions": len(p4.order.actions), "wait_mode": p4.order.wait_mode},
+                        "actions": len(p4.order.actions), "wait_mode": p4.order.wait_mode,
+                        "step_pre": p4.step_pre_stats},
         "stats": dict(p4.ev.stats, contexts=ctx.stats, events=len(p4.events),
                       unresolved_keys=len(p4.unresolved), table_images=sum(len(v) for v in p4.ev.images.values())),
         "seconds": round(time.time() - t0, 2),

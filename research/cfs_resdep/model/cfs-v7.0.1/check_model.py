@@ -31,7 +31,16 @@ Checks (standard library + PyYAML only):
     {from_steps: key} needs steps; `start_order` has evidence, `next_after` is created, returned or a declared
     state of a resource type, `early_init` is first; every `performed_in` function is defined in a cited .c range;
     `initial_state.holds_from` names an operation and one of its step keys and has evidence; `post_if[].if_arg`
-    names an argument of the API and gives integer ranges per kind of application
+    names an argument of the API and gives integer ranges per kind of application; the `pre` of a step names a
+    declared resource type and states of it, an op, the key {created_before_step: true}, an outcome with tolerated
+    and evidence per state, and evidence (docs/design.md 3.14)
+  - side-effect transmits (docs/design.md 3.14): a transmit with `sent_in` is not deferred, names a message and a
+    function defined in a cited .c range, and its `requires` names declared states; every `transmits_not_made`
+    entry names a function that the cited lines name; every `transmits_not_modelled` entry has what, why and a
+    cited .c range that defines the function
+  - command codes (docs/design.md 3.14): every function of command_code.set_by, cleared_by and read_by has its
+    argument indexes and a cited .c range that defines it; command_code.trigger names declared states with tolerated
+    and evidence; every trigger_message of a non_api_op has msgid and command_code, each {macro: M}
 With --fix-codes the `codes:` block (the last top-level section of each file) is rewritten from the headers.
 """
 import os
@@ -218,6 +227,111 @@ EARLY_INIT = {"first"}
 APP_KINDS = {"core", "app"}
 
 
+def cited_defines(tree, spec, name):
+    """True when a cited .c range of spec contains the definition of function `name`."""
+    for ev in (spec.get("evidence") or []) if isinstance(spec, dict) else []:
+        m = EVID.match(ev) if isinstance(ev, str) else None
+        lines = tree.lines(m.group(1)) if m and m.group(1).endswith(".c") else None
+        if lines is not None:
+            a, b = int(m.group(2)), int(m.group(3) or m.group(2))
+            if b <= len(lines) and defines_function(tree, m.group(1), a, b, name):
+                return True
+    return False
+
+
+def cited_mentions(tree, spec, name):
+    """True when the cited lines of spec name `name` as a whole word."""
+    pat = re.compile(r"\b%s\b" % re.escape(name))
+    for ev in (spec.get("evidence") or []) if isinstance(spec, dict) else []:
+        m = EVID.match(ev) if isinstance(ev, str) else None
+        lines = tree.lines(m.group(1)) if m else None
+        if lines is not None:
+            a, b = int(m.group(2)), int(m.group(3) or m.group(2))
+            if b <= len(lines) and any(pat.search(l) for l in lines[a - 1:b]):
+                return True
+    return False
+
+
+def check_sent_in(tree, se, w, types, errors):
+    """A transmit made inside the call (docs/design.md 3.14): kind transmit, not deferred, a message, a `sent_in`
+    function defined in a cited .c range, and `requires` naming declared states of a declared resource type."""
+    if se.get("kind") != "transmit" or se.get("deferred"):
+        errors.append("%s: sent_in is only for a transmit made inside the call" % w)
+    if not se.get("message"):
+        errors.append("%s: a transmit with sent_in needs message" % w)
+    si = se.get("sent_in")
+    fn = si.get("function") if isinstance(si, dict) else None
+    if not isinstance(fn, str) or not cited_defines(tree, si, fn):
+        errors.append("%s: sent_in %r: no cited .c range contains the definition" % (w, fn))
+    rq = se.get("requires")
+    if rq is not None:
+        rt = types.get(rq.get("resource")) if isinstance(rq, dict) else None
+        if rt is None or not rq.get("states") or any(x not in (rt[1].get("states") or []) for x in rq["states"]):
+            errors.append("%s: requires needs a declared resource type and declared states of it" % w)
+
+
+def check_command_code(tree, cc, w, types, errors):
+    """The command code of a message (docs/design.md 3.14): every function of set_by, cleared_by and read_by is
+    defined in a cited .c range and has its argument indexes (cleared_by also the value it leaves); `trigger` names a
+    declared resource type, declared states of it, tolerated and evidence."""
+    if not isinstance(cc, dict) or not cc.get("set_by") or not cc.get("read_by"):
+        errors.append("%s: needs set_by and read_by" % w)
+        return
+    for kind in ("set_by", "cleared_by", "read_by"):
+        for name, x in (cc.get(kind) or {}).items():
+            need = ["message_arg"] + (["value"] if kind == "cleared_by" else ["code_arg"])
+            if not isinstance(x, dict) or any(type(x.get(k)) is not int for k in need):
+                errors.append("%s/%s/%s: needs %s" % (w, kind, name, ", ".join(need)))
+            elif not cited_defines(tree, x, name):
+                errors.append("%s/%s/%s: no cited .c range contains the definition" % (w, kind, name))
+    tr = cc.get("trigger")
+    if tr is not None:
+        rt = types.get(tr.get("resource")) if isinstance(tr, dict) else None
+        if rt is None or not tr.get("pre") or any(x not in (rt[1].get("states") or []) for x in tr["pre"]) or \
+                not isinstance(tr.get("tolerated"), bool) or "evidence" not in tr:
+            errors.append("%s/trigger: needs a declared resource type, declared pre states, tolerated and evidence" % w)
+
+
+def check_trigger_messages(docs, errors):
+    """Every trigger_message of a non_api_op has msgid and command_code, each {macro: M}."""
+    for f, doc in docs.items():
+        for tname, t in (doc.get("resource_types") or {}).items():
+            for name, op in (t.get("non_api_ops") or {}).items():
+                tm = op.get("trigger_message") if isinstance(op, dict) else None
+                if tm is None:
+                    continue
+                ok = isinstance(tm, dict) and all(isinstance(tm.get(k), dict) and isinstance(tm[k].get("macro"), str)
+                                                  for k in ("msgid", "command_code"))
+                if not ok:
+                    errors.append("%s/non_api_ops/%s: trigger_message needs msgid and command_code, each {macro: M}"
+                                  % (f, name))
+
+
+def check_step_pre(pre, w, types, errors):
+    """The `pre` of a step (docs/design.md 3.14): a declared resource type and states of it, an op of the
+    vocabulary, the key {created_before_step: true} (the instances are read from the build, never written here), an
+    outcome with `tolerated` and evidence for every state, and evidence."""
+    if not isinstance(pre, dict) or pre.get("resource") not in types:
+        errors.append("%s: needs resource (a declared resource type)" % w)
+        return
+    declared = types[pre["resource"]][1].get("states") or []
+    states = pre.get("states")
+    if not isinstance(states, list) or not states or any(s not in declared for s in states):
+        errors.append("%s: states must be declared states of %s" % (w, pre["resource"]))
+        states = []
+    if pre.get("op") not in OPS:
+        errors.append("%s: op %r not in vocabulary" % (w, pre.get("op")))
+    if pre.get("key") != {"created_before_step": True}:
+        errors.append("%s: key must be {created_before_step: true}" % w)
+    oup = pre.get("on_unmet_pre") if isinstance(pre.get("on_unmet_pre"), dict) else {}
+    for s in states:
+        o = oup.get(s)
+        if not isinstance(o, dict) or not isinstance(o.get("tolerated"), bool) or "evidence" not in o:
+            errors.append("%s: on_unmet_pre.%s needs tolerated and evidence" % (w, s))
+    if "evidence" not in pre:
+        errors.append("%s: evidence missing" % w)
+
+
 def check_start_order(tree, docs, types, errors):
     """The start-up order fields (docs/design.md 3.13). The order of the core object table and of the startup
     script is build configuration: the model only names where it comes from (order_from)."""
@@ -252,6 +366,8 @@ def check_start_order(tree, docs, types, errors):
                     errors.append("%s: steps[%d] needs key, when and evidence" % (where, i))
                     continue
                 keys.append(st["key"])
+                if "pre" in st:
+                    check_step_pre(st["pre"], "%s: steps[%d].pre" % (where, i), types, errors)
             if len(set(map(str, keys))) != len(keys):
                 errors.append("%s: step keys repeat" % where)
         key = op.get("key")
@@ -485,6 +601,15 @@ def main():
                 for i, se in enumerate(api["side_effects"]):
                     if not isinstance(se, dict) or "kind" not in se:
                         errors.append("%s: side_effects[%d] needs kind" % (where, i))
+                    elif "sent_in" in se:
+                        check_sent_in(tree, se, "%s: side_effects[%d]" % (where, i), types, errors)
+            for i, t in enumerate(api.get("transmits_not_made") or []):
+                w = "%s: transmits_not_made[%d]" % (where, i)
+                fn = t.get("function") if isinstance(t, dict) else None
+                if not isinstance(fn, str) or not t.get("why") or "evidence" not in t:
+                    errors.append("%s needs function, why and evidence" % w)
+                elif not cited_mentions(tree, t, fn):
+                    errors.append("%s: the cited lines do not name %s" % (w, fn))
             found = False
             for ev in api.get("evidence") or []:
                 m = EVID.match(ev) if isinstance(ev, str) else None
@@ -618,11 +743,21 @@ def main():
                 errors.append("%s: codes.%s is not defined in the headers" % (f, cname))
             elif c.get("value") != table[cname][0]:
                 errors.append("%s: codes.%s value %r differs from header value %r" % (f, cname, c.get("value"), table[cname][0]))
+        cc = doc.get("command_code")
+        if cc is not None:
+            check_command_code(tree, cc, "%s/command_code" % f, types, errors)
+        for fn, t in (doc.get("transmits_not_modelled") or {}).items():
+            w = "%s/transmits_not_modelled/%s" % (f, fn)
+            if not isinstance(t, dict) or not t.get("what") or not t.get("why") or "evidence" not in t:
+                errors.append("%s: needs what, why and evidence" % w)
+            elif not cited_defines(tree, t, fn):
+                errors.append("%s: no cited .c range contains the definition of %s" % (w, fn))
         check_named_in_evidence(tree, doc, f, errors)
         stats[f] = {"apis": len(apis), "resource_types": len(doc.get("resource_types") or {}),
                     "evidence_strings": n_ev, "codes": len(codes)}
 
     check_start_order(tree, docs, types, errors)
+    check_trigger_messages(docs, errors)
 
     for f in files:
         if f in stats:

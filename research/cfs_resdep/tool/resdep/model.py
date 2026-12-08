@@ -57,7 +57,7 @@ class Effect:
     index 0 is the entry itself; index i > 0 is also[i-1].
     """
 
-    def __init__(self, name, index, spec, resource, op, key, owner_spec):
+    def __init__(self, name, index, spec, resource, op, key, owner_spec, label=None, when=None):
         self.name = name
         self.index = index
         self.spec = spec
@@ -73,9 +73,14 @@ class Effect:
         self.on_unmet_pre = spec.get("on_unmet_pre") or {}
         self.unmet_pre_tolerated = spec.get("unmet_pre_tolerated")
         self.when = spec.get("when") if index else None
+        if when is not None:
+            self.when = when
+        self._label = label
 
     @property
     def label(self):
+        if self._label is not None:
+            return self._label
         return "api" if self.index == 0 else f"also[{self.index - 1}]"
 
     def provides(self):
@@ -126,6 +131,10 @@ def key_form(form, args_by_index=None):
             return {"kind": "core_entry_field", "field": form["core_entry_field"]}
         if form.get("from_steps") == "key":
             return {"kind": "steps"}
+        if form.get("created_before_step") is True:
+            # every key of the resource type that the actions of the start-up sequence before the step create
+            # (design.md 3.14): read from the build by the tool
+            return {"kind": "created_before_step"}
         if "through_link" in form:
             return {"kind": "link", "link": form["through_link"], "of_arg": form.get("of_arg")}
         return {"kind": "text", "text": str(form)}
@@ -162,7 +171,10 @@ class Model:
         self.format_functions = {}     # functions that format into a buffer (design.md 5, G3)
         self.read_only_functions = {}  # functions that only read the strings they get (design.md 5, G3)
         self.message_size = None  # (file, spec): the size field of a message header (design.md 5)
+        self.command_code = None  # (file, spec): the function code of a command message (design.md 3.14)
         self.messages = {}
+        # functions of a service that transmit inside API calls and that the model leaves out (design.md 3.14)
+        self.transmits_not_modelled = {}
         self.non_api_ops = {}
         self.codes = {}
         self.errors = []
@@ -205,7 +217,8 @@ class Model:
                                ("value_wrappers", self.value_wrappers), ("buffer_transforms", self.buffer_transforms),
                                ("print_functions", self.print_functions), ("messages", self.messages),
                                ("format_functions", self.format_functions),
-                               ("read_only_functions", self.read_only_functions)):
+                               ("read_only_functions", self.read_only_functions),
+                               ("transmits_not_modelled", self.transmits_not_modelled)):
             block = data.get(section) or {}
             if not isinstance(block, dict):
                 self.errors.append(f"{base}: '{section}' must be a mapping")
@@ -216,6 +229,11 @@ class Model:
                     continue
                 store[name] = spec
                 self.where[(section, name)] = base
+        if data.get("command_code") is not None:
+            if self.command_code is not None:
+                self.errors.append(f"{base}: command_code is also defined in {self.command_code[0]}")
+            else:
+                self.command_code = (base, data["command_code"])
         if data.get("message_size") is not None:
             if self.message_size is not None:
                 self.errors.append(f"{base}: message_size is also defined in {self.message_size[0]}")
@@ -290,6 +308,92 @@ class Model:
                 out.append(Effect(name, i + 1, al, al.get("resource"), al.get("op"), key_form(al.get("key")), spec))
         return out
 
+    # ------------------------------------------------------------------ side-effect transmits (design.md 3.14)
+
+    def transmit_side_effects(self, api):
+        """[(i, side effect)] of an API: the transmits made inside the call (kind transmit with `sent_in`, not
+        deferred to an operation of the service)."""
+        spec = self.apis.get(api) or {}
+        out = []
+        for i, se in enumerate(spec.get("side_effects") or []):
+            if isinstance(se, dict) and se.get("kind") == "transmit" and isinstance(se.get("sent_in"), dict) \
+                    and not se.get("deferred"):
+                out.append((i, se))
+        return out
+
+    def transmitting_api(self, se):
+        """The model API that makes the transmit of a side effect (its message's `api`), or None."""
+        msg = self.messages.get(se.get("message")) if isinstance(se, dict) else None
+        api = msg.get("api") if isinstance(msg, dict) else None
+        spec = self.apis.get(api) if api else None
+        return api if isinstance(spec, dict) and spec.get("op") == "send" else None
+
+    def side_effect(self, api, i):
+        """The effect of side effect i of an API, a transmit made inside the call: the states of the transmitting
+        API's own effect (a send needs a subscription and makes the message published). When the side effect
+        `requires` states of another resource, the publication is conditional (post_if with the side effect's
+        `when`). None when side effect i is not such a transmit."""
+        se = dict(self.transmit_side_effects(api)).get(i)
+        tapi = self.transmitting_api(se) if se else None
+        if tapi is None:
+            return None
+        base = self.effects(tapi)[0]
+        when = se.get("when")
+        spec = {"pre": list(base.pre), "removes": list(base.removes), "on_unmet_pre": base.on_unmet_pre,
+                "unmet_pre_tolerated": base.unmet_pre_tolerated}
+        if se.get("requires"):
+            spec["post"], spec["post_if"] = [], [{"state": s, "when": when} for s in base.post]
+        else:
+            spec["post"] = list(base.post)
+        return Effect(api, 0, spec, base.resource, base.op,
+                      {"kind": "side_effect", "sent_in": se["sent_in"].get("function")}, base.owner_spec,
+                      label=f"side_effects[{i}]", when=when)
+
+    def transmits_not_made(self, api):
+        """{function: entry} of an API: functions that its code reaches but that make no transmit for it."""
+        spec = self.apis.get(api) or {}
+        return {t.get("function"): t for t in spec.get("transmits_not_made") or []
+                if isinstance(t, dict) and isinstance(t.get("function"), str)}
+
+    def send_apis(self):
+        """Model APIs whose own effect is a send (the transmit calls)."""
+        return sorted(n for n, s in self.apis.items() if isinstance(s, dict) and s.get("op") == "send")
+
+    def code_functions(self, kind):
+        """{function: spec} of command_code.<kind> (set_by, cleared_by, read_by) whose argument indexes are given."""
+        spec = self.command_code[1] if self.command_code else None
+        out = {}
+        for n, x in ((spec or {}).get(kind) or {}).items() if isinstance(spec, dict) else []:
+            if isinstance(x, dict) and type(x.get("message_arg")) is int and \
+                    (kind == "cleared_by" or type(x.get("code_arg")) is int):
+                out[n] = x
+        return out
+
+    def trigger_spec(self):
+        """command_code.trigger: what a command-triggered operation needs (resource, pre, tolerated), or None."""
+        spec = self.command_code[1] if self.command_code else None
+        tr = spec.get("trigger") if isinstance(spec, dict) else None
+        if not isinstance(tr, dict) or tr.get("resource") not in self.resource_types or not tr.get("pre"):
+            return None
+        return tr
+
+    def trigger_message(self, name):
+        """The trigger_message of a non-API operation ({} when it has none)."""
+        _t, op = self.non_api_ops.get(name, (None, None))
+        tm = op.get("trigger_message") if isinstance(op, dict) else None
+        return tm if isinstance(tm, dict) else {}
+
+    def trigger_effect(self, name):
+        """The effect of the message that triggers a non-API operation (design.md 3.14): it needs the message sent
+        (command_code.trigger). None when the operation has no trigger_message or the model no trigger."""
+        tr = self.trigger_spec()
+        if tr is None or not self.trigger_message(name):
+            return None
+        spec = {"pre": list(tr["pre"]), "on_unmet_pre": {s: {"tolerated": bool(tr.get("tolerated"))} for s in tr["pre"]},
+                "evidence": tr.get("evidence")}
+        _t, op = self.non_api_ops[name]
+        return Effect(name, 0, spec, tr["resource"], "receive", {"kind": "trigger"}, op, label="trigger_message")
+
     def fn_args(self, api):
         """[(index, runs_in, arg spec)] for the function-pointer arguments of an API."""
         return [(a.get("index"), a.get("runs_in"), a) for a in (self.apis.get(api, {}) or {}).get("args") or []
@@ -355,6 +459,22 @@ class Model:
         st = op.get("steps") if isinstance(op, dict) else None
         return [x for x in st or [] if isinstance(x, dict) and "key" in x] if isinstance(st, list) else []
 
+    def step_pre(self, name, key):
+        """The effect of the `pre` of step `key` of a non-API operation (design.md 3.14): what the step needs before it
+        is taken. None when the step has none."""
+        st = next((x for x in self.steps(name) if str(x["key"]) == str(key)), None)
+        pre = st.get("pre") if st else None
+        if not isinstance(pre, dict):
+            return None
+        spec = {"pre": pre.get("states") or [], "on_unmet_pre": pre.get("on_unmet_pre") or {},
+                "evidence": pre.get("evidence")}
+        return Effect(name, 0, spec, pre.get("resource"), pre.get("op"), key_form(pre.get("key")), pre,
+                      label=f"steps[{st['key']}].pre", when=st.get("when"))
+
+    def steps_with_pre(self, name):
+        """Keys of the steps of a non-API operation that have a `pre`."""
+        return [x["key"] for x in self.steps(name) if isinstance(x.get("pre"), dict)]
+
     def performed_in(self, name):
         """Functions that carry out a non-API operation (performed_in), in the order the model gives them."""
         _t, op = self.non_api_ops.get(name, (None, None))
@@ -404,6 +524,12 @@ class Model:
         if self.read_only_functions:
             out["read_only_functions"] = {n: {"args": list(s["args"])}
                                           for n, s in sorted(self.read_only_functions.items())}
+        # the functions that set the command code of a message: their calls are listed with the values of the message
+        # and code arguments (design.md 3.14)
+        setters = self.code_functions("set_by")
+        if setters:
+            out["recorded_calls"] = {n: {"args": sorted({x["message_arg"], x["code_arg"]})}
+                                     for n, x in sorted(setters.items())}
         # the size field of a message header, its setters and the functions that copy as many bytes of a message
         # as it gives: the extractor uses them at a call where the size is shown (design.md 5)
         if self.message_size is not None:
@@ -511,6 +637,10 @@ class Model:
                 E.append(f"{ctx}: must be a mapping")
                 continue
             self._check_start_order(name, op, ctx, evidence_ok)
+            tm = op.get("trigger_message")
+            if tm is not None and not (isinstance(tm, dict) and all(
+                    isinstance(tm.get(k), dict) and isinstance(tm[k].get("macro"), str) for k in ("msgid", "command_code"))):
+                E.append(f"{ctx}: trigger_message needs msgid and command_code, each {{macro: M}}")
             if op.get("op") is not None and op["op"] not in KNOWN_OPS:
                 E.append(f"{ctx}: unknown op '{op['op']}' (known: {', '.join(KNOWN_OPS)})")
             if not op.get("actor"):
@@ -611,6 +741,8 @@ class Model:
                 if kf["kind"] in ("text", "none"):
                     W.append(f"{actx}: key is not machine-readable: {al.get('key')!r}")
 
+        self._check_transmits(where, evidence_ok)
+
         for name, spec in self.buffer_transforms.items():
             ctx = where("buffer_transforms", name)
             fields = [spec.get(k) for k in BUFFER_ARGS] if isinstance(spec, dict) else []
@@ -648,6 +780,31 @@ class Model:
                     not all(type(i) is int and i >= 0 for i in spec["args"]):
                 E.append(f"{ctx}: needs 'args', a list of nonnegative argument indexes")
             standard_ok(spec, ctx)
+        if self.command_code is not None:
+            base, cc = self.command_code
+            ctx = f"{base}: command_code"
+            if not isinstance(cc, dict) or not cc.get("set_by") or not cc.get("read_by"):
+                E.append(f"{ctx}: needs set_by and read_by")
+            else:
+                for kind in ("set_by", "cleared_by", "read_by"):
+                    for n, x in (cc.get(kind) or {}).items():
+                        need = ("message_arg",) if kind == "cleared_by" else ("message_arg", "code_arg")
+                        if not isinstance(x, dict) or any(type(x.get(k)) is not int or x[k] < 0 for k in need) or \
+                                (kind == "cleared_by" and type(x.get("value")) is not int):
+                            E.append(f"{ctx}.{kind}.{n}: needs {', '.join(need)}"
+                                     + (" and value" if kind == "cleared_by" else ""))
+                        else:
+                            evidence_ok(x, f"{ctx}.{kind}.{n}")
+                        if kind == "set_by" and n in self.apis:
+                            E.append(f"{ctx}.set_by.{n}: is also an API (a set_by call gives no event)")
+                tr = cc.get("trigger")
+                if tr is not None:
+                    if not isinstance(tr, dict) or tr.get("resource") not in self.resource_types or \
+                            not tr.get("pre") or any(x not in self.states(tr["resource"]) for x in tr["pre"]) or \
+                            not isinstance(tr.get("tolerated"), bool):
+                        E.append(f"{ctx}.trigger: needs resource (declared), pre (its states) and tolerated")
+                    else:
+                        evidence_ok(tr, f"{ctx}.trigger")
         if self.message_size is not None:
             base, ms = self.message_size
             ctx = f"{base}: message_size"
@@ -683,6 +840,86 @@ class Model:
             evidence_ok(spec, where("messages", name), required=False)
         return len(E)
 
+    def _check_transmits(self, where, evidence_ok):
+        """Form of the side-effect transmits (design.md 3.14): a transmit with `sent_in` names a function and has
+        evidence, its message names a model API whose op is send, `requires` names declared states of a declared
+        resource type; `transmits_not_made` entries and `transmits_not_modelled` entries name a function and give
+        why with evidence."""
+        E = self.errors
+        for name, spec in self.apis.items():
+            if not isinstance(spec, dict):
+                continue
+            ctx = where("apis", name)
+            for i, se in enumerate(spec.get("side_effects") or []):
+                if not isinstance(se, dict) or "sent_in" not in se:
+                    continue
+                sctx = f"{ctx}.side_effects[{i}]"
+                si = se.get("sent_in")
+                if se.get("kind") != "transmit" or se.get("deferred"):
+                    E.append(f"{sctx}: sent_in is for a transmit made inside the call (kind transmit, not deferred)")
+                if not isinstance(si, dict) or not isinstance(si.get("function"), str):
+                    E.append(f"{sctx}.sent_in: needs function (a name) and evidence")
+                else:
+                    evidence_ok(si, f"{sctx}.sent_in")
+                if self.transmitting_api(se) is None:
+                    E.append(f"{sctx}: message must name a message whose api is a model API with op send")
+                rq = se.get("requires")
+                if rq is not None:
+                    if not isinstance(rq, dict) or rq.get("resource") not in self.resource_types or \
+                            not rq.get("states") or any(x not in self.states(rq["resource"]) for x in rq["states"]):
+                        E.append(f"{sctx}.requires: needs resource (declared) and states declared for it")
+            for j, t in enumerate(spec.get("transmits_not_made") or []):
+                tctx = f"{ctx}.transmits_not_made[{j}]"
+                if not isinstance(t, dict) or not isinstance(t.get("function"), str) or not t.get("why"):
+                    E.append(f"{tctx}: needs function, why and evidence")
+                else:
+                    evidence_ok(t, tctx)
+        for fn, t in self.transmits_not_modelled.items():
+            ctx = where("transmits_not_modelled", fn)
+            if not isinstance(t, dict) or not t.get("why") or not t.get("what"):
+                E.append(f"{ctx}: needs what, why and evidence")
+            else:
+                evidence_ok(t, ctx)
+
+    def _check_step_pre(self, name, op, i, st, ctx, evidence_ok):
+        """Form of the `pre` of a step (design.md 3.14): a declared resource type and states of it, an op, the key
+        {created_before_step: true}, an outcome per state with `tolerated`, evidence; and an operation of the sequence
+        before the step that creates instances of that type (else the step needs nothing that the build can name)."""
+        E = self.errors
+        pre = st["pre"]
+        if not isinstance(pre, dict) or pre.get("resource") not in self.resource_types:
+            E.append(f"{ctx}: needs resource (a declared resource type)")
+            return
+        rtype = pre["resource"]
+        states = pre.get("states")
+        if not isinstance(states, list) or not states:
+            E.append(f"{ctx}: needs states (a non-empty list)")
+        else:
+            for s in states:
+                if s not in self.states(rtype):
+                    E.append(f"{ctx}: state '{s}' is not declared for resource type '{rtype}'")
+        if pre.get("op") not in KNOWN_OPS:
+            E.append(f"{ctx}: unknown op {pre.get('op')!r}")
+        if key_form(pre.get("key")).get("kind") != "created_before_step":
+            E.append(f"{ctx}: key must be {{created_before_step: true}}")
+        oup = pre.get("on_unmet_pre")
+        for s in states if isinstance(states, list) else []:
+            o = oup.get(s) if isinstance(oup, dict) else None
+            if not isinstance(o, dict) or not isinstance(o.get("tolerated"), bool):
+                E.append(f"{ctx}: on_unmet_pre.{s} needs tolerated (true or false)")
+            else:
+                evidence_ok(o, f"{ctx}.on_unmet_pre.{s}")
+        evidence_ok(pre, ctx)
+        seq = op.get("sequence") if isinstance(op.get("sequence"), list) else []
+        before = []
+        for item in seq:
+            if isinstance(item, dict) and item.get("step") == st["key"]:
+                break
+            if isinstance(item, dict):
+                before += [n for n in item.get("ops") or [] if n in self.non_api_ops]
+        if not any(e.resource == rtype and e.post for n in before for e in self.non_api_effects(n)):
+            E.append(f"{ctx}: no operation of the sequence before step {st['key']} creates {rtype}")
+
     def _check_start_order(self, name, op, ctx, evidence_ok):
         """Form of the start-up order fields of one non-API operation (design.md 3.13)."""
         E = self.errors
@@ -695,6 +932,8 @@ class Model:
                 else:
                     keys.append(st["key"])
                     evidence_ok(st, f"{ctx}.steps[{i}]")
+                    if "pre" in st:
+                        self._check_step_pre(name, op, i, st, f"{ctx}.steps[{i}].pre", evidence_ok)
         if key_form(op.get("key")).get("kind") == "steps" and not keys:
             E.append(f"{ctx}: key {{from_steps: key}} needs steps with keys")
         seq = op.get("sequence")

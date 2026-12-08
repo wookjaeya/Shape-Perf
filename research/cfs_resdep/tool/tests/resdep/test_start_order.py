@@ -182,12 +182,12 @@ NULL_ROW = "null"
 
 
 def build(order=("es", "b", "a"), app_uses=True, table_constant=True, rows=None, field=1, index="*",
-          second_table=False, app_wait6=False):
+          second_table=False, app_wait6=False, model=None):
     """ES, CFE_A and CFE_B in the core object table in `order`, one application APPX. rows: the table's rows
     (names, NULL_ROW for the null row; default `order` and a null row); field, index: the field and the index of the
     indirect call of CreateObjects; second_table: CreateObjects also calls the field of the rows of another table;
-    app_wait6: APPX first waits for state 6."""
-    c = Case(MODEL)
+    app_wait6: APPX first waits for state 6. model: another model text (default MODEL)."""
+    c = Case(model or MODEL)
     es = core(c, "es", "CFE_ES", "ES")
     es.fn("CreateObjects")
     target = LOAD(LOAD(LOAD("@CFG", F(0)), {"index": index, "var": "CreateObjects:iv1:0:1"}), F(field))

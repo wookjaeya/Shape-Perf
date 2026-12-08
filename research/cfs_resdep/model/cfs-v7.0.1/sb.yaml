@@ -564,6 +564,14 @@ apis:
         msgid: {macro: CFE_SB_ONESUB_TLM_MID}
         runs_in: caller task
         when: the call returns CFE_SUCCESS (also for a duplicate subscription) and subscription reporting is enabled
+        sent_in:
+          function: CFE_SB_SendSubscriptionReport
+          notes: >-
+            the function that makes the transmit call inside the API call; the tool reads the message ID from the
+            key of that call in the build (the constant given to CFE_MSG_Init there) and checks that the API's code
+            reaches the function by direct calls
+          evidence: ["cfe/modules/sb/fsw/src/cfe_sb_task.c:652-681", "cfe/modules/sb/fsw/src/cfe_sb_api.c:1192-1195"]
+        requires: {resource: sb_service, key: CFE_SB, states: [sub_reporting]}
         evidence:
           - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1192-1195"
           - "cfe/modules/sb/fsw/src/cfe_sb_task.c:652-681"
@@ -637,6 +645,14 @@ apis:
         msgid: {macro: CFE_SB_ONESUB_TLM_MID}
         runs_in: caller task
         when: the call returns CFE_SUCCESS (also for a duplicate subscription) and subscription reporting is enabled
+        sent_in:
+          function: CFE_SB_SendSubscriptionReport
+          notes: >-
+            the function that makes the transmit call inside the API call; the tool reads the message ID from the
+            key of that call in the build (the constant given to CFE_MSG_Init there) and checks that the API's code
+            reaches the function by direct calls
+          evidence: ["cfe/modules/sb/fsw/src/cfe_sb_task.c:652-681", "cfe/modules/sb/fsw/src/cfe_sb_api.c:1192-1195"]
+        requires: {resource: sb_service, key: CFE_SB, states: [sub_reporting]}
         evidence:
           - "cfe/modules/sb/fsw/src/cfe_sb_api.c:1192-1195"
           - "cfe/modules/sb/fsw/src/cfe_sb_task.c:652-681"
@@ -689,6 +705,12 @@ apis:
         evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:1093-1190"]
     side_effects:
       - {kind: event, id: CFE_SB_SUBSCRIPTION_RCVD_EID, type: DEBUG, when: a new destination was added, sent_as: CFE_SB}
+    transmits_not_made:
+      - function: CFE_SB_SendSubscriptionReport
+        why: >-
+          the code reaches the function, but the call is made only for scope global and this API passes scope
+          local; no subscription report is sent
+        evidence: ["cfe/modules/sb/fsw/src/cfe_sb_api.c:911-914", "cfe/modules/sb/fsw/src/cfe_sb_api.c:1192-1195"]
     notes: >-
       Same implementation as CFE_SB_Subscribe with scope local. No subscription report is sent: the report is
       sent only for scope global.
@@ -1114,6 +1136,53 @@ message_size:
         - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:627"
         - "cfe/modules/sb/fsw/src/cfe_sb_priv.c:733"
         - "cfe/modules/sb/fsw/src/cfe_sb_priv.h:801-804"
+
+# Command codes (docs/design.md 3.14). The function code of a command message is a field of its secondary header. The
+# functions that set it and read it are not resource operations: they give no event. The extractor lists the calls of
+# set_by with the values of their arguments (apis.json recorded_calls); the tool gives every send event the code of
+# its message where it is a constant at the sending site, and reads the code of a command-triggered operation
+# (non_api_ops with trigger_message) from the guard of the call of its performed_in function that compares a value
+# read by read_by with a constant.
+command_code:
+  what: function code of a command message (the FunctionCode field of the command secondary header)
+  set_by:
+    CFE_MSG_SetFcnCode:
+      message_arg: 0
+      code_arg: 1
+      notes: >-
+        stores the code when the header says that the message is a command with a secondary header; otherwise the
+        call stores nothing and the code stays as it was. For a version 1 message ID the type and the secondary
+        header flag are bits of the ID that CFE_MSG_SetMsgId stores (cfe_msg_msgid_v1.c:55-69); the tool does not
+        check them and takes the code as stored.
+      evidence: ["cfe/modules/msg/fsw/src/cfe_msg_sechdr_fc.c:70-97", "cfe/modules/msg/fsw/src/cfe_msg_msgid_v1.c:55-69"]
+  cleared_by:
+    CFE_MSG_Init:
+      message_arg: 0
+      value: 0
+      notes: >-
+        clears the message (memset of the given size) and writes the default primary header, which sets no function
+        code; the code is 0 until a set_by call
+      evidence: ["cfe/modules/msg/fsw/src/cfe_msg_init.c:35-66", "cfe/modules/msg/fsw/src/cfe_msg_initdefaulthdr_pri.c:32-35"]
+  read_by:
+    CFE_MSG_GetFcnCode:
+      message_arg: 0
+      code_arg: 1
+      notes: writes the code of a command message with a secondary header to argument 1, and 0 otherwise
+      evidence: ["cfe/modules/msg/fsw/src/cfe_msg_sechdr_fc.c:34-62"]
+  trigger:
+    resource: sb_route
+    pre: [published]
+    tolerated: true
+    notes: >-
+      an operation with trigger_message is carried out by its service task when that task takes such a message from
+      its command pipe; the message must have been sent. Without it the operation does not run, which the service
+      takes as a normal case. The tool keys the trigger by the message IDs that the task receives (the dispatch
+      compares the ID with values it caches at run time, which the facts do not show) and by the command code that
+      the dispatch compares, before the call of performed_in, with the value read by read_by.
+    evidence:
+      - "cfe/modules/sb/fsw/src/cfe_sb_task.c:102-110"
+      - "cfe/modules/sb/fsw/src/cfe_sb_dispatch.c:202-247"
+      - "cfe/modules/sb/fsw/src/cfe_sb_dispatch.c:78-121"
 
 # These helpers write buffers but do not create resource-access events.
 buffer_transforms:

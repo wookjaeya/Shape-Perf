@@ -956,7 +956,7 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
 - trigger 의 메시지 ID 를 디스패치에서 하나로 읽기. 지금은 task 가 받는 ID 를 모두 대안으로 둔다(`may`). 실제 명령 ID 는 셋이다(SB 6158 둘, ES 6150 하나). 나머지 다섯(SB 의 6147, 6155 에 켜기·끄기 넷, ES 의 6152 하나)은 디스패치가 그 코드로 받지 않는 ID 다. 6147 의 처리 함수 `CFE_SB_ProcessGroundCmd` 에는 코드 9, 10 이 없다. 6155, 6152 는 HK 요청이다.
   - 그 다섯이 만드는 것(세 빌드 모두 같다): 제공 없는 행 5 와 SCH_LAB 의 HK 요청 묶음(`sch_lab#13/k0`, `/k3`)과의 association 3.
   - 실제 ID 의 trigger 가 만드는 것: 개발 대상은 제공 없는 행 2(6150 의 앱 시작, 6158 의 끄기), association 2(`sbn#54` 의 묶음과 6158 의 켜기·끄기), resource_dependency 1(`sbn#55` → 켜기, E02). C1 은 제공 없는 행 3(6150, 6158 둘)이다.
-  - 이 넓힘이 결과를 바꾸므로 PI 에게 여쭌다(기록 `records/side-effects-20261207/README.md`).
+  - 이 넓힘은 결과를 바꾼다. lead 가 넓은 쪽으로 두기로 했고 열린 한계로 적는다(기록 `records/side-effects-20261207/README.md`).
 - SB 의 "이전 구독 보내기" 명령(6158, 코드 11, `cfe_sb_dispatch.c:86-91`). SBN 이 보낸다(`sbn#56`, `sbn_subs.c:54-55`). SB task 는 `CFE_SB_SendPrevSubsCmd`(`cfe_sb_task.c:1169-1190`)에서 2061 을 보낸다(`:1137`, `:1188`). SBN 은 2061 을 로컬 구독으로 받는다(`sbn_app.c:1473`). E02 의 구독 맞춤의 뒤 절반이다. 호출 안의 송신이 아니라서 이 단계의 기준 밖이다. 지금 `sbn#56` 은 어느 것과도 이어지지 않는다. `sb.yaml` 의 주석에 적었다.
 - `es_cmd_delete_cds` 의 trigger. 두 서비스의 명령을 모두 읽을 수 있다(ES 코드 21 `cfe_es_dispatch.c:234`, `default_cfe_es_fcncode_values.h:59`. TBL 코드 8 `cfe_tbl_dispatch.c:112-116`, `default_cfe_tbl_fcncode_values.h:47`). 그러나 동작의 행위자가 둘이고 `trigger_message` 는 한 서비스 task 의 메시지 하나를 적는다. TBL 쪽은 처리 함수를 표로 불러 코드도 읽지 못한다. 세 빌드에서 이 명령을 보내는 앱은 없어 출력은 바뀌지 않는다. `es.yaml` 의 주석에 적었다.
 - TIME task 를 깨워 보내게 하는 두 API(위 "API 가 호출 안에서 보내는 메시지", 단계 3).

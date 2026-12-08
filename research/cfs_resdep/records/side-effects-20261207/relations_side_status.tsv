@@ -1,6 +1,6 @@
 provider	consumer	status	relations
-ungated	ungated	ungated	1340
-on	ungated	on	280
+ungated	ungated	ungated	1328
+on	ungated	on	274
 ungated	off	off	177
 off	ungated	off	138
 (no event)	ungated	ungated	118

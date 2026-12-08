@@ -1,6 +1,6 @@
 status	decided_by	call	module	api	loc	guards	relations
-on	provider	ds#23	ds	CFE_SB_SubscribeEx	apps/ds/fsw/src/ds_table.c:883	apps/ds/fsw/src/ds_table.c:880; apps/ds/fsw/src/ds_table.c:881	129
-on	provider	ds#24	ds	CFE_SB_Unsubscribe	apps/ds/fsw/src/ds_table.c:915	apps/ds/fsw/src/ds_table.c:912; apps/ds/fsw/src/ds_table.c:913	120
+on	provider	ds#23	ds	CFE_SB_SubscribeEx	apps/ds/fsw/src/ds_table.c:883	apps/ds/fsw/src/ds_table.c:880; apps/ds/fsw/src/ds_table.c:881	126
+on	provider	ds#24	ds	CFE_SB_Unsubscribe	apps/ds/fsw/src/ds_table.c:915	apps/ds/fsw/src/ds_table.c:912; apps/ds/fsw/src/ds_table.c:913	117
 on	consumer	sch_lab#13	sch_lab	CFE_MSG_Init	apps/sch_lab/fsw/src/sch_lab_app.c:246	apps/sch_lab/fsw/src/sch_lab_app.c:243	38
 on	consumer	sch_lab#4	sch_lab	CFE_SB_TransmitMsg	apps/sch_lab/fsw/src/sch_lab_app.c:131	apps/sch_lab/fsw/src/sch_lab_app.c:125	22
 on	provider	sch_lab#4	sch_lab	CFE_SB_TransmitMsg	apps/sch_lab/fsw/src/sch_lab_app.c:131	apps/sch_lab/fsw/src/sch_lab_app.c:125	22

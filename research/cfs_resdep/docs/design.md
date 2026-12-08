@@ -883,14 +883,13 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
   - 효과: 송신 API 의 효과(전제 `subscribed`, 결과 `published`)다. `requires` 가 있으면 `published` 는 조건부(`post_if`, 조건은 `when`)다. 보고가 켜졌다는 전제는 이미 구독 API 의 `also` 효과(`sb_service`/`sub_reporting`)에 있다.
   - 범위(`scoped_by`): 구독 호출이 이름한 파이프는 이 사건을 좁히지 않는다. 보고는 파이프를 이름하지 않는다.
   - 두 행위자의 대신 보낸 메시지끼리의 association 은 적지 않고 센다(`infer_run.json` 의 `side_effect_associations_dropped`). 메시지 ID 가 서비스의 것이라 그런 쌍은 그 API 를 부른 모든 쌍이다. 하나뿐인 자원의 association 을 적지 않는 것과 같은 까닭이고, 같은 매개변수 `singleton_associations` 를 따른다.
-  - 켜질 수 없는 상태에 달린 송신(Pass 5, `infer.py` 의 `drop_never_enabled_transmits`). `requires` 의 상태가 송신 앞에서 한 번도 서지 않으면 그 송신은 일어나지 않는다. 조건은 둘이다. 모델의 처음 상태가 그 상태를 주지 않는다. 그 상태를 주는 사건이 모두 송신 호출이 끝난 뒤에 시작한다(3.13 절의 `always_before`, 송신이 사용 쪽). 그런 송신 사건은 관계도 제공 없는 행도 만들지 않는다. `infer_run.json` 의 `side_transmits_never_enabled` 에 사건, 상태, 제공 사건, 위치를 적는다. 사건은 `events.jsonl` 에 그대로 남는다. 제공 사건의 키를 모르거나 위치를 모르면 송신을 남긴다. 제공 사건이 하나도 없어도 남기고 센다(`side_transmits_requires_without_provider`). 모델이 이 빌드에서 상태를 세우는 길을 다 적지 않았을 수 있기 때문이다.
-  - 근거: 보고는 `CFE_SB_EarlyInit` 에서 꺼진다(`cfe_sb_init.c:59-60`). 켜는 것은 SB task 의 명령 처리뿐이다(`cfe_sb_task.c:294-298`, 명령 루프 `:102-110`). ES 와 EVS 는 SB task 가 서기 전에 초기화에서 구독한다(`cfe_es_task.c:377`, `387`, `cfe_evs_task.c:297`, `304`. 코어 앱은 하나씩 RUNNING 이 된 뒤 다음이 뜬다, `cfe_es_start.c:835`).
-  - 걸린 것: 개발 대상 4(ES 의 `es#50+tx0`, `es#51+tx0`, EVS 의 `evs#11+tx0`, `evs#12+tx0`), C1 의 빌드마다 2(EVS 의 `evs#9+tx0`, `evs#10+tx0`. C1 의 코어 표는 EVS 가 SB 앞이고 ES 는 뒤다). 1단계 출력의 `model:sb_cmd_enable_sub_reporting` → `es#50+also2` 등이 `always_before` 인 것과 같은 사건들이다.
-  - 걸리지 않는 코어의 보고(열린 한계). 개발 대상의 SB 3, TBL 2, TIME 3 사건, C1 의 SB 3, ES 2, TIME 3, TBL 2 사건이다. 실제로는 이것들도 보낼 수 없다. 보고를 켜는 명령은 앱(개발 대상은 `sbn#55`)이나 지상(CI_LAB 의 수신 송신)에서 오고 앱은 단계 3 뒤에 뜬다. 도구가 가르지 못하는 까닭은 둘이다.
-    - SB 자신의 구독(`CFE_SB_AppInit`, `cfe_sb_task.c:190-206`)과 켜기 동작은 같은 task 의 같은 시각에 놓인다. 위치는 RUNNING 을 만드는 호출의 앞과 뒤를 같은 수로 적는다(3.13 절).
-    - 명령이 일으키는 동작의 위치를 그 명령을 보낼 수 있는 송신의 위치로 늦추지 않는다. 늦추어도 TBL 의 알림 송신(`tbl#12`, 키와 위치를 모름)이 어떤 ID 와 코드도 보낼 수 있어 막힌다.
-    - 그래서 개발 대상의 이 8 사건의 관계 32 행이 `always_after` 16, `always_before` 16 으로 남는다. `always_after` 행의 `ordered_by_start_up` 은 순서만 본 것이다. 그때 보고가 켜져 있다는 뜻이 아니다.
-  - C1 에서 남은 보고는 앱의 것도 실제로 보낼 수 있다. C1 에 보고를 켜는 앱의 송신은 없다. 그러나 CI_LAB 이 지상에서 받은 메시지를 그대로 보낸다(`ci_lab#9`, `ci_lab_app.c:348`, 키를 모름). 그래서 보고는 켜질 수 있다. C1 에 2062 의 구독자가 없어 그 보고 22 개는 제공 없는 행(`subscribed`)이 된다. 보통 송신과 같은 규칙이다.
+  - 켜질 수 없는 상태에 달린 송신(Pass 5, `infer.py` 의 `drop_never_enabled_transmits`). `requires` 의 상태가 송신 앞에서 한 번도 서지 않으면 그 송신은 일어나지 않는다. 조건은 둘이다. 모델의 처음 상태가 그 상태를 주지 않는다. 그 상태를 주는 사건이 모두 송신 호출이 끝난 뒤에 시작한다(3.13 절의 `always_before`, 송신이 사용 쪽). 같은 task 의 제공 사건도 송신 뒤로 본다. 송신이 그 task 의 기동을 끝내는 호출 앞의 부분에만 있고, 제공 사건이 그 호출부터의 부분에만 있을 때다(`order.task_order`). 두 구간은 같은 시각에 시작하지만 한 task 는 소스 순서대로 돈다(3.13 절 가정 1). 이 규칙은 송신의 행위자가 코어 앱일 때만 쓴다. 코어 앱은 다시 시작하거나 다시 올리거나 지우지 못한다(`cfe_es_apps.c:81-86`). 그래서 앞 부분이 한 번만 돈다. 앱은 다시 시작하면 앞 부분이 다시 돌 수 있다. 그런 송신 사건은 관계도 제공 없는 행도 만들지 않는다. `infer_run.json` 의 `side_transmits_never_enabled` 에 사건, 상태, 제공 사건, 가른 규칙(`ordered_by`: `start_up_order`, `task_order`), 위치를 적는다. `task_order` 로 가른 수는 `side_transmits_never_enabled_by_task_order` 다. 사건은 `events.jsonl` 에 그대로 남는다. 제공 사건의 키를 모르거나 위치를 모르면 송신을 남긴다. 제공 사건이 하나도 없어도 남기고 센다(`side_transmits_requires_without_provider`). 모델이 이 빌드에서 상태를 세우는 길을 다 적지 않았을 수 있기 때문이다.
+  - 근거: 보고는 `CFE_SB_EarlyInit` 에서 꺼진다(`cfe_sb_init.c:59-60`). 켜는 것은 SB task 의 명령 처리뿐이다(`cfe_sb_task.c:294-298`, 명령 루프 `:102-110`). ES 와 EVS 는 SB task 가 서기 전에 초기화에서 구독한다(`cfe_es_task.c:377`, `387`, `cfe_evs_task.c:297`, `304`. 코어 앱은 하나씩 RUNNING 이 된 뒤 다음이 뜬다, `cfe_es_start.c:835`). SB 자신은 명령 루프 앞의 `CFE_SB_AppInit` 에서 구독한다(`cfe_sb_task.c:190-206`).
+  - 걸린 것: 개발 대상 7. 기동 순서로 4(ES 의 `es#50+tx0`, `es#51+tx0`, EVS 의 `evs#11+tx0`, `evs#12+tx0`), task 안의 순서로 3(SB 의 `sb#11+tx0`–`sb#13+tx0`). C1 의 빌드마다 5. 기동 순서로 2(EVS 의 `evs#9+tx0`, `evs#10+tx0`. C1 의 코어 표는 EVS 가 SB 앞이고 ES 는 뒤다), task 안의 순서로 3(SB 의 `sb#11+tx0`–`sb#13+tx0`). 1단계 출력의 `model:sb_cmd_enable_sub_reporting` → `es#50+also2` 등이 `always_before` 인 것과 같은 사건들이다.
+  - 걸리지 않는 코어의 보고(열린 한계). 개발 대상의 TBL 2, TIME 3 사건(`tbl#20+tx0`, `tbl#21+tx0`, `time#18+tx0`, `time#22+tx0`, `time#23+tx0`), C1 의 ES 2, TBL 2, TIME 3 사건(`es#48+tx0`, `es#49+tx0`, `tbl#19+tx0`, `tbl#20+tx0`, `time#16+tx0`, `time#20+tx0`, `time#21+tx0`)이다. 실제로는 이것들도 보낼 수 없다. 보고를 켜는 명령은 앱(개발 대상은 `sbn#55`)이나 지상(CI_LAB 의 수신 송신)에서 오고 앱은 단계 3 뒤에 뜬다. 이 구독들은 SB 의 명령 루프가 선 뒤, 앱이 뜨기 전에 끝난다.
+    - 도구가 가르지 못하는 까닭: 명령이 일으키는 동작의 위치를 그 명령을 보낼 수 있는 송신의 위치로 늦추지 않는다. 늦추어도 TBL 의 알림 송신(`tbl#12`, 키와 위치를 모름)이 어떤 ID 와 코드도 보낼 수 있어 막힌다. 그래서 세 빌드에서 그 규칙은 한 번도 가르지 못한다. 넣지 않았다.
+    - 개발 대상에서 이 5 사건의 관계 30 행이 남는다(resource_dependency `always_after` 10, `always_before` 10, association 10). 대신 보낸 보고의 `always_after`, `always_before` 행은 모두 이것이다. `always_after` 행의 `ordered_by_start_up` 은 순서만 본 것이다. 그때 보고가 켜져 있다는 뜻이 아니다.
+  - C1 에서 남은 보고는 앱의 것도 실제로 보낼 수 있다. C1 에 보고를 켜는 앱의 송신은 없다. 그러나 CI_LAB 이 지상에서 받은 메시지를 그대로 보낸다(`ci_lab#9`, `ci_lab_app.c:348`, 키를 모름). 그래서 보고는 켜질 수 있다. C1 에 2062 의 구독자가 없어 남은 보고 19 개(앱의 12, 코어의 7)는 제공 없는 행(`subscribed`)이 된다. 보통 송신과 같은 규칙이다.
 - 덮음 기록(`run.json` 의 `side_effect_transmits.coverage`): 모델을 빌드와 기계로 견준다.
   - 서비스 모듈(역할 core, core library) 밖에서 직접 부르는 서비스 함수마다, 그 코드가 닿는 송신 함수를 가른다. `modelled`(`sent_in`), `not_made`, `not_modelled`, 어디에도 없으면 `not_accounted`(모델의 빈 곳).
   - 송신 함수는 메시지를 보내는 모델 API(모델의 `messages` 가 이름한 API 의 자원 유형에 op send)를 부르는 함수다. OSAL 의 세마포어 주기와 큐 넣기는 메시지가 아니다.
@@ -900,7 +899,7 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
   - 세 빌드 모두 `not_accounted` 는 0 이다.
 - EVS 를 넣지 않은 까닭과 잰 것.
   - 넣으면 이벤트를 보내는 API 의 호출마다 송신 사건이 생긴다. 서비스 모듈 밖의 그런 호출은 개발 대상 1392, C1 의 두 빌드 각 269 다(`calls_from_outside_reaching_not_modelled`).
-  - 메시지 ID 는 긴 꼴과 짧은 꼴 둘이다. 개발 대상에서 그 두 ID 의 사건이 있는 행위자는 HS(10), CFE_EVS(4), DS(3), TO_LAB(3)이다. 호출마다 이 사건들과 관계가 약 20 행(구독, 수신, 구독 해제, 묶음) 생긴다. 어림하면 약 27,000 행이다. 지금 관계 수(2171)의 열 배가 넘는다.
+  - 메시지 ID 는 긴 꼴과 짧은 꼴 둘이다. 개발 대상에서 그 두 ID 의 사건이 있는 행위자는 HS(10), CFE_EVS(4), DS(3), TO_LAB(3)이다. 호출마다 이 사건들과 관계가 약 20 행(구독, 수신, 구독 해제, 묶음) 생긴다. 어림하면 약 27,000 행이다. 지금 관계 수(2129)의 열 배가 넘는다.
   - 이벤트 송신의 전제(`CFE_EVS_Register`)와 필터가 모델에 없다. 그것 없이 넣으면 관계만 늘고 등급을 가리지 못한다. 그래서 단계 3(EVS)으로 미룬다.
 
 #### 명령 코드
@@ -929,10 +928,10 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
 | 단계 5 의 전제 사건(빼고 센 줄, 키 꼴이 없는 일) | 20(0, 0) / 10(0, 0) / 10(0, 0) |
 | 그 사건의 관계: resource_dependency(`always_after`, `may_run_before`), association, same_actor | 24(4, 20), 78, 1 / 9(4, 5), 23, 1 / 같음 |
 | 대신 보낸 메시지 사건(그런 호출. 메시지 ID 는 모두 2062) | 56(56) / 24(24) / 24(24) |
-| 켜질 수 없는 상태에 달려 관계에서 뺀 송신(제공 사건이 없어 남긴 것) | 4(0) / 2(0) / 2(0) |
-| 그 밖의 송신 사건의 관계: resource_dependency(`always_after`, `always_before`, `may_run_before`), association, same_actor | 198(16, 16, 166), 99, 9 / 0 / 0 |
-| 그 사건의 제공 없는 행(`subscribed`, `no_provider`) | 0 / 22 / 22 |
-| 대신 보낸 메시지끼리 적지 않은 association | 1259 / 210 / 210 |
+| 켜질 수 없는 상태에 달려 관계에서 뺀 송신(그중 task 안의 순서로 가른 것, 제공 사건이 없어 남긴 것) | 7(3, 0) / 5(3, 0) / 5(3, 0) |
+| 그 밖의 송신 사건의 관계: resource_dependency(`always_after`, `always_before`, `may_run_before`), association, same_actor | 186(10, 10, 166), 93, 9 / 0 / 0 |
+| 그 사건의 제공 없는 행(`subscribed`, `no_provider`) | 0 / 19 / 19 |
+| 대신 보낸 메시지끼리 적지 않은 association | 1112 / 153 / 153 |
 | 덮음: 서비스 모듈 밖에서 부르는 함수, 송신 함수와의 짝 `modelled`, `not_made`, `not_modelled`, `not_accounted` | 106: 2, 1, 18, 0 / 52: 2, 1, 11, 0 / 같음 |
 | 덮음: 대상이 다 풀리지 않은 간접 호출(그중 손으로 본 `other`) | 15(9) / 12(12) / 12(12) |
 | 송신 사건의 코드 `must`, `may`, `unknown` | 70, 61, 7 / 27, 36, 2 / 같음 |
@@ -946,7 +945,7 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
 
 - 세 빌드 모두 0 번인 규칙(시험 예제에서만 돈다. 실제 코드로 확인되지 않음): 덮음의 `not_accounted`, `reached_only_through_resolved_indirect_calls`, 사건을 내지 못한 대신 보낸 메시지(`side_effects_not_reached`, `side_effects_without_transmit_call`), 송신 호출이 둘 이상인 `sent_in` 의 코드 합치기(`several_transmit_calls`), 모든 경로에서 도는 쓰기가 없어 `unknown` 이 된 송신, `row_joins_not_made`, 단계 전제의 `entries_left_out` 과 `actions_without_key`.
 - 기존 사건 82 / 41 / 41 개에 `resource.command_code` 가 붙었다. 다른 필드는 바뀌지 않았다.
-- 기존 관계에서 바뀐 것은 개발 대상의 2 행뿐이다. 키를 모르는 SBN 의 수신 둘(`sbn#17+also0`, `sbn#43+also0`, 상태 `published`, level unknown)의 후보 제공자에 대신 보낸 메시지 51 개가 더해졌다(`candidate_providers` 64 → 115, 그중 꺼짐 0 → 1). 켜질 수 없는 송신 4 개는 후보에 들지 않는다. 등급과 키가 바뀐 관계는 세 빌드 모두 0 이다.
+- 기존 관계에서 바뀐 것은 개발 대상의 2 행뿐이다. 키를 모르는 SBN 의 수신 둘(`sbn#17+also0`, `sbn#43+also0`, 상태 `published`, level unknown)의 후보 제공자에 대신 보낸 메시지 48 개가 더해졌다(`candidate_providers` 64 → 112, 그중 꺼짐 0 → 1). 켜질 수 없는 송신 7 개는 후보에 들지 않는다. 등급과 키가 바뀐 관계는 세 빌드 모두 0 이다.
 - 제공 없는 행에서 빠진 것: 개발 대상의 2 행(`ds#31+also0/k11`, `sbn#57+also0/k1`. 2062 의 수신). 전에는 제공자 `sb#17`(SB 안의 송신)에 행위자가 없었다(`providers_without_actor`). 이제 대신 보낸 메시지가 제공한다.
 
 #### 하지 않은 것
@@ -963,7 +962,7 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
 - TIME task 를 깨워 보내게 하는 두 API(위 "API 가 호출 안에서 보내는 메시지", 단계 3).
 - `must` 코드 규칙은 `set_by`, `cleared_by` 호출만 쓰기로 본다. `CFE_MSG_Init` 뒤에 `memcpy` 나 구조체 복사로 메시지를 덮으면 그 쓰기를 보지 못한다. 그러면 틀린 `must` 가 나오고, 틀린 `must` 는 쌍을 숨길 수 있다. 개발 대상과 C1 에서 `must` 인 송신은 모두 `CFE_MSG_Init` 과 `CFE_MSG_SetFcnCode` 만 쓴다(검토자가 확인). 시험 예제에도 그런 경우는 없다.
 - trigger 사건과 그 동작의 사건, 대신 보낸 메시지와 같은 호출의 `also` 사건은 같은 이름이나 같은 호출로 이어진다. 관계 행으로 잇지는 않는다.
-- 보고가 켜지는지는 Pass 5 에서 위치로만 가른다(위 "켜질 수 없는 상태에 달린 송신"). 걸리지 않은 코어의 보고 8 개(개발 대상)와 10 개(C1 의 빌드마다)가 남는다. C1 에는 보고를 받는 앱이 없다. 그래서 C1 의 남은 보고 22 개는 모두 제공 없는 행(`subscribed`, `no_provider`)이 된다. 보통의 송신에 구독자가 없을 때와 같은 규칙이다.
+- 보고가 켜지는지는 Pass 5 에서 위치로만 가른다(위 "켜질 수 없는 상태에 달린 송신"). 걸리지 않은 코어의 보고 5 개(개발 대상)와 7 개(C1 의 빌드마다)가 남는다. C1 에는 보고를 받는 앱이 없다. 그래서 C1 의 남은 보고 19 개는 모두 제공 없는 행(`subscribed`, `no_provider`)이 된다. 보통의 송신에 구독자가 없을 때와 같은 규칙이다.
 
 ## 4. 실행 문맥
 
@@ -1095,7 +1094,7 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
   - CS 밖에서 쓰인 것(비교용): 멤버 범위 가정(D3)과 찍기만 하는 변환(E1)은 개발 대상에서 12 호출(10 모듈), C1 에서 5 호출(5 모듈)에 쓰였고 모두 변수의 시작(멤버 0)이다. 쓰였다는 것이 맞다는 증거는 아니다. 묶음(P1)은 두 대상 모두 ES 의 것 하나다(개발 대상 `cfe_es_backgroundtask.c:164`, C1 `:134`). 행 복사의 필드 거리(첫 단계)는 C1 에서 BP↔CF 의 `sb_route` 관계 18 개를 더 냈다(키 2090, 6186. 감사가 `bp_flowtable.c:58-59`, `cf_def_config.c:36-37` 로 확인).
 - 3.12 절의 규칙은 fixture 다섯으로 본다: 행 복사의 필드 거리(`q_copy_row_offset.c`: 다른 형식, 두 행 복사, 형식 없는 원본은 값을 모름), 간접 호출의 매개변수(`r_indirect_bind.c`: 묶는 것과 묶지 않는 것 — 다른 모듈이 쓰는 포인터, 주소가 샘, 인자 수, 대상을 모르는 호출), 담은 객체를 거쳐 새는 주소와 자기 인자, 묶은 호출의 쓰기(`u_indirect_escape.c`), 규칙 `exact` 와 `module` 의 차이(`s_indirect_module.c`), 포인터 칸(`t_deref_cell.c`: `[*]` 대 `[4]` 는 가능한 쓰기, `[3]` 대 `[4]` 는 아님, 가능한 쓰기에는 `dst` 가 없음). Pass 4 쪽은 `tool/tests/resdep/test_table_contents.py` 다.
 - Pass 4–5 의 시험은 `tool/tests/resdep/` 에 있다. 손으로 만든 facts 를 쓴다. `test_scripts.py` 는 스크립트의 두 부분을 본다: `build_bitcode.py` 의 cpu 별 테이블 규칙, `dev_summary.py` 가 기록에 쓰는 경로.
-- 3.14 절의 규칙은 `tool/tests/resdep/test_step_pre.py`(단계의 전제), `test_side_transmit.py`(대신 보내는 메시지, 덮음 기록, 켜질 수 없는 상태에 달린 송신 `NeverEnabledTest`), `test_command_code.py`(송신의 코드, trigger 사건, 코드가 다른 쌍과 다른 코드의 송신은 제공자가 아님), `test_scripts.py` 의 `Stage2Counts`(기록의 수)와 추출기의 `test_recorded_calls_list_arguments_guards_and_loops`(fixture `zf_fcncode.c`), `test_depth_cuts_outside_api_calls_are_counted`(fixture `zg_fcncode_chain.c`)로 본다. 셋은 바뀌지 않음을 보는 대조 시험이고, 나머지는 모두 단계 2 전의 도구에서 실패한다. 예외: `test_a_send_of_another_code_is_not_a_provider` 는 이미 있던 규칙(`scope_ok` 의 코드 검사)을 지키는 시험이다. 그 검사를 지운 도구에서 실패한다.
+- 3.14 절의 규칙은 `tool/tests/resdep/test_step_pre.py`(단계의 전제), `test_side_transmit.py`(대신 보내는 메시지, 덮음 기록, 켜질 수 없는 상태에 달린 송신 `NeverEnabledTest`, 같은 task 안의 순서 `TaskOrderTest`), `test_command_code.py`(송신의 코드, trigger 사건, 코드가 다른 쌍과 다른 코드의 송신은 제공자가 아님), `test_scripts.py` 의 `Stage2Counts`(기록의 수)와 추출기의 `test_recorded_calls_list_arguments_guards_and_loops`(fixture `zf_fcncode.c`), `test_depth_cuts_outside_api_calls_are_counted`(fixture `zg_fcncode_chain.c`)로 본다. 셋은 바뀌지 않음을 보는 대조 시험이고, 나머지는 모두 단계 2 전의 도구에서 실패한다. 예외: `test_a_send_of_another_code_is_not_a_provider` 는 이미 있던 규칙(`scope_ok` 의 코드 검사)을 지키는 시험이다. 그 검사를 지운 도구에서 실패한다.
 - 대상 구성 전체를 한 번 돌리는 smoke 시험을 둔다.
 - facts 의 형식 검사(`FactsDirTests`)는 `RESDEP_FACTS_DIR` 가 있을 때만 돈다. `run_dev.sh` 는 추출 단계 뒤에 방금 쓴 facts 로 이 검사를 돌린다. 묶음마다 실행한 수와 건너뛴 수를 `tests.tsv` 에 적는다. 건너뛴 시험은 실행한 수에 넣지 않는다.
 

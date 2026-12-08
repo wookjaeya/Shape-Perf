@@ -11,6 +11,6 @@ apistring	osal_timebase	8	2	2	2	2	6	0	0
 apistring	osal_timer	0	0	0	0	0	0	0	0
 apistring	sb_pipe	0	0	0	0	0	0	0	0
 apistring	table	0	0	0	0	0	0	0	0
-sbgraph	sb_route	741	69	7	5	5	736	64	2
-sbgraph	sb_route module pairs	88		3	3	3	85		0
-sbgraph_tables	sb_route module pairs	88		50	48	48	40		2
+sbgraph	sb_route	723	69	7	5	5	718	64	2
+sbgraph	sb_route module pairs	87		3	3	3	84		0
+sbgraph_tables	sb_route module pairs	87		50	48	48	39		2

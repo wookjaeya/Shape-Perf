@@ -182,7 +182,8 @@ class Stage2Counts(unittest.TestCase):
                                                                    "by_transmitting_function": {"F": {}}}},
                "command_codes": {"sends": {"must": 1}}}
         infer = {"side_effect_associations_dropped": 4, "command_code_excluded_pairs": 2,
-                 "side_transmits_never_enabled": 3, "side_transmits_requires_without_provider": 0}
+                 "side_transmits_never_enabled": 3, "side_transmits_never_enabled_by_task_order": 1,
+                 "side_transmits_requires_without_provider": 0}
         out = ds.stage2_counts(ev, rel, run, infer)
         self.assertEqual({k: (out[k]["events"], out[k]["relations"], out[k]["relations_by_level"])
                           for k in ("step_pre", "side_effect_transmit", "trigger")},
@@ -194,7 +195,8 @@ class Stage2Counts(unittest.TestCase):
         self.assertEqual(out["side_effect_transmit"]["coverage"], {"pairs": {"modelled": 1}})
         self.assertEqual((out["side_effect_transmit"]["associations_dropped"],
                           out["side_effect_transmit"]["never_enabled"],
-                          out["side_effect_transmit"]["requires_without_provider"]), (4, 3, 0))
+                          out["side_effect_transmit"]["never_enabled_by_task_order"],
+                          out["side_effect_transmit"]["requires_without_provider"]), (4, 3, 1, 0))
         self.assertEqual(out["command_codes"], {"sends": {"must": 1}, "excluded_pairs": 2,
                                                 "relations_with_code_check": 1})
 

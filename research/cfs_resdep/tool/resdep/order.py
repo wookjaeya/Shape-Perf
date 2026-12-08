@@ -56,6 +56,35 @@ def compare(p, c):
     return "may_run_before", "the start-up order does not put the provider before the consumer"
 
 
+def _task_side(text):
+    """(task, side, call) of a part that in_root writes for a task divided by the call that ends its start
+    ("<task>: before <call>" or "<task>: after <call>"), else None."""
+    for side in ("before", "after"):
+        task, sep, call = text.partition(f": {side} ")
+        if sep and task and call:
+            return task, side, call
+    return None
+
+
+def task_order(p, c):
+    """'always_before' when both events are code of one task divided by the call that ends its start, every part of
+    the consumer's position is the part before that call and every part of the provider's position is the part from
+    that call on; None otherwise. One task runs its code in program order (design.md 3.13, assumption 1), so the
+    consumer's event ends before the provider's starts, although both intervals begin at the same time. The caller
+    decides where a task may run its first part again (a restarted application)."""
+    if not isinstance(p, dict) or not isinstance(c, dict):
+        return None
+    ps = [_task_side(t) for t in p.get("parts") or []]
+    cs = [_task_side(t) for t in c.get("parts") or []]
+    if not ps or not cs or None in ps or None in cs:
+        return None
+    if {(t, s) for t, s, _ in cs} != {(cs[0][0], "before")} or {(t, s) for t, s, _ in ps} != {(cs[0][0], "after")}:
+        return None
+    if {x for _t, _s, x in cs} != {x for _t, _s, x in ps} or len({x for _t, _s, x in cs}) != 1:
+        return None
+    return "always_before"
+
+
 PART_KINDS = ((": before ", "task, before the call that ends its start"),
               (": after ", "task, from the call that ends its start on"),
               (": whole task", "task, not divided"),

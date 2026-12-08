@@ -5,10 +5,10 @@ import re
 import time
 
 from . import VERSION
-from .config import PLATFORM
+from .config import CORE, PLATFORM
 from .facts import clean_file
 from .model import Model
-from .order import compare as start_order_compare
+from .order import compare as start_order_compare, task_order
 from .util import ResdepError, read_jsonl, write_json, write_jsonl
 
 
@@ -521,6 +521,7 @@ class Inference:
                        "scope_excluded_pairs": 0,
                        "singleton_associations_dropped": 0, "side_effect_associations_dropped": 0,
                        "command_code_excluded_pairs": 0, "side_transmits_never_enabled": 0,
+                       "side_transmits_never_enabled_by_task_order": 0,
                        "side_transmits_requires_without_provider": 0}
         self.never_enabled = []
         # keys of every resource type that each call names (model scoped_by compares them)
@@ -690,7 +691,11 @@ class Inference:
         give it, and every event that provides it starts after the call ends (start-up order, design.md 3.13). Such a
         send event forms no relation and no unprovided row; it is listed in infer_run.json. A provider with an
         unresolved key or an unknown position keeps the send. With no provider event at all the send is kept and
-        counted: the model may not name how the state is set in this build."""
+        counted: the model may not name how the state is set in this build.
+        A provider of the sender's own task also starts after the call when the send is only in the part of the task
+        before the call that ends its start and the provider only in the part from that call on (order.task_order).
+        This is used only for a send whose actor is a core application: a core application is not restarted,
+        reloaded or deleted (cfe_es_apps.c:81-86), so the first part of its task runs once."""
         keep = []
         for it in self.items:
             req = (it.ev.get("transmit") or {}).get("requires") if is_side_transmit(it.ev) else None
@@ -709,10 +714,16 @@ class Inference:
                     break
                 if any(p.key is None or p.resolution == "unknown" or key is None for p in provs):
                     break
-                if any(start_order_compare(p.ev.get("start_position"), it.ev.get("start_position"))[0]
-                       != "always_before" for p in provs):
+                by = {}
+                for p in provs:
+                    pp, cp = p.ev.get("start_position"), it.ev.get("start_position")
+                    if start_order_compare(pp, cp)[0] == "always_before":
+                        by[p.id] = "start_up_order"
+                    elif it.ev.get("actor_kind") == CORE and task_order(pp, cp) == "always_before":
+                        by[p.id] = "task_order"
+                if len(by) < len(provs):
                     break
-                never.append({"state": s, "providers": sorted(p.id for p in provs)})
+                never.append({"state": s, "providers": sorted(by), "ordered_by": sorted(set(by.values()))})
             else:
                 if never:
                     self.never_enabled.append({"event": it.id, "actor": it.actor, "api": it.ev.get("api"),
@@ -722,6 +733,8 @@ class Inference:
                     continue
             keep.append(it)
         self.counts["side_transmits_never_enabled"] = len(self.never_enabled)
+        self.counts["side_transmits_never_enabled_by_task_order"] = sum(
+            1 for n in self.never_enabled if any("task_order" in st["ordered_by"] for st in n["states"]))
         self.items = keep
 
     def run(self):

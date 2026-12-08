@@ -326,21 +326,22 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["non_api_ops_ski
 
 ## 2단계 뒤 (2026-12-07)
 
-단계 2(대신 보내는 메시지, 명령 코드, 단계 5 의 전제. `docs/design.md` 3.14 절)를 넣은 도구로 세 대상을 다시 돌려 같은 행을 대조했다. 견준 것은 1단계 뒤의 출력이다. 검토 뒤 한 번 고친 도구의 출력이다(켜질 수 없는 상태에 달린 송신을 관계에서 뺌). 기록은 `records/side-effects-20261207/` 다.
+단계 2(대신 보내는 메시지, 명령 코드, 단계 5 의 전제. `docs/design.md` 3.14 절)를 넣은 도구로 세 대상을 다시 돌려 같은 행을 대조했다. 견준 것은 1단계 뒤의 출력이다. 검토 뒤 한 번 고친 도구의 출력이다(보고가 켜질 수 없는 때의 송신을 관계에서 뺌). 기록은 `records/side-effects-20261207/` 다.
 
 | 대상 | 사건 | 관계 | same_actor | unprovided |
 |---|---|---|---|---|
-| 개발 대상 | 1793 | 2147 (resource_dependency 1058, association 963, unknown 126) | 865 | 89 |
-| C1 수정 전 | 759 | 504 (resource_dependency 280, required_candidate 2, association 144, unknown 78) | 211 | 90 |
-| C1 수정 뒤 | 759 | 504 (resource_dependency 282, association 144, unknown 78) | 211 | 90 |
+| 개발 대상 | 1793 | 2129 (resource_dependency 1046, association 957, unknown 126) | 865 | 89 |
+| C1 수정 전 | 759 | 504 (resource_dependency 280, required_candidate 2, association 144, unknown 78) | 211 | 87 |
+| C1 수정 뒤 | 759 | 504 (resource_dependency 282, association 144, unknown 78) | 211 | 87 |
 
-- 기존 관계의 등급, 키, 순서 값은 세 대상 모두 바뀌지 않았다. 관계는 더해지기만 했다. 바뀐 기존 행은 개발 대상의 2 행이다(키를 모르는 SBN 수신 둘의 후보 제공자 목록 64 → 115. 3.14 절).
+- 기존 관계의 등급, 키, 순서 값은 세 대상 모두 바뀌지 않았다. 관계는 더해지기만 했다. 바뀐 기존 행은 개발 대상의 2 행이다(키를 모르는 SBN 수신 둘의 후보 제공자 목록 64 → 112. 3.14 절).
 - 더한 것(개발 대상 / C1 의 빌드마다):
   - 사건 +84 / +42: 단계 5 의 전제 20 / 10, 대신 보낸 메시지 56 / 24, trigger 8 / 8. 기존 송신 사건 82 / 41 개에 명령 코드가 붙었다.
-  - 관계 +405 / +35: 대신 보낸 메시지 297(resource_dependency 198, association 99) / 0, 단계 5 의 전제 102(24, 78) / 32(9, 23), trigger 6(1, 5) / 3(0, 3).
+  - 관계 +387 / +35: 대신 보낸 메시지 279(resource_dependency 186, association 93) / 0, 단계 5 의 전제 102(24, 78) / 32(9, 23), trigger 6(1, 5) / 3(0, 3).
   - same_actor +10 / +1: 대신 보낸 메시지 9 / 0, 단계 5 의 전제 1 / 1.
-  - unprovided +7 −2 / +30: trigger 의 제공 없는 행 7 / 8. C1 은 대신 보낸 보고 22 개도 구독자가 없어 제공 없는 행이 된다. 개발 대상의 −2 는 2062 의 수신 둘이 이제 대신 보낸 보고로 제공되는 것이다.
-- 켜질 수 없는 상태에 달려 관계에서 뺀 보고 송신: 개발 대상 4(ES, EVS 의 초기화 구독), C1 2(EVS). 이것이 없었다면 개발 대상에 관계 24 행(`always_after` 8, `always_before` 8, association 8)이 더 있었다. C1 은 제공 없는 행 2 가 더 있었다.
+  - unprovided +7 −2 / +27: trigger 의 제공 없는 행 7 / 8. C1 은 대신 보낸 보고 19 개도 구독자가 없어 제공 없는 행이 된다. 개발 대상의 −2 는 2062 의 수신 둘이 이제 대신 보낸 보고로 제공되는 것이다.
+- 켜질 수 없는 상태에 달려 관계에서 뺀 보고 송신: 개발 대상 7(ES, EVS 의 초기화 구독 4 는 기동 순서로, SB 자신의 구독 3 은 task 안의 순서로), C1 5(EVS 2, SB 3). 이것이 없었다면 개발 대상에 관계 42 행(`always_after` 14, `always_before` 14, association 14)이 더 있었다. C1 은 제공 없는 행 5 가 더 있었다.
+- 남은 코어의 보고(TBL, TIME 의 초기화 구독. C1 은 ES 도)도 실제로는 보낼 수 없다. 도구가 가르지 못한다(3.14 절의 열린 한계). 개발 대상에서 그 관계 30 행(`always_after` 10, `always_before` 10, association 10)이 남는다.
 
 | 사례 | 1단계 뒤 판정 | 2단계 뒤 판정 | 근거 행 |
 |---|---|---|---|
@@ -370,7 +371,7 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["non_api_ops_ski
 - 고리 사이: 1 의 trigger 사건과 2 의 동작 사건은 같은 동작(`sb_cmd_enable_sub_reporting`)의 두 사건이다. 2 의 `to_lab#18+also2` 와 3 의 `to_lab#18+tx0` 은 같은 호출의 두 사건이다. 이 둘은 관계 행이 아니라 이름과 호출 id 로 이어진다.
 - 명령 코드가 가른 것: SBN 의 이전 구독 요청 `sbn#56`(코드 11)과 SCH_LAB 의 SB HK 요청(6155, 코드 0)은 보고 켜기·끄기의 trigger 와 관계를 만들지 않는다. 코드가 없었다면 resource_dependency 가 되었을 쌍이다.
 - 구독 맞춤의 뒤 절반은 아직 없다. SBN 의 이전 구독 요청 `sbn#56`(6158, 코드 11, `sbn_subs.c:54-55`)을 받은 SB task 는 2061 을 보낸다(`CFE_SB_SendPrevSubsCmd`, `cfe_sb_task.c:1137`, `1188`). 이 명령이 일으키는 동작은 모델에 없다(`sb.yaml` 의 주석, 3.14 절 "하지 않은 것"). 그래서 `sbn#56` 은 어느 행과도 이어지지 않는다. 판정 "찾음"은 사례의 원인인 앞 절반(보고 켜기 → 구독 안의 보고 → 수신)에 대한 것이다.
-- 검토 뒤 고침의 영향: 켜질 수 없는 상태에 달린 보고(ES, EVS 의 초기화 구독)를 관계에서 뺐다. E02 의 고리는 바뀌지 않았다. `to_lab#18+tx0` 은 시작 스크립트의 앱이고 켜기 동작(위치 21 부터, 끝 없음)이 그 앞에서 돌 수 있다(`may_run_before`).
+- 검토 뒤 고침의 영향: 켜질 수 없는 상태에 달린 보고(ES, EVS 의 초기화 구독, SB 자신의 구독)를 관계에서 뺐다. E02 의 고리는 바뀌지 않았다. `to_lab#18+tx0` 은 시작 스크립트의 앱이고 켜기 동작(위치 21 부터, 끝 없음)이 그 앞에서 돌 수 있다(`may_run_before`).
 - 같은 꼴의 보고 송신은 개발 대상에서 56 곳이다. 2062 를 구독하거나 받는 DS 와도 이어진다(`ds#23/k11` → `to_lab#18+tx0` 등).
 - 0단계의 까닭 (아)(명령 코드), (라)(보고 송신의 행위자 없음)가 채워졌다.
 
@@ -389,14 +390,14 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["non_api_ops_ski
 | 대상 | 파일 | sha256 |
 |---|---|---|
 | dev | events.jsonl | `14ef99daae5de6decc15035422918593113b20b4db443ed0c0b4ca813e4480e6` |
-| dev | relations.jsonl | `9eb6ab269d9124bb788d894c94a5aae63b170587adb56b6852f2c25f4b40fc00` |
-| dev | same_actor.jsonl | `96c4468f9bba5ef7373169d887bea158b760e8020d21d7d76c23be26337a7f7a` |
+| dev | relations.jsonl | `2d22afa7966ed07700481e57b96b6127949c6ffefccc5ea8c9c9f6daec07915a` |
+| dev | same_actor.jsonl | `62a8678edde39f07d7e4ec11f99ba2fc0660cd3478615c5f75fbaf1b3522c25e` |
 | dev | unprovided.jsonl | `4d977599eaa42c242b515cd72e2e9973d65bbd1cd425cfd97276be38016bd167` |
 | c1-pre | events.jsonl | `6350bc677bafca32a939540955cbbda5c088bed9d95c040fa1bac7762c0ce06f` |
 | c1-pre | relations.jsonl | `b33caaedbdae6663694c8d36d7006b9e48100168f3f56f55e1c71583353c40b7` |
 | c1-pre | same_actor.jsonl | `61442a4c5938151eeaa2f02d05e9d4acae934b2a5bf652380a35f73f6df2fcc6` |
-| c1-pre | unprovided.jsonl | `ffeccb7ceefb71d4cba9c481048508451eda37ae0cb5d8dab01b5ebebb1bb41c` |
+| c1-pre | unprovided.jsonl | `45cb3ea255769da38ae747992bbb3a54762d56cd8e40373f4df5c3ed97c779fc` |
 | c1-post | events.jsonl | `77fd8fded17f775b30600a2afe323f9363db0a421f9e6848008b2a83b915b081` |
 | c1-post | relations.jsonl | `c9c17bdf04cc97d8658dcefafaf95e9997654ac56e8cc1478e319bb8d6ffe5f4` |
 | c1-post | same_actor.jsonl | `f33424abac34f50ee1de94ab57bdefee2659b93f2c2fc499a0f8d6e857d27557` |
-| c1-post | unprovided.jsonl | `cb312d526729099f3ac4f50a0babe4f58658a5ad4533ba1f9638cde6c2f53d99` |
+| c1-post | unprovided.jsonl | `f310ee41601fae2c3d317709c968082eafea77594f9bc710216427208ace9833` |

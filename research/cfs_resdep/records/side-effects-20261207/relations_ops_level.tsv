@@ -36,7 +36,7 @@ register>bind	30	0	0	0	30
 register>receive	28	0	0	0	28
 register>register	29	0	0	0	29
 register>remove	28	0	0	0	28
-register>send	0	177	0	0	177
+register>send	0	171	0	0	171
 remove>bind	10	0	0	0	10
 remove>control	6	0	0	0	6
 remove>create	28	0	0	0	28
@@ -44,11 +44,11 @@ remove>query	19	0	0	0	19
 remove>receive	27	0	0	0	27
 remove>register	28	0	0	0	28
 remove>remove	37	0	0	0	37
-remove>send	66	0	0	0	66
+remove>send	63	0	0	0	63
 remove>use	28	0	0	0	28
 send>bind	1	0	0	0	1
-send>receive	0	176	0	0	176
-send>remove	85	0	0	0	85
+send>receive	0	170	0	0	170
+send>remove	82	0	0	0	82
 send>send	1	0	0	0	1
 update>control	0	10	0	0	10
 update>create	24	0	0	0	24
@@ -57,4 +57,4 @@ update>remove	0	5	0	0	5
 update>use	0	571	0	0	571
 use>query	1	0	0	0	1
 use>use	20	0	0	0	20
-total	963	1058	0	126	2147
+total	957	1046	0	126	2129

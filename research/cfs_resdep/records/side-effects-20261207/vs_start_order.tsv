@@ -1,0 +1,45 @@
+target	file	change	group	count
+dev	events	added	side_transmit	56
+dev	events	added	step_pre	20
+dev	events	added	trigger	8
+dev	events	removed	-	0
+dev	events	changed	resource.command_code	82
+dev	relations	added	side_transmit association	93
+dev	relations	added	side_transmit resource_dependency always_after	10
+dev	relations	added	side_transmit resource_dependency always_before	10
+dev	relations	added	side_transmit resource_dependency may_run_before	166
+dev	relations	added	step_pre association	78
+dev	relations	added	step_pre resource_dependency always_after	4
+dev	relations	added	step_pre resource_dependency may_run_before	20
+dev	relations	added	trigger association	5
+dev	relations	added	trigger resource_dependency may_run_before	1
+dev	relations	changed	candidate_providers,checks.candidate_providers,checks.candidate_providers_off	2
+dev	same_actor	added	side_transmit resource_dependency may_run_before	9
+dev	same_actor	added	step_pre resource_dependency always_after	1
+dev	unprovided	added	trigger no_provider published	7
+dev	unprovided	removed	providers_without_actor ds#31+also0/k11	1
+dev	unprovided	removed	providers_without_actor sbn#57+also0/k1	1
+c1-pre	events	added	side_transmit	24
+c1-pre	events	added	step_pre	10
+c1-pre	events	added	trigger	8
+c1-pre	events	removed	-	0
+c1-pre	events	changed	resource.command_code	41
+c1-pre	relations	added	step_pre association	23
+c1-pre	relations	added	step_pre resource_dependency always_after	4
+c1-pre	relations	added	step_pre resource_dependency may_run_before	5
+c1-pre	relations	added	trigger association	3
+c1-pre	same_actor	added	step_pre resource_dependency always_after	1
+c1-pre	unprovided	added	side_transmit no_provider subscribed	19
+c1-pre	unprovided	added	trigger no_provider published	8
+c1-post	events	added	side_transmit	24
+c1-post	events	added	step_pre	10
+c1-post	events	added	trigger	8
+c1-post	events	removed	-	0
+c1-post	events	changed	resource.command_code	41
+c1-post	relations	added	step_pre association	23
+c1-post	relations	added	step_pre resource_dependency always_after	4
+c1-post	relations	added	step_pre resource_dependency may_run_before	5
+c1-post	relations	added	trigger association	3
+c1-post	same_actor	added	step_pre resource_dependency always_after	1
+c1-post	unprovided	added	side_transmit no_provider subscribed	19
+c1-post	unprovided	added	trigger no_provider published	8

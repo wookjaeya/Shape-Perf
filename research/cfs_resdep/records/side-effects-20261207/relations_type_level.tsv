@@ -11,8 +11,8 @@ osal_task	5	5	0	5	15
 osal_timebase	4	4	0	3	11
 osal_timer	0	0	0	2	2
 sb_pipe	0	0	0	6	6
-sb_route	597	353	0	16	966
+sb_route	591	341	0	16	948
 sb_service	0	409	0	0	409
 table	0	0	0	24	24
 tbl_service	0	182	0	0	182
-total	963	1058	0	126	2147
+total	957	1046	0	126	2129

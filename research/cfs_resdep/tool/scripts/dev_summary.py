@@ -124,6 +124,8 @@ def stage2_counts(ev, rel, run, infer_counts):
                                                if k not in ("by_transmitting_function",)}
     out["side_effect_transmit"]["associations_dropped"] = infer_counts.get("side_effect_associations_dropped")
     out["side_effect_transmit"]["never_enabled"] = infer_counts.get("side_transmits_never_enabled")
+    out["side_effect_transmit"]["never_enabled_by_task_order"] = infer_counts.get(
+        "side_transmits_never_enabled_by_task_order")
     out["side_effect_transmit"]["requires_without_provider"] = infer_counts.get(
         "side_transmits_requires_without_provider")
     out["command_codes"] = dict(run.get("command_codes") or {},

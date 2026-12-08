@@ -174,8 +174,8 @@
   "on_relations": {
    "both_sides_on": 0,
    "one_side_on_no_provider_event": 3,
-   "one_side_on_other_without_configuration_guards": 360,
-   "total": 363
+   "one_side_on_other_without_configuration_guards": 354,
+   "total": 357
   },
   "relations_by_deciding_module": {
    "off": {
@@ -184,7 +184,7 @@
     "lc": 9
    },
    "on": {
-    "ds": 262,
+    "ds": 256,
     "hs": 5,
     "sbn": 5,
     "sch_lab": 91
@@ -200,13 +200,13 @@
    {
     "consumer": "ungated",
     "provider": "ungated",
-    "relations": 1340,
+    "relations": 1328,
     "status": "ungated"
    },
    {
     "consumer": "ungated",
     "provider": "on",
-    "relations": 280,
+    "relations": 274,
     "status": "on"
    },
    {
@@ -266,10 +266,10 @@
   ],
   "relations_by_status": {
    "off": 322,
-   "on": 363,
+   "on": 357,
    "some": 2,
    "undecided": 2,
-   "ungated": 1458
+   "ungated": 1446
   },
   "relations_status_level_layer": {
    "off": {
@@ -288,11 +288,11 @@
    "on": {
     "association": {
      "app-app": 198,
-     "core-app": 47
+     "core-app": 44
     },
     "resource_dependency": {
      "app-app": 75,
-     "core-app": 40
+     "core-app": 37
     },
     "unknown": {
      "None": 3
@@ -311,12 +311,12 @@
    "ungated": {
     "association": {
      "app-app": 274,
-     "core-app": 149,
+     "core-app": 146,
      "core-core": 44
     },
     "resource_dependency": {
      "app-app": 171,
-     "core-app": 605,
+     "core-app": 596,
      "core-core": 91,
      "other": 6
     },
@@ -354,8 +354,8 @@
  },
  "baselines_compared_tool_relations": {
   "by_level": {
-   "association": 963,
-   "resource_dependency": 1058
+   "association": 957,
+   "resource_dependency": 1046
   },
   "by_type": {
    "es_app": 428,
@@ -363,14 +363,14 @@
    "osal_mutex": 6,
    "osal_task": 10,
    "osal_timebase": 8,
-   "sb_route": 950,
+   "sb_route": 932,
    "sb_service": 409,
    "tbl_service": 182
   },
   "left_out": {
    "no_provider_or_consumer": 126
   },
-  "relations": 2021
+  "relations": 2003
  },
  "events": {
   "by_layer": {
@@ -447,32 +447,32 @@
   },
   "failed": [],
   "modules": 77,
-  "wall_seconds": 1.85
+  "wall_seconds": 2.98
  },
  "relations": {
   "actor_pairs_with_dependency": 197,
   "by_level": {
-   "association": 963,
-   "resource_dependency": 1058,
+   "association": 957,
+   "resource_dependency": 1046,
    "unknown": 126
   },
   "not_required_because": {
-   "consumer_called_again": 378,
-   "consumer_callers_not_seen": 165,
-   "consumer_retries": 243,
-   "consumer_tests_unmet_code": 132,
+   "consumer_called_again": 375,
+   "consumer_callers_not_seen": 159,
+   "consumer_retries": 240,
+   "consumer_tests_unmet_code": 126,
    "initial_state_satisfies": 70,
-   "ordered_by_start_up": 603,
-   "other_providers": 227,
+   "ordered_by_start_up": 597,
+   "other_providers": 215,
    "provider_runs_before_consumer": 6,
    "provider_starts_consumer": 15,
-   "unmet_pre_tolerated": 797
+   "unmet_pre_tolerated": 791
   },
-  "total": 2147,
-  "with_removals": 419
+  "total": 2129,
+  "with_removals": 407
  },
  "same_actor": {
-  "association": 3371,
+  "association": 3368,
   "required_candidate": 215,
   "resource_dependency": 650
  },
@@ -557,7 +557,7 @@
    "writes_after_the_send_left_out": 1
   },
   "side_effect_transmit": {
-   "associations_dropped": 1259,
+   "associations_dropped": 1112,
    "coverage": {
     "address_taken_functions_reaching_transmits": [
      "CFE_ES_ModSrcVerCallback",
@@ -696,7 +696,8 @@
     ]
    },
    "events": 56,
-   "never_enabled": 4,
+   "never_enabled": 7,
+   "never_enabled_by_task_order": 3,
    "pass4": {
     "calls_with_side_effect_transmits": 56,
     "events": 56,
@@ -707,10 +708,10 @@
     "side_effects_not_reached": 0,
     "side_effects_without_transmit_call": 0
    },
-   "relations": 297,
+   "relations": 279,
    "relations_by_level": {
-    "association": 99,
-    "resource_dependency": 198
+    "association": 93,
+    "resource_dependency": 186
    },
    "requires_without_provider": 0
   },
@@ -806,16 +807,16 @@
     "partly (instances hold: False)": 3,
     "partly (instances hold: True)": 11
    },
-   "ordered_by_start_up": 603,
+   "ordered_by_start_up": 597,
    "ordered_by_start_up_only_reason": 0,
    "relations": {
     "always_after": {
-     "resource_dependency core-app": 557,
+     "resource_dependency core-app": 551,
      "resource_dependency core-core": 40,
      "resource_dependency other": 6
     },
     "always_before": {
-     "resource_dependency core-app": 16,
+     "resource_dependency core-app": 10,
      "resource_dependency core-core": 16
     },
     "may_run_before": {
@@ -856,12 +857,12 @@
   },
   "resdep": {
    "detail": null,
-   "executed": 314,
+   "executed": 317,
    "result": "ok",
    "skipped": 0
   },
   "total": {
-   "executed": 428,
+   "executed": 431,
    "skipped": 1
   }
  },
@@ -886,12 +887,12 @@
  "unresolved_keys": 188,
  "variant_follow_resolved_indirect_calls": {
   "by_level": {
-   "association": 1012,
-   "resource_dependency": 1078,
+   "association": 1006,
+   "resource_dependency": 1066,
    "unknown": 125
   },
   "events": 1798,
-  "relations": 2215,
+  "relations": 2197,
   "without_actor": 116
  }
 }

@@ -291,7 +291,8 @@ class NeverEnabledTest(unittest.TestCase):
     def test_a_send_before_every_provider_of_the_state_is_not_made(self):
         inf = self.infer({"from": 5, "to": None})
         self.assertEqual([(n["event"], n["states"]) for n in inf.never_enabled],
-                         [("early#sub+tx0", [{"state": "sub_reporting", "providers": ["model:enable_reporting"]}])])
+                         [("early#sub+tx0", [{"state": "sub_reporting", "providers": ["model:enable_reporting"],
+                                              "ordered_by": ["start_up_order"]}])])
         self.assertEqual(inf.counts["side_transmits_never_enabled"], 1)
         self.assertNotIn(("early#sub+tx0", "lis#recv+also0"), self.pairs(inf))
         self.assertIn(("late#sub+tx0", "lis#recv+also0"), self.pairs(inf))
@@ -312,6 +313,63 @@ class NeverEnabledTest(unittest.TestCase):
         self.assertEqual(inf.never_enabled, [])
         self.assertEqual(inf.counts["side_transmits_requires_without_provider"], 2)
         self.assertIn(("early#sub+tx0", "lis#recv+also0"), self.pairs(inf))
+
+
+SPLIT = "WaitForSystemState at sb_task.c:93"
+
+
+class TaskOrderTest(unittest.TestCase):
+    """The service's own task: its send in the part before the call that ends the task's start and the provider of
+    the required state in the part from that call on. Both intervals begin at the same time, but one task runs in
+    program order (order.task_order); a core application does not run its first part again (cfe_es_apps.c:81-86)."""
+
+    def infer(self, kind, send_parts, op_parts):
+        from resdep.infer import Inference
+        d = tempfile.mkdtemp()
+        text = MODEL.replace('    states: [sub_reporting]\n    initial_state: {instances: [], evidence: ["sb.c:1"]}\n',
+                             '    states: [sub_reporting]\n    initial_state: {instances: [], evidence: ["sb.c:1"]}\n'
+                             + ENABLE_OP)
+        with open(os.path.join(d, "m.yaml"), "w") as fh:
+            fh.write(text)
+        model = Model.load(d, strict=False)
+        route = {"type": "sb_route", "key": str(REPORT_MID), "resolution": "must"}
+        req = {"resource": "sb_service", "key": "CFE_SB", "states": ["sub_reporting"]}
+        events = [{"id": "own#sub+tx0", "call": "own#sub", "actor": "CFE_SB", "actor_kind": kind, "api": "SUB",
+                   "effect": "side_effects[0]", "op": "send", "resource": dict(route), "tasks": ["CFE_SB:main"],
+                   "transmit": {"message": "report", "sent_in": "SendReport", "requires": req},
+                   "start_position": {"from": 5, "to": 5, "parts": send_parts}},
+                  {"id": "lis#recv+also0", "call": "lis#recv", "actor": "LIS", "api": "CFE_SB_ReceiveBuffer",
+                   "effect": "also[0]", "op": "receive", "resource": dict(route), "tasks": ["LIS:main"],
+                   "start_position": {"from": 9, "to": None, "parts": ["LIS:main: whole task"]}},
+                  {"id": "model:enable_reporting", "call": None, "actor": "CFE_SB", "actor_kind": kind,
+                   "non_api_op": "enable_reporting", "op": "control", "tasks": ["CFE_SB:main"],
+                   "resource": {"type": "sb_service", "key": "CFE_SB", "resolution": "must"},
+                   "start_position": {"from": 5, "to": None, "parts": op_parts}}]
+        return Inference(model, events).run()
+
+    def test_a_send_before_the_split_of_a_core_task_is_not_made(self):
+        inf = self.infer("core", [f"CFE_SB:main: before {SPLIT}"], [f"CFE_SB:main: after {SPLIT}"])
+        self.assertEqual([(n["event"], n["states"]) for n in inf.never_enabled],
+                         [("own#sub+tx0", [{"state": "sub_reporting", "providers": ["model:enable_reporting"],
+                                            "ordered_by": ["task_order"]}])])
+        self.assertEqual(inf.counts["side_transmits_never_enabled_by_task_order"], 1)
+        self.assertNotIn(("own#sub+tx0", "lis#recv+also0"), {(r["provider"], r["consumer"]) for r in inf.relations})
+
+    def test_an_application_task_keeps_the_send(self):
+        # an application can be restarted: the first part of its task may run again after the provider
+        inf = self.infer("app", [f"CFE_SB:main: before {SPLIT}"], [f"CFE_SB:main: after {SPLIT}"])
+        self.assertEqual(inf.never_enabled, [])
+
+    def test_other_parts_keep_the_send(self):
+        for send, op in (([f"CFE_SB:main: before {SPLIT}", f"CFE_SB:main: after {SPLIT}"],
+                          [f"CFE_SB:main: after {SPLIT}"]),
+                         ([f"CFE_SB:main: before {SPLIT}"], ["CFE_SB:main: whole task"]),
+                         ([f"CFE_SB:main: before {SPLIT}"], [f"CFE_SB:other: after {SPLIT}"]),
+                         ([f"CFE_SB:main: before {SPLIT}"], ["CFE_SB:main: after WaitForSystemState at sb.c:7"]),
+                         ([f"CFE_SB:main: after {SPLIT}"], [f"CFE_SB:main: after {SPLIT}"])):
+            inf = self.infer("core", send, op)
+            self.assertEqual(inf.never_enabled, [], (send, op))
+            self.assertIn(("own#sub+tx0", "lis#recv+also0"), {(r["provider"], r["consumer"]) for r in inf.relations})
 
 
 class CoverageTest(unittest.TestCase):

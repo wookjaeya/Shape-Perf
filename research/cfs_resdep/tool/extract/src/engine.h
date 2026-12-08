@@ -527,6 +527,14 @@ public:
   std::vector<AvFlow> avFlows;
   static void paramLeaves(const AV &a, std::set<std::pair<std::string, unsigned>> &out);
   bool counting = false;
+  // the depth cuts met while a recorded call is rendered (design.md 3.14): counted here, apart from bound_hits,
+  // because nothing else is counted for those calls (params.recorded_call_cuts)
+  std::map<std::string, uint64_t> recordedCallCuts;
+  // the same for the guards of calls of functions of the module and for the guards of the stores that guard
+  // operands read (design.md 3.10, params.call_guard_cuts and params.store_guard_cuts)
+  std::map<std::string, uint64_t> callGuardCuts;
+  std::map<std::string, uint64_t> storeGuardCuts;
+  std::map<std::string, uint64_t> *cutSink = nullptr;
   bool renderVars = true;
   // Stores listed as writers inside guard operands (render.cpp gives them "sid").
   bool collectStores = false;

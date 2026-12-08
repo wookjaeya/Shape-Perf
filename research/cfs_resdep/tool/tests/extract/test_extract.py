@@ -452,6 +452,26 @@ class ToolTests(unittest.TestCase):
                     c.pop(k, None)
         self.assertEqual(d, p)
 
+    def test_depth_cuts_outside_api_calls_are_counted(self):
+        # design.md 3.10, 3.14, 8: bound_hits counts the depth cuts of the API calls and the globals. The cuts met in
+        # the arguments and guards of recorded calls, in the guards of calls of functions of the module and in the
+        # guards of the stores those guards read are counted apart (recorded_call_cuts, call_guard_cuts,
+        # store_guard_cuts). zg_fcncode_chain passes values down chains of three wrappers.
+        full = build_facts("zg_fcncode_chain.c", "zg", ["--max-depth", "8", "--guard-depth", "8"], tag="-full")
+        names = ("recorded_call_cuts", "call_guard_cuts", "store_guard_cuts")
+        for n in names:
+            self.assertEqual(full["params"][n], {b: 0 for b in BOUNDS}, n)
+        cut = build_facts("zg_fcncode_chain.c", "zg", ["--max-depth", "2", "--guard-depth", "1"], tag="-cut")
+        check_facts(cut, "zg")
+        rec = [c for c in cut["calls"] if c["callee"] == "CFE_MSG_SetFcnCode"]
+        other = [c.get("guards") for c in cut["calls"] if c["callee"] != "CFE_MSG_SetFcnCode"]
+        for n, part in zip(names, (rec, other, cut["stores"])):
+            for b in BOUNDS:
+                self.assertEqual(cut["params"][n][b], json.dumps(part).count(f'"cut": "{b}"'), f"{n} {b}")
+            self.assertGreater(sum(cut["params"][n].values()), 0, n)
+        # bound_hits is not changed by them: this module makes no API call
+        self.assertEqual(cut["params"]["bound_hits"], {b: 0 for b in BOUNDS})
+
     def test_same_input_same_bytes(self):
         build_facts("f_table_ptr_loop.c", "det", tag="-1")
         build_facts("f_table_ptr_loop.c", "det", tag="-2")

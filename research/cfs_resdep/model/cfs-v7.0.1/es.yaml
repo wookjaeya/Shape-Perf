@@ -509,6 +509,10 @@ resource_types:
         - "cfe/modules/es/fsw/src/cfe_es_cds.c:104-133"
         - "cfe/modules/es/fsw/src/cfe_es_cds.c:790-832"
     non_api_ops:
+      # No trigger_message (docs/design.md 3.14): both commands are readable (CFE_ES_CMD_MID with code 21,
+      # cfe_es_dispatch.c:234, default_cfe_es_fcncode_values.h:59; CFE_TBL_CMD_MID with code 8,
+      # cfe_tbl_dispatch.c:112-116, default_cfe_tbl_fcncode_values.h:47), but the operation has two actors and a
+      # trigger_message names one message of one service task. No application of the three builds sends either.
       es_cmd_delete_cds:
         what: deletion of a block by ground command
         actor: "CFE_ES (blocks of applications) or CFE_TBL (blocks of critical tables)"

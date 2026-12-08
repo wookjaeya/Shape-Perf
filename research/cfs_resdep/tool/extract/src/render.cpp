@@ -252,8 +252,12 @@ void Engine::putSrc(std::string &o, const Src &s) {
 }
 
 void Engine::putAV(std::string &o, const AV &a) {
-  if (counting && !a.cut.empty())
-    ++cutCount[a.cut];
+  if (!a.cut.empty()) {
+    if (counting)
+      ++cutCount[a.cut];
+    else if (cutSink)
+      ++(*cutSink)[a.cut];
+  }
   switch (a.k) {
   case AV::Int: {
     o += "{\"k\":\"int\",\"v\":" + std::to_string(a.v) + ",\"bits\":" + std::to_string(a.bits);
@@ -380,11 +384,14 @@ const std::string &Engine::avKey(const AVp &a) const {
   if (a->keyCache.empty()) {
     Engine *self = const_cast<Engine *>(this);
     bool saved = self->counting, savedV = self->renderVars;
+    auto *savedSink = self->cutSink;
     self->counting = false;
+    self->cutSink = nullptr;
     self->renderVars = true;
     std::string k;
     self->putAV(k, *a);
     self->counting = saved;
+    self->cutSink = savedSink;
     self->renderVars = savedV;
     a->keyCache = std::move(k);
   }
@@ -397,11 +404,14 @@ const std::string &Engine::avKey0(const AVp &a) const {
   if (a->keyCache0.empty()) {
     Engine *self = const_cast<Engine *>(this);
     bool saved = self->counting, savedV = self->renderVars;
+    auto *savedSink = self->cutSink;
     self->counting = false;
+    self->cutSink = nullptr;
     self->renderVars = false;
     std::string k;
     self->putAV(k, *a);
     self->counting = saved;
+    self->cutSink = savedSink;
     self->renderVars = savedV;
     a->keyCache0 = std::move(k);
   }

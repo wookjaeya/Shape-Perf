@@ -88,7 +88,7 @@ python3 model/cfs-v7.0.1/check_model.py model/cfs-v7.0.1 <번들 뿌리>
 - 상태 코드의 값이 헤더와 같은지 본다. `--fix-codes` 를 주면 `codes` 를 헤더에서 다시 만든다.
 - 찍기 함수마다 `format` 이 0 이상의 정수이고, 인용한 헤더 줄에 그 원형과 `OS_PRINTF(format + 1, format + 2)` 가 있고, 인용한 `.c` 범위에 그 함수의 정의가 있는지 본다.
 - 기동 순서의 필드: `sequence` 의 동작 이름과 `order_from`, 단계의 키와 근거, `start_order` 의 값, `holds_from` 의 동작과 단계, `if_arg` 의 꼴, `performed_in` 함수의 정의가 인용한 `.c` 범위에 있는지.
-- 3.14 절의 필드: `sent_in` 함수와 `transmits_not_modelled` 함수의 정의가 인용한 `.c` 범위에 있는지, `transmits_not_made` 의 함수가 인용한 줄에 나오는지, `requires` 와 `trigger` 와 단계 `pre` 의 상태가 선언된 것인지, `command_code` 의 함수마다 인자 번호와 정의가 든 근거가 있는지, `trigger_message` 의 두 칸이 `{macro: M}` 인지.
+- 3.14 절의 필드: `sent_in` 함수와 `transmits_not_modelled` 함수의 정의가 인용한 `.c` 범위에 있는지, `transmits_not_made` 의 함수가 인용한 줄에 나오는지, `requires` 와 `trigger` 와 단계 `pre` 의 상태가 선언된 것인지, `command_code` 의 함수마다 인자 번호와 정의가 든 근거가 있는지, `trigger_message` 의 두 칸이 `{macro: M}` 인지. 그 매크로 이름이 인용한 줄(그 칸의 `evidence` 또는 동작의 `evidence`)에 나오는지는 모든 필드에 대한 일반 검사(`check_named_in_evidence`)가 본다. 틀린 매크로를 넣으면 "is not in the cited lines" 로 걸린다(2단계 검토에서 확인).
 
 ## v0 에 없는 것
 
@@ -96,4 +96,6 @@ python3 model/cfs-v7.0.1/check_model.py model/cfs-v7.0.1 <번들 뿌리>
 - 이벤트 송신이 Software Bus 로 나가는 경로. 지금은 이벤트의 이름과, 넣지 않았다는 기록(`evs.yaml` 의 `transmits_not_modelled`)만 있다.
 - 서비스 task 가 앱 대신 보내는 메시지(TBL 의 알림 메시지. API 호출 안이 아니라 TBL task 의 명령 처리에서 보낸다).
 - 단계 4(앱 기록이 모두 LATE_INIT)의 전제. `es_app` 에 LATE_INIT 상태가 없다.
+- SB 의 "이전 구독 보내기" 명령(SB task 가 2061 을 보낸다)과 TIME task 를 세마포어로 깨워 보내게 하는 두 API(`CFE_TIME_ExternalTone`, `CFE_TIME_Local1HzISR`). 호출 안의 송신이 아니다. `sb.yaml`, `time.yaml` 의 주석에 근거 줄과 함께 적었다.
+- `es_cmd_delete_cds` 의 `trigger_message`. 두 서비스의 명령이라 하나로 적지 못한다. `es.yaml` 의 주석에 두 명령의 근거 줄을 적었다.
 - 모델에 든 서비스의 나머지 API 가운데 대상 구성의 앱이 부르는 것: `CFE_SB_AllocateMessageBuffer`, `CFE_SB_SetPipeOpts`, `CFE_TBL_DumpToBuffer`, `CFE_ES_GetTaskInfo`, `OS_TaskInstallDeleteHandler` 등.

@@ -1,0 +1,70 @@
+actors	type	key	rows	states	directions	statuses
+CF, DS	sb_route	2062	2	published, subscribed	CF>DS, DS>CF	on 1, ungated 1
+CF, SBN	sb_route	2062	2	published, subscribed	CF>SBN, SBN>CF	ungated 2
+CF, SCH_LAB	sb_route	6324	2	published, subscribed	CF>SCH_LAB, SCH_LAB>CF	on 2
+CF, SCH_LAB	sb_route	6325	2	published, subscribed	CF>SCH_LAB, SCH_LAB>CF	on 2
+CF, TO_LAB	sb_route	2224	2	published, subscribed	CF>TO_LAB, TO_LAB>CF	ungated 2
+CF, TO_LAB	sb_route	2227	2	published, subscribed	CF>TO_LAB, TO_LAB>CF	ungated 2
+CF, TO_LAB	sb_route	2242	2	published, subscribed	CF>TO_LAB, TO_LAB>CF	ungated 2
+CF, TO_LAB	sb_route	2243	2	published, subscribed	CF>TO_LAB, TO_LAB>CF	ungated 2
+CI_LAB, DS	sb_route	2062	6	published, subscribed	CI_LAB>DS, DS>CI_LAB	on 3, ungated 3
+CI_LAB, SBN	sb_route	2062	6	published, subscribed	CI_LAB>SBN, SBN>CI_LAB	ungated 6
+CI_LAB, SCH_LAB	sb_route	6277	2	published, subscribed	CI_LAB>SCH_LAB, SCH_LAB>CI_LAB	on 2
+CI_LAB, TO_LAB	sb_route	2180	2	published, subscribed	CI_LAB>TO_LAB, TO_LAB>CI_LAB	ungated 2
+CS, DS	sb_route	2062	6	published, subscribed	CS>DS, DS>CS	on 3, ungated 3
+CS, SBN	sb_route	2062	6	published, subscribed	CS>SBN, SBN>CS	ungated 6
+CS, SCH_LAB	sb_route	6304	2	published, subscribed	CS>SCH_LAB, SCH_LAB>CS	on 2
+CS, SCH_LAB	sb_route	6305	2	published, subscribed	CS>SCH_LAB, SCH_LAB>CS	on 2
+CS, TO_LAB	sb_route	2212	2	published, subscribed	CS>TO_LAB, TO_LAB>CS	ungated 2
+DS, FM	sb_route	2062	4	published, subscribed	DS>FM, FM>DS	on 2, ungated 2
+DS, HK	sb_route	2062	8	published, subscribed	DS>HK, HK>DS	on 4, ungated 4
+DS, HS	sb_route	2062	14	published, subscribed	DS>HS, HS>DS	on 7, ungated 7
+DS, LC	sb_route	2062	8	published, subscribed	DS>LC, LC>DS	off 2, on 3, ungated 3
+DS, MD	sb_route	2062	6	published, subscribed	DS>MD, MD>DS	on 3, ungated 3
+DS, MM	sb_route	2062	4	published, subscribed	DS>MM, MM>DS	on 2, ungated 2
+DS, SAMPLE_APP	sb_route	2062	4	published, subscribed	DS>SAMPLE_APP, SAMPLE_APP>DS	on 2, ungated 2
+DS, SBN	sb_route	2062	10	published, subscribed	DS>SBN, SBN>DS	on 3, ungated 7
+DS, SC	sb_route	2062	6	published, subscribed	DS>SC, SC>DS	on 3, ungated 3
+DS, SCH_LAB	sb_route	2062	2	published, subscribed	DS>SCH_LAB, SCH_LAB>DS	on 1, ungated 1
+DS, SCH_LAB	sb_route	6332	2	published, subscribed	DS>SCH_LAB, SCH_LAB>DS	on 2
+DS, TO_LAB	sb_route	2062	8	published, subscribed	DS>TO_LAB, TO_LAB>DS	on 4, ungated 4
+DS, TO_LAB	sb_route	2232	2	published, subscribed	DS>TO_LAB, TO_LAB>DS	ungated 2
+FM, SBN	sb_route	2062	4	published, subscribed	FM>SBN, SBN>FM	ungated 4
+FM, SCH_LAB	sb_route	6285	2	published, subscribed	FM>SCH_LAB, SCH_LAB>FM	on 2
+FM, TO_LAB	sb_route	2186	2	published, subscribed	FM>TO_LAB, TO_LAB>FM	ungated 2
+FM, TO_LAB	sb_route	2187	2	published, subscribed	FM>TO_LAB, TO_LAB>FM	ungated 2
+FM, TO_LAB	sb_route	2188	2	published, subscribed	FM>TO_LAB, TO_LAB>FM	ungated 2
+FM, TO_LAB	sb_route	2189	2	published, subscribed	FM>TO_LAB, TO_LAB>FM	ungated 2
+FM, TO_LAB	sb_route	2190	2	published, subscribed	FM>TO_LAB, TO_LAB>FM	ungated 2
+HK, SBN	sb_route	2062	8	published, subscribed	HK>SBN, SBN>HK	ungated 8
+HK, SCH_LAB	sb_route	6299	2	published, subscribed	HK>SCH_LAB, SCH_LAB>HK	on 2
+HK, TO_LAB	sb_route	2203	2	published, subscribed	HK>TO_LAB, TO_LAB>HK	ungated 2
+HS, SBN	sb_route	2062	14	published, subscribed	HS>SBN, SBN>HS	ungated 14
+HS, SCH_LAB	sb_route	6319	2	published, subscribed	HS>SCH_LAB, SCH_LAB>HS	on 2
+HS, TO_LAB	sb_route	2221	2	published, subscribed	HS>TO_LAB, TO_LAB>HS	ungated 2
+LC, SBN	sb_route	2062	8	published, subscribed	LC>SBN, SBN>LC	off 2, ungated 6
+LC, SC	sb_route	6313	2	published, subscribed	LC>SC, SC>LC	ungated 2
+LC, SCH_LAB	sb_route	6309	2	published, subscribed	LC>SCH_LAB, SCH_LAB>LC	on 2
+LC, TO_LAB	sb_route	2215	2	published, subscribed	LC>TO_LAB, TO_LAB>LC	ungated 2
+MD, SBN	sb_route	2062	6	published, subscribed	MD>SBN, SBN>MD	ungated 6
+MD, SCH_LAB	sb_route	6289	2	published, subscribed	MD>SCH_LAB, SCH_LAB>MD	on 2
+MD, TO_LAB	sb_route	2192	2	published, subscribed	MD>TO_LAB, TO_LAB>MD	ungated 2
+MM, SBN	sb_route	2062	4	published, subscribed	MM>SBN, SBN>MM	ungated 4
+MM, SCH_LAB	sb_route	6281	2	published, subscribed	MM>SCH_LAB, SCH_LAB>MM	on 2
+MM, TO_LAB	sb_route	2183	2	published, subscribed	MM>TO_LAB, TO_LAB>MM	ungated 2
+SAMPLE_APP, SBN	sb_route	2062	4	published, subscribed	SAMPLE_APP>SBN, SBN>SAMPLE_APP	ungated 4
+SAMPLE_APP, SCH_LAB	sb_route	6275	2	published, subscribed	SAMPLE_APP>SCH_LAB, SCH_LAB>SAMPLE_APP	on 2
+SAMPLE_APP, TO_LAB	sb_route	2179	2	published, subscribed	SAMPLE_APP>TO_LAB, TO_LAB>SAMPLE_APP	ungated 2
+SBN, SC	sb_route	2062	6	published, subscribed	SBN>SC, SC>SBN	ungated 6
+SBN, SCH_LAB	sb_route	2062	2	published, subscribed	SBN>SCH_LAB, SCH_LAB>SBN	ungated 2
+SBN, SCH_LAB	sb_route	6394	2	published, subscribed	SBN>SCH_LAB, SCH_LAB>SBN	on 2
+SBN, TO_LAB	sb_route	2062	8	published, subscribed	SBN>TO_LAB, TO_LAB>SBN	ungated 8
+SBN, TO_LAB	sb_route	2299	2	published, subscribed	SBN>TO_LAB, TO_LAB>SBN	ungated 2
+SBN, TO_LAB	sb_route	2300	2	published, subscribed	SBN>TO_LAB, TO_LAB>SBN	ungated 2
+SBN, TO_LAB	sb_route	2301	2	published, subscribed	SBN>TO_LAB, TO_LAB>SBN	ungated 2
+SBN, TO_LAB	sb_route	2302	2	published, subscribed	SBN>TO_LAB, TO_LAB>SBN	ungated 2
+SBN, TO_LAB	sb_route	2303	2	published, subscribed	SBN>TO_LAB, TO_LAB>SBN	ungated 2
+SC, SCH_LAB	sb_route	6314	2	published, subscribed	SC>SCH_LAB, SCH_LAB>SC	on 2
+SC, SCH_LAB	sb_route	6315	2	published, subscribed	SC>SCH_LAB, SCH_LAB>SC	on 2
+SC, TO_LAB	sb_route	2218	2	published, subscribed	SC>TO_LAB, TO_LAB>SC	ungated 2
+SCH_LAB, TO_LAB	sb_route	6273	2	published, subscribed	SCH_LAB>TO_LAB, TO_LAB>SCH_LAB	on 2

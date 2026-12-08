@@ -58,6 +58,8 @@ def code_check(p, c):
     return {"provider": pc.get("values"), "provider_resolution": pc.get("resolution"),
             "consumer": cc.get("values"), "consumer_resolution": cc.get("resolution"),
             "match": "code_not_known" if a is None or b is None else ("same" if a == b and len(a) == 1 else "may")}
+
+
 SIDE_EFFECT_LABEL = re.compile(r"^side_effects\[(\d+)\]$")
 
 
@@ -518,7 +520,9 @@ class Inference:
                        "same_actor_same_task_pairs": 0,
                        "scope_excluded_pairs": 0,
                        "singleton_associations_dropped": 0, "side_effect_associations_dropped": 0,
-                       "command_code_excluded_pairs": 0}
+                       "command_code_excluded_pairs": 0, "side_transmits_never_enabled": 0,
+                       "side_transmits_requires_without_provider": 0}
+        self.never_enabled = []
         # keys of every resource type that each call names (model scoped_by compares them)
         self.call_keys = {}
         for it in self.items:
@@ -680,7 +684,48 @@ class Inference:
             rel["same_task"] = bool(set(p.ev.get("tasks") or []) & set(c.ev.get("tasks") or []))
         return rel
 
+    def drop_never_enabled_transmits(self):
+        """A message that an API sends inside the call only while a service state holds (side effect `requires`,
+        design.md 3.14) is not sent where that state never holds before the call: the model's initial state does not
+        give it, and every event that provides it starts after the call ends (start-up order, design.md 3.13). Such a
+        send event forms no relation and no unprovided row; it is listed in infer_run.json. A provider with an
+        unresolved key or an unknown position keeps the send. With no provider event at all the send is kept and
+        counted: the model may not name how the state is set in this build."""
+        keep = []
+        for it in self.items:
+            req = (it.ev.get("transmit") or {}).get("requires") if is_side_transmit(it.ev) else None
+            if not isinstance(req, dict) or not req.get("resource") or not req.get("states"):
+                keep.append(it)
+                continue
+            rtype, key = req["resource"], req.get("key")
+            never = []
+            for s in req["states"]:
+                if self.initial_state(rtype, key, s, it.ev)[0] is not False:
+                    break
+                provs = [p for p in self.items if p is not it and p.type == rtype and any(st == s for st, _c in p.provides)
+                         and (p.key is None or p.resolution == "unknown" or key is None or key_matches(p.key, key))]
+                if not provs:
+                    self.counts["side_transmits_requires_without_provider"] += 1
+                    break
+                if any(p.key is None or p.resolution == "unknown" or key is None for p in provs):
+                    break
+                if any(start_order_compare(p.ev.get("start_position"), it.ev.get("start_position"))[0]
+                       != "always_before" for p in provs):
+                    break
+                never.append({"state": s, "providers": sorted(p.id for p in provs)})
+            else:
+                if never:
+                    self.never_enabled.append({"event": it.id, "actor": it.actor, "api": it.ev.get("api"),
+                                               "resource": {"type": rtype, "key": key}, "states": never,
+                                               "position": position_text(it.ev.get("start_position")),
+                                               "loc": it.ev.get("loc")})
+                    continue
+            keep.append(it)
+        self.counts["side_transmits_never_enabled"] = len(self.never_enabled)
+        self.items = keep
+
     def run(self):
+        self.drop_never_enabled_transmits()
         for it in self.items:
             if not it.actor:
                 self.counts["events_without_actor"] += 1
@@ -951,6 +996,8 @@ def run_infer(model_dir, events_path, outdir, options=None):
                           consumer_loop_readings=loop_readings, start_order=order_counts,
                           consumers_without_actor_provided=len(inf.consumers_without_actor_provided)),
            "consumers_without_actor_provided": inf.consumers_without_actor_provided,
+           # sends made inside an API call whose required service state never holds before the call (design.md 3.14)
+           "side_transmits_never_enabled": inf.never_enabled,
            "activity": {"relations_by_status": by_activity,
                         "relations_undecided_by_unevaluated_guards_of_an_ungated_side": undecided_by_side,
                         "relations_whose_providers_are_all_off": all_off,

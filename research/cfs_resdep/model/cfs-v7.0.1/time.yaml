@@ -45,3 +45,12 @@ transmits_not_modelled:
       - "cfe/modules/time/fsw/src/cfe_time_api.c:724-732"
       - "cfe/modules/time/fsw/src/cfe_time_tone.c:437-570"
       - "cfe/modules/time/fsw/src/cfe_time_utils.c:342-344"
+
+# Not modelled, for stage 3 (docs/design.md 3.14). Two API functions make a Time Services task send a message,
+# but not inside the call: they give a binary semaphore and the woken task transmits. They are not side-effect
+# transmits of the caller, so the coverage record does not count them. No application of the three builds calls them.
+#   CFE_TIME_ExternalTone (cfe_time_api.c:600-606) calls CFE_TIME_Tone1HzISR, which gives the tone semaphore
+#     (cfe_time_tone.c:1033); the tone task then sends the tone signal command (cfe_time_tone.c:1091, and 1099 with
+#     a fake tone).
+#   CFE_TIME_Local1HzISR (cfe_time_tone.c:1238-1246) gives the local 1 Hz semaphore (cfe_time_tone.c:1245); the
+#     local 1 Hz task then sends the 1 Hz command (cfe_time_tone.c:1290).

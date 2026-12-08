@@ -1,0 +1,16 @@
+baseline	type	tool	in_api	base	both_t	both_b	only_t	only_t_api	only_b
+apistring	cds	0	0	0	0	0	0	0	0
+apistring	es_app	428	0	0	0	0	428	0	0
+apistring	es_lib	0	0	0	0	0	0	0	0
+apistring	osal_binsem	0	0	0	0	0	0	0	0
+apistring	osal_countsem	0	0	0	0	0	0	0	0
+apistring	osal_mutex	5	0	0	0	0	5	0	0
+apistring	osal_queue	0	0	0	0	0	0	0	0
+apistring	osal_task	10	0	0	0	0	10	0	0
+apistring	osal_timebase	8	2	2	2	2	6	0	0
+apistring	osal_timer	0	0	0	0	0	0	0	0
+apistring	sb_pipe	0	0	0	0	0	0	0	0
+apistring	table	0	0	0	0	0	0	0	0
+sbgraph	sb_route	741	69	7	5	5	736	64	2
+sbgraph	sb_route module pairs	88		3	3	3	85		0
+sbgraph_tables	sb_route module pairs	88		50	48	48	40		2

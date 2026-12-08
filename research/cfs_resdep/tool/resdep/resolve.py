@@ -18,7 +18,7 @@ from .transmits import SideTransmits
 from .startup import (ENTRY_TYPES, load_manifest, load_modules_json, not_analysed_modules, parse_startup,
                       source_names)
 from .util import sha256_file, write_json, write_jsonl
-from .values import CAT_EMPTY, CATEGORIES, Evaluator, Vals
+from .values import CAT_EMPTY, CATEGORIES, Alt, Evaluator, Vals
 
 LAYER_OF_ROLE = {APP: "user-app", CORE: "core-service"}
 
@@ -566,7 +566,6 @@ class Pass4:
         constant that the dispatch compares before the call of the operation's performed_in function; the message IDs
         are those that the tasks of the actor that reach that function receive. Operations whose code or IDs are not
         read from the build give no event; why is in run.json."""
-        from .values import Alt
         for name, (_rtype, op) in sorted(self.model.non_api_ops.items()):
             if not self.model.trigger_message(name):
                 continue
@@ -663,21 +662,17 @@ class Pass4:
                     if kf["kind"] == "script_field":
                         tok = e["tokens"][kf["index"]] if e and kf["index"] < len(e["tokens"]) else None
                         if tok:
-                            from .values import Alt
                             v.add(Alt(tok, False, f"startup script line {e['line']}"))
                         else:
                             v.why("unsupported pattern", f"startup entry has no field {kf['index']}")
                     elif kf["kind"] == "const":
-                        from .values import Alt
                         v.add(Alt(str(kf["value"]), False, "constant of the model"))
                     elif kf["kind"] == "core_entry_field" and e and "core" in e:
-                        from .values import Alt
                         if kf.get("field") == "Name":
                             v.add(Alt(e["core"].name, False, f"core object table entry {e['core'].name}"))
                         else:
                             v.why("unsupported pattern", f"core object table field {kf.get('field')}")
                     elif kf["kind"] == "steps" and e and "step" in e:
-                        from .values import Alt
                         v.add(Alt(str(e["step"]["key"]), False, f"step {e['step']['key']} of {name}"))
                     else:
                         self.non_api_skipped.append({"non_api_op": name, "effect": effect.label,
@@ -754,7 +749,6 @@ class Pass4:
                 self.non_api_skipped.append({"non_api_op": name, "effect": f"steps[{k}].pre",
                                              "why": "key is not machine-readable"})
                 continue
-            from .values import Alt
             for key, what in self.created_before_step(k, effect.resource):
                 v = Vals()
                 v.add(Alt(key, False, f"created by start-up action: {what}"))

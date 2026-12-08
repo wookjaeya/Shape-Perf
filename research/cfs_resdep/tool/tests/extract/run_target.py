@@ -250,6 +250,9 @@ def main() -> int:
     classes_by_family = collections.defaultdict(collections.Counter)
     hits = collections.Counter()
     args_cut = collections.Counter()
+    recorded_cuts = collections.Counter()
+    call_guard_cuts = collections.Counter()
+    store_guard_cuts = collections.Counter()
     rules = collections.Counter()
     type_rule = {"reads": 0, "sites": [], "copies": 0, "copy_sites": [], "discarded_pass_reads": 0,
                  "discarded_pass_sites": [], "discarded_pass_copies": 0, "discarded_pass_copy_sites": []}
@@ -316,6 +319,14 @@ def main() -> int:
             hits[k] += v
         for k, v in d["params"]["api_args_cut"].items():
             args_cut[k] += v
+        # depth cuts in the arguments and guards of recorded calls (design.md 3.14)
+        for k, v in (d["params"].get("recorded_call_cuts") or {}).items():
+            recorded_cuts[k] += v
+        # depth cuts in the guards of calls of functions of the module and of the stores they read (design.md 3.10)
+        for k, v in (d["params"].get("call_guard_cuts") or {}).items():
+            call_guard_cuts[k] += v
+        for k, v in (d["params"].get("store_guard_cuts") or {}).items():
+            store_guard_cuts[k] += v
         n_args += d["params"]["api_args"]
         for c in d["api_calls"]:
             fam = family(c["api"])
@@ -341,6 +352,9 @@ def main() -> int:
         "bound_hits": dict(hits),
         "api_args": n_args,
         "api_args_cut": dict(args_cut),
+        "recorded_call_cuts": dict(recorded_cuts),
+        "call_guard_cuts": dict(call_guard_cuts),
+        "store_guard_cuts": dict(store_guard_cuts),
         "rule_counts": dict(sorted(rules.items())),
         # reads at addresses not placed taken, by C's type rule, not to read an address held as a pointer
         # (design.md 5): in the decisions on the indexes used, and on the indexes set aside

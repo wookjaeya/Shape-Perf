@@ -289,6 +289,19 @@ class TriggerTest(unittest.TestCase):
         row_hk = [e["id"] for e in out["events"] if e.get("call") == "row#tx" and e["resource"]["key"] == str(HK)][0]
         self.assertIsNone(rel(out, row_hk, hk) or rel(out, hk, row_hk))
 
+    def test_a_send_of_another_code_is_not_a_provider(self):
+        # the only send of HK carries code 0 and the trigger keyed by HK needs code 9: that send does not provide
+        # the trigger, so the trigger is unprovided (no_provider), and the relation of the CMD trigger does not count
+        # GLB (code 5) among the other providers. ROW (code 9) and UNK (code not known) are counted.
+        out = build()
+        hk = [e["id"] for e in out["events"] if e.get("effect") == "trigger_message"
+              and e["resource"]["key"] == str(HK)][0]
+        cmd = [e["id"] for e in out["events"] if e.get("effect") == "trigger_message"
+               and e["resource"]["key"] == str(CMD)][0]
+        rows = [(u["kind"], u["providers"]) for u in out["unprovided"] if u["consumer"] == hk]
+        self.assertEqual(rows, [("no_provider", [])])
+        self.assertEqual(rel(out, "snd#tx1", cmd)["checks"]["other_provider_actors"], ["ROW", "UNK"])
+
 
 class ModelCheckTest(unittest.TestCase):
     def errors(self, text):

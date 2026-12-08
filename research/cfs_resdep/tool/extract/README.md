@@ -57,6 +57,7 @@ resdep-extract --list-symbols --module cs --in $W/targets/<구성>/bc/cs.bc --ou
 - `functions[]`: 소스 이름이 다르면 `src_name`.
 - `calls[]`: 간접 호출에 `target`(호출한 포인터의 값). LLVM 내장 함수(`llvm.*`)는 적지 않는다.
 - `calls[]`: `recorded_calls` 의 함수 호출에 `args`(`[{index, value}]`. 값은 API 인자처럼 푼다), `guards`(그 조건이 읽는 쓰기는 `stores` 에 적지 않는다), `loops`. 이 목록이 없으면 facts 는 그 세 필드만 빼고 같다(시험 `test_recorded_calls_list_arguments_guards_and_loops`).
+- `params.recorded_call_cuts`, `params.call_guard_cuts`, `params.store_guard_cuts`: 깊이 한계(`max_depth`, `guard_depth`, `max_alts`, `max_nodes`)가 기록 호출의 인자와 조건, 모듈 함수 호출의 조건, `stores` 의 조건을 자른 횟수. `bound_hits` 에는 넣지 않는다(그 수는 API 인자, API 호출의 조건, 전역 값의 것이다). `run_target.py` 가 `extract_run.json` 에 합을 적는다(시험 `test_depth_cuts_outside_api_calls_are_counted`).
 - `api_calls[].args[]`: `role`.
 - `result`: `returned`(결과를 그대로 반환한다). `tests[]` 에 `site`, 결과가 `phi` 나 메모리(지역 변수에 저장했다가 다시 읽기)를 거쳐 검사되면 `phi: true`, 부호 없는 비교면 `unsigned: true`.
 - 결과를 담은 지역 변수의 주소가 다른 함수로 넘겨지면 mem2reg 가 그 변수를 SSA 로 바꾸지 못한다. 이때 `guards` 의 `lhs` 는 `ret` 이 아니라 그 변수의 `load` 이고, `from` 에 그 `ret` 과 `passed_to` 가 함께 든다.

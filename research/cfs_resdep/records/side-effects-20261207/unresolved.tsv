@@ -1,0 +1,56 @@
+kind	reason	count
+first_reason	parameter with unknown callers	21
+first_reason	external input	4
+first_reason	run-time value	42
+first_reason	unsupported pattern	90
+first_reason	bound hit	1
+first_reason	no execution context	26
+first_reason	empty key	4
+detail:unsupported pattern	no bind call on the location	50
+detail:unsupported pattern	constant used as a handle	14
+detail:unsupported pattern	handle from CFE_SB_CreatePipe (sc#5) refers to ['osal_queue', 'sb_pipe', 'sb_service'], not table	11
+detail:unsupported pattern	read through the address of a local or computed location	10
+detail:unsupported pattern	handle location without a recorded writer	10
+detail:unsupported pattern	no default table image named CS.ResTablesTbl	4
+detail:unsupported pattern	no default table image named CS.ResAppTbl	4
+detail:unsupported pattern	pointer without a recorded writer	4
+detail:unsupported pattern	location of kind 'int'	3
+detail:unsupported pattern	handle value of kind 'binop'	3
+detail:empty key	every key alternative is the empty string or zero (dropped by drop_zero_alternatives)	4
+detail:run-time value	buffer written by CFE_MSG_GetFcnCode	16
+detail:run-time value	buffer written by CFE_MSG_GetSize	14
+detail:run-time value	buffer written by CFE_FS_ParseInputFileNameEx	12
+detail:run-time value	handle written by (indirect)	12
+detail:run-time value	return value of CFE_ResourceId_FindNext	10
+detail:run-time value	handle returned by CFE_ResourceId_FindNext	9
+detail:run-time value	table of cs#5: buffer written by (indirect)	8
+detail:run-time value	table of cs#5: buffer written by CFE_SB_TimeStampMsg	8
+detail:run-time value	table of cs#5: value written by CFE_MSG_Init (cs#35) out argument 0	8
+detail:run-time value	table of cs#14: buffer written by (indirect)	8
+detail:external input	contents of a message received by CFE_SB_ReceiveBuffer (es#44)	11
+detail:external input	contents of a message received by CFE_SB_ReceiveBuffer (ds#31)	2
+detail:external input	contents of a message received by CFE_SB_ReceiveBuffer (to_lab#20)	2
+detail:external input	contents of a message received by CFE_SB_ReceiveBuffer (evs#7)	1
+detail:no execution context	the key is the calling application, which is not known	16
+detail:no execution context	the key names the calling application, which is not known	9
+detail:no execution context	table of sbn_f_remap#12: the key names the calling application, which is not known	1
+detail:parameter with unknown callers	parameter 0 of OS_CleanUpObject, which is called through a pointer	9
+detail:parameter with unknown callers	parameter 0 of CFE_ES_CleanupObjectCallback, which is called through a pointer	7
+detail:parameter with unknown callers	parameter 0 of CFE_TBL_Manage: 27 call site(s) without recorded arguments	3
+detail:parameter with unknown callers	parameter 1 of CFE_ES_GetTaskIDByName: 1 call site(s) without recorded arguments	1
+detail:parameter with unknown callers	parameter 1 of CFE_ES_GetModuleInfo: 1 call site(s) without recorded arguments	1
+detail:parameter with unknown callers	parameter 1 of CFE_MSG_Init: 52 call site(s) without recorded arguments	1
+detail:parameter with unknown callers	parameter 2 of OS_TimerAdd: 2 call site(s) without recorded arguments	1
+detail:parameter with unknown callers	parameter 0 of OS_TimerSet: 2 call site(s) without recorded arguments	1
+detail:parameter with unknown callers	parameter 0 of OS_TimerDelete: 1 call site(s) without recorded arguments	1
+detail:parameter with unknown callers	parameter 0 of OS_FileIteratorClose, which is called through a pointer	1
+detail:bound hit	extractor max_depth	3
+detail:bound hit	extractor max_nodes	2
+detail:bound hit	extractor: value larger than max_nodes	1
+detail:bound hit	extractor max_alts	1
+detail:bound hit	extractor: more alternatives than max_alts	1
+unresolved_part	unsupported pattern	33
+unresolved_part	run-time value	560
+unresolved_part	external input	67
+unresolved_part	bound hit	3
+unresolved_part	parameter with unknown callers	15

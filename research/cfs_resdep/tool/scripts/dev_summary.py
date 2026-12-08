@@ -123,6 +123,9 @@ def stage2_counts(ev, rel, run, infer_counts):
     out["side_effect_transmit"]["coverage"] = {k: v for k, v in (tx.get("coverage") or {}).items()
                                                if k not in ("by_transmitting_function",)}
     out["side_effect_transmit"]["associations_dropped"] = infer_counts.get("side_effect_associations_dropped")
+    out["side_effect_transmit"]["never_enabled"] = infer_counts.get("side_transmits_never_enabled")
+    out["side_effect_transmit"]["requires_without_provider"] = infer_counts.get(
+        "side_transmits_requires_without_provider")
     out["command_codes"] = dict(run.get("command_codes") or {},
                                 excluded_pairs=infer_counts.get("command_code_excluded_pairs"),
                                 relations_with_code_check=sum(1 for r in rel if (r.get("checks") or {}).get(
@@ -217,6 +220,9 @@ def main():
     bh = run["bound_hits"]
     rows = [["pass4", k, run["params"].get(k), v] for k, v in bh["pass4"].items()]
     rows += [["extractor", k, ext["params"].get(k.split(".")[-1]), v] for k, v in bh["extractor_total"].items()]
+    # depth cuts outside API calls and globals (design.md 3.10, 3.14): counted apart by the extractor
+    for part in ("recorded_call_cuts", "call_guard_cuts", "store_guard_cuts"):
+        rows += [["extractor", f"{part}.{k}", ext["params"].get(k), v] for k, v in (ext.get(part) or {}).items()]
     rows += [["pass4", "weak_sources_dropped", run["params"].get("weak_sources"),
               run["stats"].get("weak_sources_dropped", 0)]]
     tsv(os.path.join(rec, "bounds.tsv"), ["stage", "bound", "value", "hits"], rows)
@@ -267,7 +273,9 @@ def main():
     counts = {
         "extractor": {"modules": ext["modules"], "failed": ext["failed"], "wall_seconds": ext["wall_seconds"],
                       "api_args": ext["api_args"], "api_args_cut": ext["api_args_cut"],
-                      "bound_hits": ext["bound_hits"]},
+                      "bound_hits": ext["bound_hits"],
+                      "cuts_outside_api_calls": {k: ext.get(k) for k in ("recorded_call_cuts", "call_guard_cuts",
+                                                                          "store_guard_cuts")}},
         "events": {"total": len(ev), "without_actor": rep["events"]["without_actor"],
                    "by_resolution": rep["events"]["by_resolution"], "by_layer": rep["events"]["by_layer"],
                    "without_tasks_by_reason": rep["events"]["without_tasks_by_reason"],

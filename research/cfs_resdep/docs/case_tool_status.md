@@ -324,22 +324,23 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["non_api_ops_ski
 | c1-post | same_actor.jsonl | `5e2eb3e07d9f160c55989d569bc5400ab1b3da4ba8f16cd214fc03f34e705e26` |
 | c1-post | unprovided.jsonl | `857e4701a1c3184eb9a2ba8925bdeeb90d4ab9fc99906bcf1c63c10738c7965d` |
 
-## 2단계 뒤 (2026-12-08)
+## 2단계 뒤 (2026-12-07)
 
-단계 2(대신 보내는 메시지, 명령 코드, 단계 5 의 전제. `docs/design.md` 3.14 절)를 넣은 도구로 세 대상을 다시 돌려 같은 행을 대조했다. 견준 것은 1단계 뒤의 출력이다.
+단계 2(대신 보내는 메시지, 명령 코드, 단계 5 의 전제. `docs/design.md` 3.14 절)를 넣은 도구로 세 대상을 다시 돌려 같은 행을 대조했다. 견준 것은 1단계 뒤의 출력이다. 검토 뒤 한 번 고친 도구의 출력이다(켜질 수 없는 상태에 달린 송신을 관계에서 뺌). 기록은 `records/side-effects-20261207/` 다.
 
 | 대상 | 사건 | 관계 | same_actor | unprovided |
 |---|---|---|---|---|
-| 개발 대상 | 1793 | 2171 (resource_dependency 1074, association 971, unknown 126) | 865 | 89 |
-| C1 수정 전 | 759 | 504 (resource_dependency 280, required_candidate 2, association 144, unknown 78) | 211 | 92 |
-| C1 수정 뒤 | 759 | 504 (resource_dependency 282, association 144, unknown 78) | 211 | 92 |
+| 개발 대상 | 1793 | 2147 (resource_dependency 1058, association 963, unknown 126) | 865 | 89 |
+| C1 수정 전 | 759 | 504 (resource_dependency 280, required_candidate 2, association 144, unknown 78) | 211 | 90 |
+| C1 수정 뒤 | 759 | 504 (resource_dependency 282, association 144, unknown 78) | 211 | 90 |
 
-- 기존 관계의 등급, 키, 순서 값은 세 대상 모두 바뀌지 않았다. 관계는 더해지기만 했다. 바뀐 기존 행은 개발 대상의 2 행이다(키를 모르는 SBN 수신 둘의 후보 제공자 목록. 3.14 절).
+- 기존 관계의 등급, 키, 순서 값은 세 대상 모두 바뀌지 않았다. 관계는 더해지기만 했다. 바뀐 기존 행은 개발 대상의 2 행이다(키를 모르는 SBN 수신 둘의 후보 제공자 목록 64 → 115. 3.14 절).
 - 더한 것(개발 대상 / C1 의 빌드마다):
   - 사건 +84 / +42: 단계 5 의 전제 20 / 10, 대신 보낸 메시지 56 / 24, trigger 8 / 8. 기존 송신 사건 82 / 41 개에 명령 코드가 붙었다.
-  - 관계 +429 / +35: 대신 보낸 메시지 321(resource_dependency 214, association 107) / 0, 단계 5 의 전제 102(24, 78) / 32(9, 23), trigger 6(1, 5) / 3(0, 3).
+  - 관계 +405 / +35: 대신 보낸 메시지 297(resource_dependency 198, association 99) / 0, 단계 5 의 전제 102(24, 78) / 32(9, 23), trigger 6(1, 5) / 3(0, 3).
   - same_actor +10 / +1: 대신 보낸 메시지 9 / 0, 단계 5 의 전제 1 / 1.
-  - unprovided +7 −2 / +32: trigger 의 제공 없는 행 7 / 8. C1 은 대신 보낸 보고 24 개도 구독자가 없어 제공 없는 행이 된다. 개발 대상의 −2 는 2062 의 수신 둘이 이제 대신 보낸 보고로 제공되는 것이다.
+  - unprovided +7 −2 / +30: trigger 의 제공 없는 행 7 / 8. C1 은 대신 보낸 보고 22 개도 구독자가 없어 제공 없는 행이 된다. 개발 대상의 −2 는 2062 의 수신 둘이 이제 대신 보낸 보고로 제공되는 것이다.
+- 켜질 수 없는 상태에 달려 관계에서 뺀 보고 송신: 개발 대상 4(ES, EVS 의 초기화 구독), C1 2(EVS). 이것이 없었다면 개발 대상에 관계 24 행(`always_after` 8, `always_before` 8, association 8)이 더 있었다. C1 은 제공 없는 행 2 가 더 있었다.
 
 | 사례 | 1단계 뒤 판정 | 2단계 뒤 판정 | 근거 행 |
 |---|---|---|---|
@@ -360,7 +361,7 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["non_api_ops_ski
 
 ### E02 (2단계 뒤)
 
-기대한 사슬의 고리가 모두 관계 행으로 나온다. 모두 resource_dependency 이고 필수 순서 후보가 아니다(`unmet_pre_tolerated`).
+기대한 사슬의 고리가 모두 관계 행으로 나온다. 모두 resource_dependency 이고 필수 순서 후보가 아니다. 1, 2 는 `unmet_pre_tolerated` 때문이다. 3 은 `unmet_pre_tolerated` 가 거짓이다. 다른 까닭으로 후보가 아니다(`other_providers`, `consumer_tests_unmet_code`, `consumer_called_again`).
 
 1. SBN 의 명령 → 보고 켜기: `sbn#55`(`CFE_SB_TransmitMsg`, `sbn_subs.c:46`, 키 6158, 코드 9 `must`. 코드는 `sbn_subs.c:45` 의 `CFE_MSG_SetFcnCode`) → `model:sb_cmd_enable_sub_reporting+trigger/k2`(키 6158, 코드 9). `published`, `checks.command_code.match: same`, `may_run_before`.
 2. 보고 켜짐 → TO_LAB 의 구독: `model:sb_cmd_enable_sub_reporting` → `to_lab#18+also2`(`sb_service`/`sub_reporting`). 1단계와 같다.
@@ -368,6 +369,8 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["non_api_ops_ski
 
 - 고리 사이: 1 의 trigger 사건과 2 의 동작 사건은 같은 동작(`sb_cmd_enable_sub_reporting`)의 두 사건이다. 2 의 `to_lab#18+also2` 와 3 의 `to_lab#18+tx0` 은 같은 호출의 두 사건이다. 이 둘은 관계 행이 아니라 이름과 호출 id 로 이어진다.
 - 명령 코드가 가른 것: SBN 의 이전 구독 요청 `sbn#56`(코드 11)과 SCH_LAB 의 SB HK 요청(6155, 코드 0)은 보고 켜기·끄기의 trigger 와 관계를 만들지 않는다. 코드가 없었다면 resource_dependency 가 되었을 쌍이다.
+- 구독 맞춤의 뒤 절반은 아직 없다. SBN 의 이전 구독 요청 `sbn#56`(6158, 코드 11, `sbn_subs.c:54-55`)을 받은 SB task 는 2061 을 보낸다(`CFE_SB_SendPrevSubsCmd`, `cfe_sb_task.c:1137`, `1188`). 이 명령이 일으키는 동작은 모델에 없다(`sb.yaml` 의 주석, 3.14 절 "하지 않은 것"). 그래서 `sbn#56` 은 어느 행과도 이어지지 않는다. 판정 "찾음"은 사례의 원인인 앞 절반(보고 켜기 → 구독 안의 보고 → 수신)에 대한 것이다.
+- 검토 뒤 고침의 영향: 켜질 수 없는 상태에 달린 보고(ES, EVS 의 초기화 구독)를 관계에서 뺐다. E02 의 고리는 바뀌지 않았다. `to_lab#18+tx0` 은 시작 스크립트의 앱이고 켜기 동작(위치 21 부터, 끝 없음)이 그 앞에서 돌 수 있다(`may_run_before`).
 - 같은 꼴의 보고 송신은 개발 대상에서 56 곳이다. 2062 를 구독하거나 받는 DS 와도 이어진다(`ds#23/k11` → `to_lab#18+tx0` 등).
 - 0단계의 까닭 (아)(명령 코드), (라)(보고 송신의 행위자 없음)가 채워졌다.
 

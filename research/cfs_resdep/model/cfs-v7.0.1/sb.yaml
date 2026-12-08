@@ -327,6 +327,14 @@ resource_types:
           - "cfe/modules/sb/config/default_cfe_sb_msgids.h:33"
           - "cfe/modules/sb/fsw/src/cfe_sb_task.c:206"
 
+# Not modelled, for a later stage (docs/design.md 3.14): the command that asks the CFE_SB task to send every
+# existing subscription (message ID CFE_SB_SUB_RPT_CTRL_MID, code CFE_SB_SEND_PREV_SUBS_CC, cfe_sb_dispatch.c:86-91,
+# default_cfe_sb_fcncode_values.h:49). CFE_SB_SendPrevSubsCmd (cfe_sb_task.c:1169-1190) transmits
+# CFE_SB_ALLSUBS_TLM_MID from the CFE_SB task (cfe_sb_task.c:1137, 1188), not inside an API call of the sender. It is
+# the second half of the subscription synchronisation of case E02.
+# CFE_SB_Unsubscribe, CFE_SB_UnsubscribeLocal and CFE_SB_UnsubscribeWithAppId send no report: the only call of
+# CFE_SB_SendSubscriptionReport is in CFE_SB_SubscribeFull (cfe_sb_api.c:1194).
+
 # Messages that the service itself sends as a side effect of an API call (referred to from side_effects).
 messages:
   sb_subscription_report:

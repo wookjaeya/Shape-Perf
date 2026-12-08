@@ -132,7 +132,7 @@ python3 -m resdep report $W/out
 - `resolve.py`: 단계에 `pre` 가 있으면, 단계 앞의 일(코어 객체 표의 행, 시작 스크립트의 줄)이 만드는 그 자원마다 사건 하나(`step:<키>:es_main_start+pre:<키>`, `run.json` 의 `start_order.step_pre`). 모델 API 호출마다 그 API 의 `sent_in` 송신마다 send 사건 하나(`<호출 id>+tx<i>`). 행위자, task, 위치는 호출의 것이다. `trigger_message` 가 있는 비 API 동작마다 그 동작을 일으키는 메시지의 사건(`model:<동작>+trigger/kN`, op receive).
 - `transmits.py`: 대신 보내는 메시지의 ID 를 `sent_in` 함수 안 송신 호출의 키에서 읽는다. 덮음 기록(`run.json` 의 `side_effect_transmits.coverage`)은 서비스 모듈 밖에서 부르는 함수마다 그 코드가 닿는 송신 함수를 모델의 셋(`modelled`, `not_made`, `not_modelled`) 가운데 하나로 가른다. 어디에도 들지 않으면 `not_accounted` 다. 직접 호출, 대상이 함수 이름뿐인 간접 호출, 직접 호출에 넘긴 함수 인자(다른 문맥에서 도는 API 의 것은 빼고)를 따른다. 송신 API 의 코드에는 들어가지 않는다.
 - `commands.py`: send 사건의 `resource.command_code`(`values`, `resolution`, `rule`, `writers`)와 trigger 사건의 코드와 ID. 수는 `run.json` 의 `command_codes`.
-- `infer.py`: 두 사건이 모두 코드를 알고 공통 코드가 없으면 관계도 association 도 만들지 않는다(`infer_run.json` 의 `command_code_excluded_pairs`). 양쪽에 코드가 있으면 `checks.command_code`. 대신 보낸 메시지의 쪽이 있으면 `provider_transmit`, `consumer_transmit`. 두 행위자의 대신 보낸 메시지끼리의 association 은 적지 않고 센다(`side_effect_associations_dropped`, `singleton_associations` 를 따른다).
+- `infer.py`: 두 사건이 모두 코드를 알고 공통 코드가 없으면 관계도 association 도 만들지 않는다(`infer_run.json` 의 `command_code_excluded_pairs`). 양쪽에 코드가 있으면 `checks.command_code`. 대신 보낸 메시지의 쪽이 있으면 `provider_transmit`, `consumer_transmit`. 두 행위자의 대신 보낸 메시지끼리의 association 은 적지 않고 센다(`side_effect_associations_dropped`, `singleton_associations` 를 따른다). 대신 보낸 메시지의 `requires` 상태가 송신 앞에서 서지 않으면(처음 상태가 아니고, 그 상태를 주는 사건이 모두 송신 뒤에 시작) 그 송신은 관계도 제공 없는 행도 만들지 않는다. `infer_run.json` 의 `side_transmits_never_enabled`(목록과 수)와 `side_transmits_requires_without_provider` 에 남는다.
 
 ## 매개변수
 

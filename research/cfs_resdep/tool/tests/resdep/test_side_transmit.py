@@ -237,6 +237,83 @@ class RelationTest(unittest.TestCase):
             self.assertEqual(json.load(fh)["counts"]["side_effect_associations_dropped"], 1)
 
 
+ENABLE_OP = """    non_api_ops:
+      enable_reporting:
+        what: command that switches reporting on
+        actor: CFE_SB
+        runs_in: service task
+        trigger: a command message
+        key: CFE_SB
+        op: control
+        post: [sub_reporting]
+        evidence: ["sb.c:1"]
+"""
+
+
+class NeverEnabledTest(unittest.TestCase):
+    """A message sent inside the call only while a service state holds is not sent where that state never holds
+    before the call: no initial state, and every provider of it starts after the call ends (design.md 3.14)."""
+
+    def infer(self, provider_position, with_provider=True):
+        from resdep.infer import Inference
+        d = tempfile.mkdtemp()
+        text = MODEL
+        if with_provider:
+            text = MODEL.replace('    states: [sub_reporting]\n    initial_state: {instances: [], evidence: ["sb.c:1"]}\n',
+                                 '    states: [sub_reporting]\n    initial_state: {instances: [], evidence: ["sb.c:1"]}\n'
+                                 + ENABLE_OP)
+            self.assertNotEqual(text, MODEL)
+        with open(os.path.join(d, "m.yaml"), "w") as fh:
+            fh.write(text)
+        model = Model.load(d, strict=False)
+        route = {"type": "sb_route", "key": str(REPORT_MID), "resolution": "must"}
+        req = {"resource": "sb_service", "key": "CFE_SB", "states": ["sub_reporting"]}
+
+        def tx(name, lo, hi):
+            return {"id": f"{name}#sub+tx0", "call": f"{name}#sub", "actor": name.upper(), "api": "SUB",
+                    "effect": "side_effects[0]", "op": "send", "resource": dict(route), "tasks": [f"{name.upper()}:main"],
+                    "transmit": {"message": "report", "sent_in": "SendReport", "requires": req},
+                    "start_position": {"from": lo, "to": hi}}
+        events = [tx("early", 3, 3), tx("late", 9, None),
+                  {"id": "lis#recv+also0", "call": "lis#recv", "actor": "LIS", "api": "CFE_SB_ReceiveBuffer",
+                   "effect": "also[0]", "op": "receive", "resource": dict(route), "tasks": ["LIS:main"],
+                   "start_position": {"from": 7, "to": None}}]
+        if with_provider:
+            events.append({"id": "model:enable_reporting", "call": None, "actor": "CFE_SB",
+                           "non_api_op": "enable_reporting", "op": "control", "tasks": ["CFE_SB:main"],
+                           "resource": {"type": "sb_service", "key": "CFE_SB", "resolution": "must"},
+                           "start_position": provider_position})
+        return Inference(model, events).run()
+
+    def pairs(self, inf):
+        return {(r["provider"], r["consumer"]) for r in inf.relations}
+
+    def test_a_send_before_every_provider_of_the_state_is_not_made(self):
+        inf = self.infer({"from": 5, "to": None})
+        self.assertEqual([(n["event"], n["states"]) for n in inf.never_enabled],
+                         [("early#sub+tx0", [{"state": "sub_reporting", "providers": ["model:enable_reporting"]}])])
+        self.assertEqual(inf.counts["side_transmits_never_enabled"], 1)
+        self.assertNotIn(("early#sub+tx0", "lis#recv+also0"), self.pairs(inf))
+        self.assertIn(("late#sub+tx0", "lis#recv+also0"), self.pairs(inf))
+        self.assertFalse([u for u in inf.unprovided if u["consumer"] == "early#sub+tx0"])
+
+    def test_a_provider_that_may_run_before_keeps_the_send(self):
+        inf = self.infer({"from": 3, "to": None})
+        self.assertEqual(inf.never_enabled, [])
+        self.assertIn(("early#sub+tx0", "lis#recv+also0"), self.pairs(inf))
+
+    def test_a_provider_without_a_position_keeps_the_send(self):
+        inf = self.infer({"from": None, "to": None, "why_unknown": "no execution context"})
+        self.assertEqual(inf.never_enabled, [])
+        self.assertIn(("early#sub+tx0", "lis#recv+also0"), self.pairs(inf))
+
+    def test_no_provider_event_keeps_the_send_and_is_counted(self):
+        inf = self.infer(None, with_provider=False)
+        self.assertEqual(inf.never_enabled, [])
+        self.assertEqual(inf.counts["side_transmits_requires_without_provider"], 2)
+        self.assertIn(("early#sub+tx0", "lis#recv+also0"), self.pairs(inf))
+
+
 class CoverageTest(unittest.TestCase):
     def test_every_transmit_in_reach_is_accounted_for(self):
         cov = run_json(build())["side_effect_transmits"]["coverage"]

@@ -1,0 +1,35 @@
+status	decided_by	call	module	api	loc	guards	relations
+on	provider	ds#23	ds	CFE_SB_SubscribeEx	apps/ds/fsw/src/ds_table.c:883	apps/ds/fsw/src/ds_table.c:880; apps/ds/fsw/src/ds_table.c:881	129
+on	provider	ds#24	ds	CFE_SB_Unsubscribe	apps/ds/fsw/src/ds_table.c:915	apps/ds/fsw/src/ds_table.c:912; apps/ds/fsw/src/ds_table.c:913	120
+on	consumer	sch_lab#13	sch_lab	CFE_MSG_Init	apps/sch_lab/fsw/src/sch_lab_app.c:246	apps/sch_lab/fsw/src/sch_lab_app.c:243	38
+on	consumer	sch_lab#4	sch_lab	CFE_SB_TransmitMsg	apps/sch_lab/fsw/src/sch_lab_app.c:131	apps/sch_lab/fsw/src/sch_lab_app.c:125	22
+on	provider	sch_lab#4	sch_lab	CFE_SB_TransmitMsg	apps/sch_lab/fsw/src/sch_lab_app.c:131	apps/sch_lab/fsw/src/sch_lab_app.c:125	22
+on	consumer	ds#24	ds	CFE_SB_Unsubscribe	apps/ds/fsw/src/ds_table.c:915	apps/ds/fsw/src/ds_table.c:912; apps/ds/fsw/src/ds_table.c:913	9
+on	provider	sch_lab#13	sch_lab	CFE_MSG_Init	apps/sch_lab/fsw/src/sch_lab_app.c:246	apps/sch_lab/fsw/src/sch_lab_app.c:243	9
+on	consumer	hs#40	hs	CFE_ES_GetTaskIDByName	apps/hs/fsw/src/hs_cmds.c:148	apps/hs/fsw/src/hs_cmds.c:144	5
+on	consumer	sbn#43	sbn	CFE_SB_ReceiveBuffer	apps/sbn/fsw/src/sbn_app.c:805	apps/sbn/fsw/src/sbn_app.c:769	5
+on	consumer	ds#23	ds	CFE_SB_SubscribeEx	apps/ds/fsw/src/ds_table.c:883	apps/ds/fsw/src/ds_table.c:880; apps/ds/fsw/src/ds_table.c:881	4
+off	consumer	hs#3	hs	CFE_ES_RestartApp	apps/hs/fsw/src/hs_monitors.c:159	apps/hs/fsw/src/hs_monitors.c:119; apps/hs/fsw/src/hs_monitors.c:67	23
+off	consumer	hs#7	hs	CFE_ES_RestartApp	apps/hs/fsw/src/hs_monitors.c:313	apps/hs/fsw/src/hs_monitors.c:261; apps/hs/fsw/src/hs_monitors.c:269	23
+off	consumer	hs#9	hs	CFE_ES_DeleteApp	apps/hs/fsw/src/hs_monitors.c:339	apps/hs/fsw/src/hs_monitors.c:261; apps/hs/fsw/src/hs_monitors.c:269	23
+off	consumer	hs#1	hs	CFE_ES_GetAppIDByName	apps/hs/fsw/src/hs_monitors.c:69	apps/hs/fsw/src/hs_monitors.c:67	20
+off	consumer	hs#2	hs	CFE_ES_GetAppInfo	apps/hs/fsw/src/hs_monitors.c:73	apps/hs/fsw/src/hs_monitors.c:67	20
+off	consumer	hs#39	hs	CFE_ES_GetAppIDByName	apps/hs/fsw/src/hs_cmds.c:89	apps/hs/fsw/src/hs_cmds.c:87	20
+off	consumer	hs#6	hs	CFE_ES_GetAppIDByName	apps/hs/fsw/src/hs_monitors.c:305	apps/hs/fsw/src/hs_monitors.c:261; apps/hs/fsw/src/hs_monitors.c:269	20
+off	consumer	hs#8	hs	CFE_ES_GetAppIDByName	apps/hs/fsw/src/hs_monitors.c:331	apps/hs/fsw/src/hs_monitors.c:261; apps/hs/fsw/src/hs_monitors.c:269	20
+off	provider	hs#1	hs	CFE_ES_GetAppIDByName	apps/hs/fsw/src/hs_monitors.c:69	apps/hs/fsw/src/hs_monitors.c:67	18
+off	provider	hs#2	hs	CFE_ES_GetAppInfo	apps/hs/fsw/src/hs_monitors.c:73	apps/hs/fsw/src/hs_monitors.c:67	18
+off	provider	hs#39	hs	CFE_ES_GetAppIDByName	apps/hs/fsw/src/hs_cmds.c:89	apps/hs/fsw/src/hs_cmds.c:87	18
+off	provider	hs#6	hs	CFE_ES_GetAppIDByName	apps/hs/fsw/src/hs_monitors.c:305	apps/hs/fsw/src/hs_monitors.c:261; apps/hs/fsw/src/hs_monitors.c:269	18
+off	provider	hs#8	hs	CFE_ES_GetAppIDByName	apps/hs/fsw/src/hs_monitors.c:331	apps/hs/fsw/src/hs_monitors.c:261; apps/hs/fsw/src/hs_monitors.c:269	18
+off	provider	hs#3	hs	CFE_ES_RestartApp	apps/hs/fsw/src/hs_monitors.c:159	apps/hs/fsw/src/hs_monitors.c:119; apps/hs/fsw/src/hs_monitors.c:67	15
+off	provider	hs#7	hs	CFE_ES_RestartApp	apps/hs/fsw/src/hs_monitors.c:313	apps/hs/fsw/src/hs_monitors.c:261; apps/hs/fsw/src/hs_monitors.c:269	15
+off	provider	hs#9	hs	CFE_ES_DeleteApp	apps/hs/fsw/src/hs_monitors.c:339	apps/hs/fsw/src/hs_monitors.c:261; apps/hs/fsw/src/hs_monitors.c:269	15
+off	consumer	lc#37	lc	CFE_SB_Subscribe	apps/lc/fsw/src/lc_watch.c:225	apps/lc/fsw/src/lc_watch.c:130 [call site in LC_CreateHashTable]	6
+off	consumer	hs#10	hs	CFE_SB_TransmitMsg	apps/hs/fsw/src/hs_monitors.c:373	apps/hs/fsw/src/hs_monitors.c:261; apps/hs/fsw/src/hs_monitors.c:364	3
+off	consumer	hs#4	hs	CFE_SB_TransmitMsg	apps/hs/fsw/src/hs_monitors.c:202	apps/hs/fsw/src/hs_monitors.c:194; apps/hs/fsw/src/hs_monitors.c:67	3
+off	provider	lc#37	lc	CFE_SB_Subscribe	apps/lc/fsw/src/lc_watch.c:225	apps/lc/fsw/src/lc_watch.c:130 [call site in LC_CreateHashTable]	3
+off	consumer	cf#16	cf	OS_CountSemTimedWait	apps/cf/fsw/src/cf_cfdp_sbintf.c:91	apps/cf/fsw/src/cf_cfdp_sbintf.c:89	2
+off	consumer	cf#24	cf	OS_CountSemGetIdByName	apps/cf/fsw/src/cf_cfdp.c:1282	apps/cf/fsw/src/cf_cfdp.c:1270	1
+some	consumer	sch_lab#4	sch_lab	CFE_SB_TransmitMsg	apps/sch_lab/fsw/src/sch_lab_app.c:131	apps/sch_lab/fsw/src/sch_lab_app.c:125	2
+undecided	consumer	md#31	md	CFE_SB_TransmitMsg	apps/md/fsw/src/md_dwell_pkt.c:242	apps/md/fsw/src/md_dwell_pkt.c:56 [call site in MD_DwellLoop]	2

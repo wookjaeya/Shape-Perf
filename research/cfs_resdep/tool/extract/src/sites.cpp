@@ -202,15 +202,18 @@ void Engine::emitCalls(std::string &o) {
         KindScope kg(*this, 1);
         bool wasCounting = counting;
         counting = false;
+        cutSink = &callGuardCuts;
         putCallGuards(*this, CB, *DT, o);
+        cutSink = nullptr;
         counting = wasCounting;
         // the loops of the caller around the call site
         putLoops(*this, CB, *LI, o);
       } else if (auto rc = G ? recordedCalls.find(G->getName().str()) : recordedCalls.end();
                  rc != recordedCalls.end() && !apis.count(G->getName().str())) {
         // a recorded call (design.md 3.14): the values of the listed arguments, evaluated as those of an API call,
-        // and the guards and loops of the call site. Nothing is counted and no store is listed for these guards,
-        // so the rest of the facts stay as they are without the record.
+        // and the guards and loops of the call site. No store is listed for these guards and only their depth cuts
+        // are counted, apart (params.recorded_call_cuts), so the rest of the facts stay as they are without the
+        // record.
         if (&F != domF) {
           domF = &F;
           DT = std::make_unique<DominatorTree>(const_cast<Function &>(F));
@@ -218,6 +221,7 @@ void Engine::emitCalls(std::string &o) {
         }
         bool wasCounting = counting;
         counting = false;
+        cutSink = &recordedCallCuts;
         o += ",\"args\":[";
         {
           KindScope ka(*this, 0);
@@ -238,6 +242,7 @@ void Engine::emitCalls(std::string &o) {
           putRecordedCallGuards(*this, CB, *DT, o);
         }
         putLoops(*this, CB, *LI, o);
+        cutSink = nullptr;
         counting = wasCounting;
       }
       o += "}";
@@ -612,6 +617,7 @@ static void putRecordedCallGuards(Engine &E, const CallBase *CB, DominatorTree &
 void Engine::emitStores(std::string &o) {
   o += "\"stores\":[";
   KindScope ks(*this, 1);
+  cutSink = counting ? nullptr : &storeGuardCuts;
   // The guards of these stores are rendered without collecting further stores.
   for (size_t i = 0; i < storeList.size(); ++i) {
     const Instruction *S = storeList[i];
@@ -636,6 +642,7 @@ void Engine::emitStores(std::string &o) {
     o += "}";
   }
   o += "\n]";
+  cutSink = nullptr;
 }
 
 // ---------------------------------------------------------------- API calls
@@ -1005,6 +1012,9 @@ void Engine::emitParams(std::string &o, const std::vector<std::string> &passes) 
   counts("bound_hits", cutCount);
   o += ",\"api_args\":" + std::to_string(argCount);
   counts("api_args_cut", argsWithCut);
+  counts("recorded_call_cuts", recordedCallCuts);
+  counts("call_guard_cuts", callGuardCuts);
+  counts("store_guard_cuts", storeGuardCuts);
   o += ",\"copy_offset_lost\":" + std::to_string(copyOffsetLost);
   o += ",\"deref_cells_generalised\":" + std::to_string(derefCellsGeneralised);
   o += ",\"copy_rows_pinned\":" + std::to_string(copyRowsPinned);

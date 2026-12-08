@@ -166,5 +166,38 @@ class ModelLabels(unittest.TestCase):
         self.assertEqual(lab("a", "e"), "read, differs")
 
 
+class Stage2Counts(unittest.TestCase):
+    """dev_summary.stage2_counts: the uses of the rules of design.md 3.14 that counts.json records."""
+
+    def test_counts_by_kind_of_event(self):
+        ev = [{"id": "s", "effect": "steps[5].pre"}, {"id": "t", "effect": "side_effects[0]"},
+              {"id": "g", "effect": "trigger_message"}, {"id": "a", "effect": "api"}]
+        rel = [{"provider": "a", "consumer": "s", "level": "resource_dependency"},
+               {"provider": "t", "consumer": "a", "level": "association"},
+               {"provider": "a", "consumer": "g", "level": "resource_dependency",
+                "checks": {"command_code": {"match": "same"}}},
+               {"provider": "a", "consumer": "a", "level": "association"}]
+        run = {"start_order": {"step_pre": {"events": 1}},
+               "side_effect_transmits": {"events": 1, "coverage": {"pairs": {"modelled": 1},
+                                                                   "by_transmitting_function": {"F": {}}}},
+               "command_codes": {"sends": {"must": 1}}}
+        infer = {"side_effect_associations_dropped": 4, "command_code_excluded_pairs": 2,
+                 "side_transmits_never_enabled": 3, "side_transmits_requires_without_provider": 0}
+        out = ds.stage2_counts(ev, rel, run, infer)
+        self.assertEqual({k: (out[k]["events"], out[k]["relations"], out[k]["relations_by_level"])
+                          for k in ("step_pre", "side_effect_transmit", "trigger")},
+                         {"step_pre": (1, 1, {"resource_dependency": 1}),
+                          "side_effect_transmit": (1, 1, {"association": 1}),
+                          "trigger": (1, 1, {"resource_dependency": 1})})
+        self.assertEqual(out["step_pre"]["pass4"], {"events": 1})
+        self.assertEqual(out["side_effect_transmit"]["pass4"], {"events": 1})
+        self.assertEqual(out["side_effect_transmit"]["coverage"], {"pairs": {"modelled": 1}})
+        self.assertEqual((out["side_effect_transmit"]["associations_dropped"],
+                          out["side_effect_transmit"]["never_enabled"],
+                          out["side_effect_transmit"]["requires_without_provider"]), (4, 3, 0))
+        self.assertEqual(out["command_codes"], {"sends": {"must": 1}, "excluded_pairs": 2,
+                                                "relations_with_code_check": 1})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -37,7 +37,7 @@ cFS 애플리케이션 사이의 자원 의존성을 컴파일러 분석으로 �
 
 1차 논문의 제목(PI 결정, 2026-12-08):
 
-> Compiler-Based Identification of Implicit Resource Dependencies between Applications and Core Services in NASA's core Flight System
+> Compiler-Based Analysis of Implicit Resource Dependencies between Applications and Core Services in NASA's core Flight System
 
 NASA 의 공식 표기는 "core Flight System"(첫 글자 소문자)이다.
 

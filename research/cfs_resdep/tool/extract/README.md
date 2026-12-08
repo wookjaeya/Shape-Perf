@@ -47,6 +47,7 @@ resdep-extract --list-symbols --module cs --in $W/targets/<구성>/bc/cs.bc --ou
 - 인자에 `via` 를 받는다(모델의 `via`). `"via":"location"` 인 key 포인터는 주소 자체가 키다(메시지 버퍼). 이때는 가리키는 바이트에 쓴 것을 모으지 않는다.
 - 그 밖의 key 포인터는 이름이나 경로로 보고, 가리키는 문자 배열에 쓴 것을 `from` 으로 모은다. 상수 문자열이면 `str` 로 접는다.
 - API 항목의 다른 키(`proto`, `header` 같은 것)는 읽지 않는다. 객체가 아닌 항목은 건너뛴다.
+- `recorded_calls`: `{함수: {"args": [번호...]}}`. 이 함수의 호출을 `calls[]` 에 그 인자의 값(`args`), 조건(`guards`), 루프(`loops`)와 함께 적는다. API 가 아니다. 사건, 쓰기, 횟수는 만들지 않는다. 모델의 `command_code.set_by`(`CFE_MSG_SetFcnCode`)에서 온다(design.md 3.14).
 
 ## facts 에 덧붙인 것(3.3–3.5 절)
 
@@ -55,6 +56,7 @@ resdep-extract --list-symbols --module cs --in $W/targets/<구성>/bc/cs.bc --ou
 - `api_out` 쓰기에 `key_at`(그 위치를 쓴 호출의 키 인자, 호출 자신의 인자와 다를 때만).
 - `functions[]`: 소스 이름이 다르면 `src_name`.
 - `calls[]`: 간접 호출에 `target`(호출한 포인터의 값). LLVM 내장 함수(`llvm.*`)는 적지 않는다.
+- `calls[]`: `recorded_calls` 의 함수 호출에 `args`(`[{index, value}]`. 값은 API 인자처럼 푼다), `guards`(그 조건이 읽는 쓰기는 `stores` 에 적지 않는다), `loops`. 이 목록이 없으면 facts 는 그 세 필드만 빼고 같다(시험 `test_recorded_calls_list_arguments_guards_and_loops`).
 - `api_calls[].args[]`: `role`.
 - `result`: `returned`(결과를 그대로 반환한다). `tests[]` 에 `site`, 결과가 `phi` 나 메모리(지역 변수에 저장했다가 다시 읽기)를 거쳐 검사되면 `phi: true`, 부호 없는 비교면 `unsigned: true`.
 - 결과를 담은 지역 변수의 주소가 다른 함수로 넘겨지면 mem2reg 가 그 변수를 SSA 로 바꾸지 못한다. 이때 `guards` 의 `lhs` 는 `ret` 이 아니라 그 변수의 `load` 이고, `from` 에 그 `ret` 과 `passed_to` 가 함께 든다.

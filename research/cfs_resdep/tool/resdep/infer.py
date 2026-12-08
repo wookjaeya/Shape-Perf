@@ -694,14 +694,16 @@ class Inference:
                     if a.ev.get("call") is not None and a.ev.get("call") == b.ev.get("call") and \
                             a.actor == b.actor:
                         continue  # alternatives of one call
+                    if not codes_compatible(a.ev, b.ev):
+                        # both name command codes and none is common: two different command messages of the same
+                        # message ID, so the pair forms no relation, not even an association (design.md 3.14)
+                        self.counts["command_code_excluded_pairs"] += 1
+                        continue
                     same = a.actor == b.actor
                     found = False
                     for p, c in ((a, b), (b, a)):
                         for s, cond in p.provides:
                             if s in c.pre:
-                                if not codes_compatible(p.ev, c.ev):
-                                    self.counts["command_code_excluded_pairs"] += 1
-                                    continue
                                 if not self.scope_ok(p, c, s):
                                     self.counts["scope_excluded_pairs"] += 1
                                     continue

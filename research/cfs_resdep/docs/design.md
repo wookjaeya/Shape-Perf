@@ -791,7 +791,7 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
 - 대기 호출이 막는다(`blocks`)는 것은 등급에 쓰지 않는다.
 - `ordered_by_start_up` 은 상태가 그 사이에 없어질 수 있는가(`state_can_be_removed`)를 보지 않는다. 다른 순서 까닭(`provider_starts_consumer` 등)과 같다. 그 값은 같은 행의 `checks.state_can_be_removed` 에 있다.
 - `runs_in` 이 서비스 task 가 아닌 비 API 동작(`sb_cleanup_app`, `tbl_cleanup_app`)에는 `performed_in` 을 적지 않았다. 세 빌드 모두 사건이 0 이다.
-- ES 의 단계 5 가 모든 앱의 RUNNING 을 전제한다는 앞 고리(E05 의 앞 절반)는 없다. 단계 5 는 제공 쪽으로만 나온다.
+- ES 의 단계 5 가 모든 앱의 RUNNING 을 전제한다는 앞 고리(E05 의 앞 절반)는 없다. 단계 5 는 제공 쪽으로만 나온다. 3.14 절(단계 2)에서 더했다.
 
 개발 대상과 C1 의 두 빌드에서 쓰인 횟수(개발 대상 / C1 pre / C1 post).
 
@@ -844,6 +844,108 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
 - ES 초기화의 관계는 `always_before` 그대로다. 사건(시작 위치의 수만 다름), 관계의 집합, 키, 등급, `same_actor.jsonl` 의 값, `unprovided.jsonl` 은 같다. `resdep crossbuild` 로도 관계 12 개만 다르다.
 
 `unresolved.json` 의 `non_api_ops_skipped` 는 13 에서 12 가 되었다(`es_main_start` 가 사건이 됨).
+
+### 3.14 대신 보내는 메시지, 명령 코드, 단계 5 의 전제 (모델 확장 단계 2)
+
+세 가지를 더했다. 단계 5 의 전제(사례 E05 의 앞 고리), API 가 호출 안에서 보내는 메시지, 메시지 키의 명령 코드다. 모델에는 규칙과 근거만 적는다. 메시지 ID 의 값, 앱의 이름, 명령을 보내는 앱은 적지 않는다. 도구가 빌드에서 읽는다.
+
+#### 단계 5 의 전제
+
+- 모델(`es.yaml`): `es_main_start` 의 단계 5 에 `pre` 를 적었다. 자원 `es_app`, op `use`, 상태 `running`, 키 `{created_before_step: true}`.
+- 근거: ES 는 단계 5 전에 쓰이는 앱 기록이 모두 RUNNING 이상이 될 때까지 기다린다(`cfe_es_start.c:218-234`, `869-913`). 코어 앱도 센다. 시간이 지나면 시스템 기록만 남기고 OPERATIONAL 로 간다. 그래서 `on_unmet_pre.running.tolerated: true` 다.
+- 키 `{created_before_step: true}`: 차례(`sequence`)에서 그 단계 앞의 일이 만드는 그 자원 모두다. 도구가 빌드의 코어 객체 표와 시작 스크립트에서 읽는다. 일의 동작 가운데 그 자원에 `post` 가 있는 효과의 키 꼴(`Name` 칸, 시작 스크립트의 칸)을 쓴다. 라이브러리 줄(`es_startup_lib_entry`)은 `es_lib` 를 만들므로 들지 않는다. 모듈이 빌드에 없는 줄은 빼고 센다(`entries_left_out`).
+- 사건: 기록마다 하나(`step:5:es_main_start+pre:<이름>`). 행위자는 CFE_ES, task 는 기동 문맥, 위치는 단계 5 와 같다. 수는 `run.json` 의 `start_order.step_pre`.
+- 관계: 앱의 RUNNING 을 만드는 호출(`CFE_ES_RunLoop`, `CFE_ES_WaitForStartupSync` 와 `CFE_ES_WaitForSystemState` 의 `+also0`) → 이 사건. 이것이 앞 고리다. 뒤 고리(`step:5:es_main_start` → 앱의 대기)는 3.13 절에서 나온다. 같은 단계의 두 사건이라 사슬은 이름(`step:5:es_main_start`)으로 이어진다. 관계 행으로 잇지는 않는다.
+- 검사: `check_model.py`, `resdep model check` 가 `pre` 의 자원과 상태, op, 키, 상태마다 `tolerated` 와 근거, 그리고 단계 앞에 그 자원을 만드는 동작이 있는지 본다.
+- 단계 4(LATE_INIT 대기, `cfe_es_start.c:203-213`)는 넣지 않았다. 모델의 `es_app` 에 LATE_INIT 상태가 없다.
+
+#### API 가 호출 안에서 보내는 메시지
+
+넣을 것의 기준은 소스에서 정했다. cFE 의 fsw 소스에서 `CFE_SB_TransmitMsg` 를 부르는 곳은 26 곳이다(`CFE_SB_TransmitBuffer` 는 0). 앱이 부르는 공개 API 의 코드가 그 함수에 닿는가로 갈랐다.
+
+| 보내는 함수 | 닿는 API | 처리 |
+|---|---|---|
+| `CFE_SB_SendSubscriptionReport`(`cfe_sb_task.c:652-681`, 구독 보고) | `CFE_SB_Subscribe`, `CFE_SB_SubscribeEx`(`cfe_sb_api.c:1192-1195`) | 모델에 넣음. 조건: 범위 global, 보고가 켜짐(`sub_reporting`) |
+| 같은 함수 | `CFE_SB_SubscribeLocal` | 닿지만 보내지 않음(범위 local, `cfe_sb_api.c:911-914`). `transmits_not_made` |
+| `EVS_GenerateEventTelemetry`(`cfe_evs_utils.c:437-514`, 이벤트 메시지) | `CFE_EVS_SendEvent` 등 셋과 이벤트를 보내는 모든 서비스 API | 넣지 않음(아래). `evs.yaml` 의 `transmits_not_modelled` |
+| `CFE_TIME_ToneSendMET`, `ToneSendGPS`, `ToneSendTime`(`cfe_time_tone.c`) | `CFE_TIME_ExternalMET`, `ExternalGPS`, `ExternalTime` | 외부 시각원을 고른 구성에서만 컴파일된다. 세 빌드에 없다. `time.yaml` 의 `transmits_not_modelled` |
+| 나머지(HK, 통계, 이전 구독, TIME 의 톤과 1 Hz, TBL 의 알림) | 없음 | 서비스 task 의 명령·주기 처리에서만 보낸다 |
+
+- TBL 의 알림 메시지(`CFE_TBL_SendNotificationMsg`, `cfe_tbl_internal.c:748-775`)는 TBL task 가 load, validate, dump 명령을 처리할 때 보낸다(`cfe_tbl_task_cmds.c:595`, `643`, `cfe_tbl_dump.c:313`). API 호출 안이 아니다. 앱(SC, SBN)이 `CFE_TBL_NotifyByMessage` 로 고른 ID 다. 이 단계에 넣지 않았다.
+- 모델 필드.
+  - `side_effects[].sent_in: {function, evidence}`: 그 메시지를 실제로 보내는 서비스 함수. `requires: {resource, key, states}`: 그 송신이 서는 서비스 상태.
+  - `transmits_not_made[]`(API): 코드가 닿지만 이 API 로는 보내지 않는 함수. `transmits_not_modelled.<함수>`(파일): 보내지만 일부러 넣지 않은 함수와 까닭.
+- 사건(Pass 4, `transmits.py`, `resolve.py`): 모델 API 호출마다, 그 API 의 `sent_in` 송신마다 send 사건 하나(`<호출 id>+tx<i>`). 행위자, task, 위치, 조건은 그 호출의 것이다. 결과(`result`)는 적지 않는다. 호출의 결과가 송신의 결과가 아니기 때문이다.
+  - 메시지 ID: `sent_in` 함수 안 송신 호출의 키다. 그 함수가 `CFE_MSG_Init` 에 준 상수다. 모델에 값을 적지 않는다.
+  - API 의 코드가 직접 호출로 `sent_in` 함수에 닿지 않거나 그 함수에 송신 호출이 없으면 사건을 내지 않고 `side_effect_transmits.problems` 에 적는다.
+  - 효과: 송신 API 의 효과(전제 `subscribed`, 결과 `published`)다. `requires` 가 있으면 `published` 는 조건부(`post_if`, 조건은 `when`)다. 보고가 켜졌다는 전제는 이미 구독 API 의 `also` 효과(`sb_service`/`sub_reporting`)에 있다.
+  - 범위(`scoped_by`): 구독 호출이 이름한 파이프는 이 사건을 좁히지 않는다. 보고는 파이프를 이름하지 않는다.
+  - 두 행위자의 대신 보낸 메시지끼리의 association 은 적지 않고 센다(`infer_run.json` 의 `side_effect_associations_dropped`). 메시지 ID 가 서비스의 것이라 그런 쌍은 그 API 를 부른 모든 쌍이다. 하나뿐인 자원의 association 을 적지 않는 것과 같은 까닭이고, 같은 매개변수 `singleton_associations` 를 따른다.
+- 덮음 기록(`run.json` 의 `side_effect_transmits.coverage`): 모델을 빌드와 기계로 견준다.
+  - 서비스 모듈(역할 core, core library) 밖에서 직접 부르는 서비스 함수마다, 그 코드가 닿는 송신 함수를 가른다. `modelled`(`sent_in`), `not_made`, `not_modelled`, 어디에도 없으면 `not_accounted`(모델의 빈 곳).
+  - 송신 함수는 메시지를 보내는 모델 API(모델의 `messages` 가 이름한 API 의 자원 유형에 op send)를 부르는 함수다. OSAL 의 세마포어 주기와 큐 넣기는 메시지가 아니다.
+  - 닿음: 직접 호출, 대상이 함수 이름뿐인 간접 호출, 직접 호출에 넘긴 함수 인자(콜백. 새 task 나 타이머에서 도는 API 의 인자는 뺀다)를 따른다. 송신 API 의 코드에는 들어가지 않는다. 대상에 매개변수가 섞인 간접 호출은 그 이름들을 따르지 않는다. 그 값은 부르는 곳의 함수 인자로 이미 따랐다.
+  - 대상에 메모리에서 읽은 포인터가 있는 간접 호출은 목록으로 낸다(`unresolved_indirect_calls_in_reach`, 종류 `other`). 손으로 보았다. 개발 대상과 C1 에서 둘뿐이다. ES 메모리 풀의 `Retrieve`, `Commit` 칸(`cfe_es_generic_pool.c:277-278` 이 `CFE_ES_GenPoolInitialize` 의 인자를 담는다. 인자는 `CFE_ES_MemPoolDirectRetrieve`, `CFE_ES_MemPoolDirectCommit`, `CFE_ES_CDS_PoolRetrieve`, `CFE_ES_CDS_PoolCommit` 이다)과 TBL 의 검증 함수(앱이 `CFE_TBL_Register` 에 준 앱의 함수, `cfe_tbl_api.c:663`)다. 앞의 넷은 송신 함수에 닿지 않는다(`address_taken_functions_reaching_transmits` 에 없다). 뒤의 것은 앱의 코드이고 그 송신은 앱 모듈의 사건이다.
+  - 아무 API 도 닿지 않는 송신 함수는 `transmitting_functions_not_reached_from_outside` 에 낸다.
+  - 세 빌드 모두 `not_accounted` 는 0 이다.
+- EVS 를 넣지 않은 까닭과 잰 것.
+  - 넣으면 이벤트를 보내는 API 의 호출마다 송신 사건이 생긴다. 서비스 모듈 밖의 그런 호출은 개발 대상 1392, C1 의 두 빌드 각 269 다(`calls_from_outside_reaching_not_modelled`).
+  - 메시지 ID 는 긴 꼴과 짧은 꼴 둘이다. 개발 대상에서 그 두 ID 의 사건이 있는 행위자는 HS(10), CFE_EVS(4), DS(3), TO_LAB(3)이다. 호출마다 이 사건들과 관계가 약 20 행(구독, 수신, 구독 해제, 묶음) 생긴다. 어림하면 약 27,000 행이다. 지금 관계 수(2171)의 열 배가 넘는다.
+  - 이벤트 송신의 전제(`CFE_EVS_Register`)와 필터가 모델에 없다. 그것 없이 넣으면 관계만 늘고 등급을 가리지 못한다. 그래서 단계 3(EVS)으로 미룬다.
+
+#### 명령 코드
+
+- 모델(`sb.yaml` 의 `command_code`).
+  - `set_by: CFE_MSG_SetFcnCode`(메시지 인자 0, 코드 인자 1. `cfe_msg_sechdr_fc.c:70-97`), `cleared_by: CFE_MSG_Init`(코드를 0 으로 둔다. `cfe_msg_init.c:35-66`), `read_by: CFE_MSG_GetFcnCode`(`cfe_msg_sechdr_fc.c:34-62`).
+  - `trigger`: 명령이 일으키는 동작은 그 메시지가 보내졌음(`sb_route`/`published`)을 전제한다. 없으면 동작이 돌지 않을 뿐이다(`tolerated: true`).
+  - 비 API 동작의 `trigger_message: {msgid, command_code}`: 매크로 이름이다. 값은 적지 않는다. SB 의 보고 켜기·끄기, ES 의 앱 시작, TBL 의 명령 다섯에 있다.
+- 추출기: `apis.json` 의 `recorded_calls`(모델의 `set_by`)에 든 함수의 호출을 인자 값, 조건, 루프와 함께 `calls[]` 에 적는다. API 가 아니라서 사건과 쓰기는 생기지 않는다.
+- 송신 사건의 코드(`resource.command_code`: `values`, `resolution`, `rule`, `writers`). 메시지 위치를 쓰는 `set_by`, `cleared_by` 호출에서 읽는다.
+  - `last_write_before_the_send`: 메시지가 송신 함수의 지역 객체이고 쓰기와 송신이 모두 그 함수의 루프 밖일 때. 송신 앞의 쓰기 가운데 모든 경로에서 도는 마지막 것(조건이 송신의 조건에 드는 것)과 그 뒤의 쓰기다. 소스 순서를 실행 순서로 본다(3.13 절 가정 1). 하나뿐이면 `must` 다. 송신 뒤의 쓰기는 빼고 센다(`writes_after_the_send_left_out`).
+  - `every_write_of_the_message`: 그 밖. 그 위치를 쓰는 모든 쓰기의 값이다(`may`).
+  - 행 결합: 표의 행이 메시지 ID 와 코드를 같은 변수로 함께 줄 때, 행마다 ID 와 코드를 짝짓는다(`row_joins`). 행이 `max_rows` 를 넘거나 수를 모르면 하지 않고 센다(`row_joins_not_made`).
+  - 쓰기가 없거나 값이 상수가 아니면 `unknown` 이다. 어느 코드도 될 수 있다. 지금처럼 ID 만으로 맞춘다.
+- 명령이 일으키는 동작의 사건(`commands.py`, `resolve.py`): `trigger_message` 가 있는 동작마다, ID 마다 하나(`model:<동작>+trigger/kN`). op `receive`, 행위자는 그 서비스다.
+  - 코드: `performed_in` 함수의 직접 호출에 걸린 조건 가운데, `read_by` 가 쓴 값과 상수를 같다고 견주는 것의 상수(SB `cfe_sb_dispatch.c:78-121`, ES `cfe_es_dispatch.c:108-113`).
+  - ID: 그 함수에 닿는 그 서비스의 task 가 받는 메시지 ID 모두다(`may`). 디스패치는 ID 를 실행 중에 정적 변수에 둔 값과 견준다(`cfe_sb_dispatch.c:202-247`, `cfe_es_dispatch.c:272-301`). facts 에 그 값이 없다. 그래서 그 task 가 받는 ID 를 모두 대안으로 둔다. 실제로는 하나다(아래 "하지 않은 것").
+  - 읽지 못한 동작은 사건을 내지 않고 `command_codes.triggers` 에 까닭을 적는다. TBL 의 명령 다섯은 처리 함수를 표에서 꺼내 간접 호출로 부른다(`cfe_tbl_dispatch.c:90-121`). 직접 호출이 없다. 세 빌드에서 TBL 의 명령 ID 를 보내는 앱은 없다. `es_cmd_delete_cds` 는 ES 와 TBL 두 서비스의 명령이라 `trigger_message` 를 적지 않았다.
+- 짝 맞춤(Pass 5): 두 사건이 모두 코드를 알고 공통 코드가 없으면 같은 ID 의 다른 메시지다. 관계도 association 도 만들지 않고 센다(`command_code_excluded_pairs`). 한쪽이라도 모르면 ID 만으로 맞춘다. 양쪽에 코드가 있는 관계에는 `checks.command_code`(`same`, `may`, `code_not_known`)가 붙는다.
+- 경로 관계에 바뀐 것: 받는 쪽(`receive`, 구독)은 코드를 갖지 않는다. 받는 앱은 그 ID 의 모든 코드를 받기 때문이다. 그래서 앱 송신 → 앱 수신의 관계는 세 빌드 모두 하나도 바뀌지 않았다. 코드는 송신과 trigger 사건 사이, 그리고 송신끼리에서만 쓰인다. 개발 대상에서 뺀 쌍 10 개: 송신-trigger 6(SCH_LAB 의 HK 요청(6152, 6155, 코드 0)이 ES 의 앱 시작과 SB 의 보고 켜기·끄기를 일으키지 않는다 3, SBN 의 보고 켜기 명령(코드 9)이 끄기를, 이전 구독 요청(코드 11)이 켜기·끄기를 일으키지 않는다 3), 같은 행위자의 trigger 끼리 3, SBN 의 두 송신 1.
+
+#### 쓰인 횟수(개발 대상 / C1 수정 전 / C1 수정 뒤)
+
+| 규칙 | 수 |
+|---|---|
+| 단계 5 의 전제 사건(빼고 센 줄, 키 꼴이 없는 일) | 20(0, 0) / 10(0, 0) / 10(0, 0) |
+| 그 사건의 관계: resource_dependency(`always_after`, `may_run_before`), association, same_actor | 24(4, 20), 78, 1 / 9(4, 5), 23, 1 / 같음 |
+| 대신 보낸 메시지 사건(그런 호출. 메시지 ID 는 모두 2062) | 56(56) / 24(24) / 24(24) |
+| 그 사건의 관계: resource_dependency(`always_after`, `always_before`, `may_run_before`), association, same_actor | 214(24, 24, 166), 107, 9 / 0 / 0 |
+| 그 사건의 제공 없는 행(`subscribed`, `no_provider`) | 0 / 24 / 24 |
+| 대신 보낸 메시지끼리 적지 않은 association | 1471 / 254 / 254 |
+| 덮음: 서비스 모듈 밖에서 부르는 함수, 송신 함수와의 짝 `modelled`, `not_made`, `not_modelled`, `not_accounted` | 106: 2, 1, 18, 0 / 52: 2, 1, 11, 0 / 같음 |
+| 덮음: 대상이 다 풀리지 않은 간접 호출(그중 손으로 본 `other`) | 15(9) / 12(12) / 12(12) |
+| 송신 사건의 코드 `must`, `may`, `unknown` | 70, 61, 7 / 27, 36, 2 / 같음 |
+| 그 규칙 `last_write_before_the_send`, `every_write_of_the_message`(나머지는 쓰기 없음) | 70, 62 / 27, 36 / 같음 |
+| 행 결합(하지 못한 것) | 1(0) / 1(0) / 1(0) |
+| 송신 뒤라서 뺀 쓰기 | 1 / 0 / 0 |
+| trigger 사건(읽은 동작 셋, 읽지 못한 동작 다섯) | 8 / 8 / 8 |
+| trigger 사건의 관계 resource_dependency, association, 제공 없는 행 | 1, 5, 7 / 0, 3, 8 / 같음 |
+| 코드가 달라 뺀 쌍(`command_code_excluded_pairs`) | 10 / 6 / 6 |
+| `checks.command_code` 가 붙은 관계 | 1 / 0 / 0 |
+
+- 세 빌드 모두 0 번인 규칙(시험 예제에서만 돈다. 실제 코드로 확인되지 않음): 덮음의 `not_accounted`, `reached_only_through_resolved_indirect_calls`, 사건을 내지 못한 대신 보낸 메시지(`side_effects_not_reached`, `side_effects_without_transmit_call`), 송신 호출이 둘 이상인 `sent_in` 의 코드 합치기(`several_transmit_calls`), 모든 경로에서 도는 쓰기가 없어 `unknown` 이 된 송신, `row_joins_not_made`, 단계 전제의 `entries_left_out` 과 `actions_without_key`.
+- 기존 사건 82 / 41 / 41 개에 `resource.command_code` 가 붙었다. 다른 필드는 바뀌지 않았다.
+- 기존 관계에서 바뀐 것은 개발 대상의 2 행뿐이다. 키를 모르는 SBN 의 수신 둘(`sbn#17+also0`, `sbn#43+also0`, level unknown)의 후보 제공자에 대신 보낸 메시지 55 개가 더해졌다(`candidate_providers` 64 → 119, 그중 꺼짐 0 → 1). 등급과 키가 바뀐 관계는 세 빌드 모두 0 이다.
+- 제공 없는 행에서 빠진 것: 개발 대상의 2 행(`ds#31+also0/k11`, `sbn#57+also0/k1`. 2062 의 수신). 전에는 제공자 `sb#17`(SB 안의 송신)에 행위자가 없었다(`providers_without_actor`). 이제 대신 보낸 메시지가 제공한다.
+
+#### 하지 않은 것
+
+- EVS 의 이벤트 메시지(단계 3).
+- TBL task 가 앱 대신 보내는 알림 메시지.
+- 단계 4 의 전제.
+- trigger 의 메시지 ID 를 디스패치에서 하나로 읽기. 지금은 task 가 받는 ID 를 모두 대안으로 둔다. 그래서 개발 대상의 trigger 사건 8 개 가운데 실제 명령 ID 는 셋이고(SB 6158 둘, ES 6150 하나), 나머지 다섯은 제공 없는 행(`unprovided`)과 묶음(`CFE_MSG_Init`)의 association 을 만든다.
+- trigger 사건과 그 동작의 사건, 대신 보낸 메시지와 같은 호출의 `also` 사건은 같은 이름이나 같은 호출로 이어진다. 관계 행으로 잇지는 않는다.
+- 보고가 켜지는지를 사건을 만드는 데 쓰지 않는다. C1 에는 보고를 켜는 앱도 보고를 받는 앱도 없다. 그래서 C1 의 대신 보낸 보고 24 개는 모두 제공 없는 행(`subscribed`, `no_provider`)이 된다. 보통의 송신에 구독자가 없을 때와 같은 규칙이다.
 
 ## 4. 실행 문맥
 
@@ -975,6 +1077,7 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
   - CS 밖에서 쓰인 것(비교용): 멤버 범위 가정(D3)과 찍기만 하는 변환(E1)은 개발 대상에서 12 호출(10 모듈), C1 에서 5 호출(5 모듈)에 쓰였고 모두 변수의 시작(멤버 0)이다. 쓰였다는 것이 맞다는 증거는 아니다. 묶음(P1)은 두 대상 모두 ES 의 것 하나다(개발 대상 `cfe_es_backgroundtask.c:164`, C1 `:134`). 행 복사의 필드 거리(첫 단계)는 C1 에서 BP↔CF 의 `sb_route` 관계 18 개를 더 냈다(키 2090, 6186. 감사가 `bp_flowtable.c:58-59`, `cf_def_config.c:36-37` 로 확인).
 - 3.12 절의 규칙은 fixture 다섯으로 본다: 행 복사의 필드 거리(`q_copy_row_offset.c`: 다른 형식, 두 행 복사, 형식 없는 원본은 값을 모름), 간접 호출의 매개변수(`r_indirect_bind.c`: 묶는 것과 묶지 않는 것 — 다른 모듈이 쓰는 포인터, 주소가 샘, 인자 수, 대상을 모르는 호출), 담은 객체를 거쳐 새는 주소와 자기 인자, 묶은 호출의 쓰기(`u_indirect_escape.c`), 규칙 `exact` 와 `module` 의 차이(`s_indirect_module.c`), 포인터 칸(`t_deref_cell.c`: `[*]` 대 `[4]` 는 가능한 쓰기, `[3]` 대 `[4]` 는 아님, 가능한 쓰기에는 `dst` 가 없음). Pass 4 쪽은 `tool/tests/resdep/test_table_contents.py` 다.
 - Pass 4–5 의 시험은 `tool/tests/resdep/` 에 있다. 손으로 만든 facts 를 쓴다. `test_scripts.py` 는 스크립트의 두 부분을 본다: `build_bitcode.py` 의 cpu 별 테이블 규칙, `dev_summary.py` 가 기록에 쓰는 경로.
+- 3.14 절의 규칙은 `tool/tests/resdep/test_step_pre.py`(단계의 전제), `test_side_transmit.py`(대신 보내는 메시지와 덮음 기록), `test_command_code.py`(송신의 코드, trigger 사건, 코드가 다른 쌍)와 추출기의 `test_recorded_calls_list_arguments_guards_and_loops`(fixture `zf_fcncode.c`)로 본다. 셋은 바뀌지 않음을 보는 대조 시험이고, 나머지는 모두 단계 2 전의 도구에서 실패한다.
 - 대상 구성 전체를 한 번 돌리는 smoke 시험을 둔다.
 - facts 의 형식 검사(`FactsDirTests`)는 `RESDEP_FACTS_DIR` 가 있을 때만 돈다. `run_dev.sh` 는 추출 단계 뒤에 방금 쓴 facts 로 이 검사를 돌린다. 묶음마다 실행한 수와 건너뛴 수를 `tests.tsv` 에 적는다. 건너뛴 시험은 실행한 수에 넣지 않는다.
 
@@ -998,6 +1101,8 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
 추출기의 간접 호출 규칙(`indirect_target_rule`)은 facts 의 `params` 와 `extract_run.json` 의 `params` 에 남고, 그 규칙과 행 복사·포인터 칸의 수는 `extract_run.json` 의 `rule_counts` 에 모듈을 더해 남는다(3.12 절). `run_dev.sh --indirect-target-rule` 로 바꾼다. 분석이 기대는 가정(테이블 내용은 기본 이미지, 멤버 범위, 빌드의 닫힌 세계가 실행 중에 이름으로 찾는 것을 보지 못함)은 `run.json` 의 `assumptions` 에 남는다(5 절).
 
 기동 순서의 매개변수(3.13 절)는 `core_start_function`(코어 객체 표를 도는 함수와 근거. `None` 이면 순서를 읽지 않는다), `core_entry_fields` 의 `EarlyInit`, `waits_counted_for_start_order`(`none`, `core`, `all`)다. 값은 `run.json` 의 `params`, 쓰인 수는 `run.json` 의 `start_order.counts`(나눈 task, 놓친 것과 그 까닭, 센 대기, 위치가 있는 사건)와 `infer_run.json` 의 `counts.start_order` 다.
+
+3.14 절에는 새 매개변수가 없다. 행 결합은 `max_rows` 를 쓰고 하지 못한 수를 `run.json` 의 `command_codes.row_joins_not_made` 에 센다(세 빌드 모두 0). 대신 보낸 메시지끼리의 association 은 `singleton_associations` 를 따르고 `infer_run.json` 의 `side_effect_associations_dropped` 에 센다.
 
 대상이 정하는 매개변수(`core_object_table`, `psp_base_modules`, 근거 줄을 바꾸는 `startup_no_entry_evidence`)는 그 대상의 `target.yaml` `analysis_params` 에 근거 줄과 함께 적고, 실행할 때 `--param` 으로 넘긴다. 값은 `run.json` 의 `params` 에 남는다.
 

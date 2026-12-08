@@ -356,8 +356,12 @@ class Model:
                 if isinstance(t, dict) and isinstance(t.get("function"), str)}
 
     def send_apis(self):
-        """Model APIs whose own effect is a send (the transmit calls)."""
-        return sorted(n for n, s in self.apis.items() if isinstance(s, dict) and s.get("op") == "send")
+        """Model APIs whose own effect sends a message (the transmit calls): op send on the resource type of the
+        APIs that the model's messages name (a give of an OSAL semaphore or a put to a queue is not a message)."""
+        rtypes = {(self.apis.get(m.get("api")) or {}).get("resource") for m in self.messages.values()
+                  if isinstance(m, dict) and isinstance(self.apis.get(m.get("api")), dict)}
+        return sorted(n for n, s in self.apis.items()
+                      if isinstance(s, dict) and s.get("op") == "send" and s.get("resource") in rtypes)
 
     def code_functions(self, kind):
         """{function: spec} of command_code.<kind> (set_by, cleared_by, read_by) whose argument indexes are given."""

@@ -43,8 +43,11 @@ class CommandCodes:
         self.clearers = model.code_functions("cleared_by")
         self.readers = model.code_functions("read_by")
         self._index = {}
+        # row_joins_not_made: joins not made because the number of rows is not known or is more than the parameter
+        # max_rows (design.md 3.14)
         self.counts = {"send_events": 0, "by_resolution": {}, "by_rule": {}, "writes_after_the_send_left_out": 0,
-                       "why_unknown": {}, "triggers": {}, "trigger_events": 0}
+                       "why_unknown": {}, "triggers": {}, "trigger_events": 0, "row_joins": 0,
+                       "row_joins_not_made": 0}
 
     def enabled(self):
         return bool(self.setters or self.clearers)
@@ -232,7 +235,7 @@ class CommandCodes:
             var = common[0]
             n = code_vars.get(var) or key_vars.get(var) or 0
             if n <= 0 or n > self.ev.params["max_rows"]:
-                self.counts["row_joins_not_made"] = self.counts.get("row_joins_not_made", 0) + 1
+                self.counts["row_joins_not_made"] += 1
                 continue
             spec = self.model.args_by_index(b["fn"]).get(bind[1]) or {}
             out = {}
@@ -243,7 +246,7 @@ class CommandCodes:
                                                                                rows={var: r})).list()} - {None}
                 for a in ids.list():
                     out.setdefault(str(a.value), set()).update(codes)
-            self.counts["row_joins"] = self.counts.get("row_joins", 0) + 1
+            self.counts["row_joins"] += 1
             return out
         return None
 

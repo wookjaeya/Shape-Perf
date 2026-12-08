@@ -4,7 +4,7 @@
 지금 도구(HEAD `f087bda`)가 앱 사이 레이스 사례마다 무엇을 내는지 출력 파일과 하나씩 대조했다.
 손으로 적용한 판정은 `docs/case_applicability.md` 에 있다. 기대한 원인 관계는 거기서 옮겼다.
 이 단계에서는 도구와 모델을 고치지 않았다.
-단계 1(기동 순서) 뒤의 출력과 다시 대조한 것은 맨 끝의 "1단계 뒤" 절에 있다. 그 위의 절은 단계 0 의 기록 그대로다.
+단계 1(기동 순서) 뒤의 출력과 다시 대조한 것은 "1단계 뒤" 절에, 단계 2 뒤의 것은 맨 끝의 "2단계 뒤" 절에 있다. 그 위의 절은 단계 0 의 기록 그대로다.
 
 ## 대조한 출력
 
@@ -323,3 +323,77 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["non_api_ops_ski
 | c1-post | relations.jsonl | `86d3fdbff663f972e2ee71b4f5f6350af15ab96432d47b99f2b1c764dd15b513` |
 | c1-post | same_actor.jsonl | `5e2eb3e07d9f160c55989d569bc5400ab1b3da4ba8f16cd214fc03f34e705e26` |
 | c1-post | unprovided.jsonl | `857e4701a1c3184eb9a2ba8925bdeeb90d4ab9fc99906bcf1c63c10738c7965d` |
+
+## 2단계 뒤 (2026-12-08)
+
+단계 2(대신 보내는 메시지, 명령 코드, 단계 5 의 전제. `docs/design.md` 3.14 절)를 넣은 도구로 세 대상을 다시 돌려 같은 행을 대조했다. 견준 것은 1단계 뒤의 출력이다.
+
+| 대상 | 사건 | 관계 | same_actor | unprovided |
+|---|---|---|---|---|
+| 개발 대상 | 1793 | 2171 (resource_dependency 1074, association 971, unknown 126) | 865 | 89 |
+| C1 수정 전 | 759 | 504 (resource_dependency 280, required_candidate 2, association 144, unknown 78) | 211 | 92 |
+| C1 수정 뒤 | 759 | 504 (resource_dependency 282, association 144, unknown 78) | 211 | 92 |
+
+- 기존 관계의 등급, 키, 순서 값은 세 대상 모두 바뀌지 않았다. 관계는 더해지기만 했다. 바뀐 기존 행은 개발 대상의 2 행이다(키를 모르는 SBN 수신 둘의 후보 제공자 목록. 3.14 절).
+- 더한 것(개발 대상 / C1 의 빌드마다):
+  - 사건 +84 / +42: 단계 5 의 전제 20 / 10, 대신 보낸 메시지 56 / 24, trigger 8 / 8. 기존 송신 사건 82 / 41 개에 명령 코드가 붙었다.
+  - 관계 +429 / +35: 대신 보낸 메시지 321(resource_dependency 214, association 107) / 0, 단계 5 의 전제 102(24, 78) / 32(9, 23), trigger 6(1, 5) / 3(0, 3).
+  - same_actor +10 / +1: 대신 보낸 메시지 9 / 0, 단계 5 의 전제 1 / 1.
+  - unprovided +7 −2 / +32: trigger 의 제공 없는 행 7 / 8. C1 은 대신 보낸 보고 24 개도 구독자가 없어 제공 없는 행이 된다. 개발 대상의 −2 는 2062 의 수신 둘이 이제 대신 보낸 보고로 제공되는 것이다.
+
+| 사례 | 1단계 뒤 판정 | 2단계 뒤 판정 | 근거 행 |
+|---|---|---|---|
+| C1 | 찾음 | 찾음(그대로) | `bp#16/kN` → `cf#5/kN` 두 빌드 모두 그대로 |
+| R2 | 찾음 | 찾음(그대로) | `sb_service` 관계는 바뀌지 않았다 |
+| C3, C5 | 이 대상에 없음 | 그대로 | 비슷한 관계 그대로 |
+| E01 | 못 찾음 | 그대로 | `cs#46`–`cs#48` 의 unknown 행 그대로 |
+| E11 | 이 대상에 없음 | 그대로 | same_actor 행 그대로 |
+| E08 | 일부 찾음 | 일부 찾음(그대로) | 새 association 40 행(`step:5:es_main_start+pre:CFE_*` 와 HS 의 `hs#1/kN`, `hs#3/kN` 등). 모두 꺼짐. 요청 → ES 스캔은 여전히 없다 |
+| E02 | 일부 찾음 | 찾음 | 아래 |
+| E05 | 일부 찾음 | 찾음 | 아래 |
+| E06, E09 | 못 찾음 | 그대로 | 바뀐 행 없음 |
+| E07 | 기대대로 없음 | 그대로 | CF 의 구독 호출도 보고를 보낸다(`cf#11+tx0`). 키는 2062 다. CF 의 입력 ID 의 행은 바뀌지 않았다 |
+| E04, E13, E16 | 기대대로 없음 | 그대로 | 바뀐 행 없음 |
+
+순서 문제 6 건: 찾음 2(C1, R2), 이 대상에 없음 3(C3, C5, E11), 못 찾음 1(E01). 그대로다.
+원인이 다른 종류인 5 건: 찾음 2(E02, E05), 일부 찾음 1(E08), 못 찾음 2(E06, E09).
+
+### E02 (2단계 뒤)
+
+기대한 사슬의 고리가 모두 관계 행으로 나온다. 모두 resource_dependency 이고 필수 순서 후보가 아니다(`unmet_pre_tolerated`).
+
+1. SBN 의 명령 → 보고 켜기: `sbn#55`(`CFE_SB_TransmitMsg`, `sbn_subs.c:46`, 키 6158, 코드 9 `must`. 코드는 `sbn_subs.c:45` 의 `CFE_MSG_SetFcnCode`) → `model:sb_cmd_enable_sub_reporting+trigger/k2`(키 6158, 코드 9). `published`, `checks.command_code.match: same`, `may_run_before`.
+2. 보고 켜짐 → TO_LAB 의 구독: `model:sb_cmd_enable_sub_reporting` → `to_lab#18+also2`(`sb_service`/`sub_reporting`). 1단계와 같다.
+3. TO_LAB 의 구독 안에서 보낸 보고 → SBN 의 수신: `to_lab#18+tx0`(`CFE_SB_SubscribeEx`, `to_lab_app.c:477`, task `TO_LAB:main`, 키 2062. ID 는 `cfe_sb_task.c:661` 의 `CFE_MSG_Init` 에서 읽음) → `sbn#57+also0/k1`(`CFE_SB_ReceiveBuffer`, `sbn_subs.c:346`). `published`, 조건 "subscription reporting is enabled", `may_run_before`. SBN 의 구독 `sbn#51`(`sbn_app.c:1481`) → `to_lab#18+tx0` 은 `subscribed`.
+
+- 고리 사이: 1 의 trigger 사건과 2 의 동작 사건은 같은 동작(`sb_cmd_enable_sub_reporting`)의 두 사건이다. 2 의 `to_lab#18+also2` 와 3 의 `to_lab#18+tx0` 은 같은 호출의 두 사건이다. 이 둘은 관계 행이 아니라 이름과 호출 id 로 이어진다.
+- 명령 코드가 가른 것: SBN 의 이전 구독 요청 `sbn#56`(코드 11)과 SCH_LAB 의 SB HK 요청(6155, 코드 0)은 보고 켜기·끄기의 trigger 와 관계를 만들지 않는다. 코드가 없었다면 resource_dependency 가 되었을 쌍이다.
+- 같은 꼴의 보고 송신은 개발 대상에서 56 곳이다. 2062 를 구독하거나 받는 DS 와도 이어진다(`ds#23/k11` → `to_lab#18+tx0` 등).
+- 0단계의 까닭 (아)(명령 코드), (라)(보고 송신의 행위자 없음)가 채워졌다.
+
+### E05 (2단계 뒤)
+
+- 앞 고리: 앱의 RUNNING → `step:5:es_main_start+pre:<앱>`. 개발 대상 24 행(resource_dependency, `unmet_pre_tolerated`). 시작 스크립트의 앱 15 개의 20 행(RUNNING 을 올리는 호출이 둘 이상인 앱이 있다)은 `may_run_before` 다. ES 는 시간이 지나면 넘어가기 때문이다. 코어 앱 넷(EVS, SB, TBL, TIME)의 4 행은 `always_after`(`ordered_by_start_up`)다. CFE_ES 자신의 것은 same_actor 1 행이다.
+  - 예: `to_lab#7+also0`(`CFE_ES_WaitForStartupSync` 가 RUNNING 을 올림, `to_lab_app.c:67`) → `step:5:es_main_start+pre:TO_LAB`. `sbn#23+also0`, `cs#17+also0`, `hs#12+also0` 도 같다. `CFE_ES_RunLoop` 로 RUNNING 이 되는 앱(CI_LAB, DS, FM 등)도 같다.
+- 뒤 고리: `step:5:es_main_start` → `cs#17`, `hs#12`, `sbn#23`, `to_lab#7`, `sbn#35`(1단계와 같다).
+- 두 고리는 같은 단계의 두 사건으로 이어진다. 그래서 "다른 앱의 RUNNING → 단계 5 → 앱의 대기" 사슬이 나온다.
+- C1 의 앱은 이 대기를 부르지 않는다. C1 의 앞 고리 9 행은 앱 다섯의 `CFE_ES_RunLoop` 과 코어 앱 넷의 대기에서 온다.
+
+### 2단계 뒤 출력의 sha256
+
+`run_dev.sh` 로 두 번 돌린 개발 대상의 출력은 바이트까지 같다(시간을 담은 기준선 요약과 비교 파일만 다르다).
+
+| 대상 | 파일 | sha256 |
+|---|---|---|
+| dev | events.jsonl | `14ef99daae5de6decc15035422918593113b20b4db443ed0c0b4ca813e4480e6` |
+| dev | relations.jsonl | `9eb6ab269d9124bb788d894c94a5aae63b170587adb56b6852f2c25f4b40fc00` |
+| dev | same_actor.jsonl | `96c4468f9bba5ef7373169d887bea158b760e8020d21d7d76c23be26337a7f7a` |
+| dev | unprovided.jsonl | `4d977599eaa42c242b515cd72e2e9973d65bbd1cd425cfd97276be38016bd167` |
+| c1-pre | events.jsonl | `6350bc677bafca32a939540955cbbda5c088bed9d95c040fa1bac7762c0ce06f` |
+| c1-pre | relations.jsonl | `b33caaedbdae6663694c8d36d7006b9e48100168f3f56f55e1c71583353c40b7` |
+| c1-pre | same_actor.jsonl | `61442a4c5938151eeaa2f02d05e9d4acae934b2a5bf652380a35f73f6df2fcc6` |
+| c1-pre | unprovided.jsonl | `ffeccb7ceefb71d4cba9c481048508451eda37ae0cb5d8dab01b5ebebb1bb41c` |
+| c1-post | events.jsonl | `77fd8fded17f775b30600a2afe323f9363db0a421f9e6848008b2a83b915b081` |
+| c1-post | relations.jsonl | `c9c17bdf04cc97d8658dcefafaf95e9997654ac56e8cc1478e319bb8d6ffe5f4` |
+| c1-post | same_actor.jsonl | `f33424abac34f50ee1de94ab57bdefee2659b93f2c2fc499a0f8d6e857d27557` |
+| c1-post | unprovided.jsonl | `cb312d526729099f3ac4f50a0babe4f58658a5ad4533ba1f9638cde6c2f53d99` |

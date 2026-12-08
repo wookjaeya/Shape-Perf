@@ -243,6 +243,61 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(cov["pairs"], {"modelled": 1, "not_made": 1, "not_modelled": 1, "not_accounted": 1})
         self.assertEqual(cov["not_accounted"], [{"api": "OTHER", "function": "SendReport"}])
         self.assertEqual(cov["by_transmitting_function"]["EVS_Gen"]["class"], {"not_modelled": 1})
+        # the call sites outside the service modules whose callee reaches a function left out on purpose (the
+        # subscribe calls of RPT and TWO)
+        self.assertEqual(cov["calls_from_outside_reaching_not_modelled"], {"EVS_Gen": 2})
+
+    def test_callbacks_indirect_calls_and_the_transmit_path(self):
+        # WALK (called by an application) passes CbSend to ForEach, which calls it through its parameter: the
+        # callback runs inside the call, so its transmit is in the reach of WALK. A resolved indirect call is
+        # followed too. The code of the transmit call itself (CFE_SB_TransmitMsg, defined in the service module)
+        # is not entered: its give of a semaphore is not a message, and neither is that of WAKE. TaskOnly sends
+        # only from the service's own task.
+        c = Case(MODEL.replace("messages:\n", OSAL_GIVE + "messages:\n").replace("\napis:\n", "\napis:\n" + OSAL_GIVE_API))
+        sb = c.add(core_module("sb", "CFE_SB", "SB_Main"), kind="core")
+        for f in ("WALK", "ForEach", "CbSend", "RES", "ResTarget", "CFE_SB_TransmitMsg", "WAKE", "TaskOnly"):
+            sb.fn(f)
+        sb.call("WALK", "ForEach", fn_args=[(0, "CbSend")])
+        sb.call("ForEach", None, indirect=True, target={"k": "param", "func": "ForEach", "index": 0})
+        sb.api("CbSend", "CFE_MSG_Init", {0: ADDR("local:CbSend:Msg"), 1: I(0x0910)}, id="sb#cbinit")
+        sb.api("CbSend", "CFE_SB_TransmitMsg", {0: ADDR("local:CbSend:Msg")}, id="sb#cbtx")
+        sb.call("RES", None, indirect=True, target={"k": "fn", "v": "ResTarget"})
+        sb.api("ResTarget", "CFE_SB_TransmitMsg", {0: ADDR("@Res_Msg")}, id="sb#restx")
+        sb.api("CFE_SB_TransmitMsg", "OS_BinSemGive", {0: LOAD("@Sem")}, id="sb#give")
+        sb.api("WAKE", "OS_BinSemGive", {0: LOAD("@Sem")}, id="sb#wake")
+        sb.call("SB_Main", "TaskOnly")
+        sb.api("TaskOnly", "CFE_SB_TransmitMsg", {0: ADDR("@Hk_Msg")}, id="sb#hk")
+        app = c.add(Mod("app"))
+        app.fn("APP_Main")
+        for i, api in enumerate(("WALK", "RES", "CFE_SB_TransmitMsg", "WAKE")):
+            app.api("APP_Main", api, {0: ADDR("@App_Msg")} if api == "CFE_SB_TransmitMsg" else {}, id=f"app#{i}")
+        c.app("app", "APP_Main", "APP")
+        cov = run_json(c.run())["side_effect_transmits"]["coverage"]
+        self.assertEqual(sorted((x["api"], x["function"]) for x in cov["not_accounted"]),
+                         [("RES", "ResTarget"), ("WALK", "CbSend")])
+        self.assertEqual(cov["reached_only_through_resolved_indirect_calls"],
+                         [{"api": "RES", "function": "ResTarget"}, {"api": "WALK", "function": "CbSend"}])
+        self.assertEqual(cov["transmitting_functions_not_reached_from_outside"], ["TaskOnly"])
+        self.assertEqual(cov["address_taken_functions_reaching_transmits"], ["CbSend"])
+        self.assertEqual([(x["kinds"], x["functions"]) for x in cov["unresolved_indirect_calls_in_reach"]],
+                         [("param", 1)])
+
+
+OSAL_GIVE = """  osal_binsem:
+    key: "{name}"
+    key_evidence: ["os.c:1"]
+    states: [given]
+    initial_state: {instances: [], evidence: ["os.c:1"]}
+"""
+OSAL_GIVE_API = """  OS_BinSemGive:
+    resource: osal_binsem
+    op: send
+    args:
+      - {index: 0, role: key, what: sem_id, via: handle}
+    pre: []
+    post: [given]
+    evidence: ["os.c:1"]
+"""
 
 
 SIDE = """

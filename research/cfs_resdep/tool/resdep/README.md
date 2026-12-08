@@ -127,6 +127,13 @@ python3 -m resdep report $W/out
 - `infer.py`: `checks.consumer_may_run_before_provider`(`always_after`, `always_before`, `may_run_before`, `unknown`), `checks.start_order`(두 위치와 까닭), `checks.initial_state_from`. `always_after` 는 `not_required_because` 에 `ordered_by_start_up` 을 더한다. `infer_run.json` 의 `counts.start_order`. 행위자가 없는 사용 쪽인데 행위자 있는 제공 쪽이 있는 것(관계도 `unprovided` 행도 되지 않음)은 `infer_run.json` 의 `consumers_without_actor_provided` 에 적는다.
 - `crossbuild.py`: `consumer_may_run_before_provider` 도 견준다.
 
+## 대신 보내는 메시지, 명령 코드, 단계의 전제 (3.14 절)
+
+- `resolve.py`: 단계에 `pre` 가 있으면, 단계 앞의 일(코어 객체 표의 행, 시작 스크립트의 줄)이 만드는 그 자원마다 사건 하나(`step:<키>:es_main_start+pre:<키>`, `run.json` 의 `start_order.step_pre`). 모델 API 호출마다 그 API 의 `sent_in` 송신마다 send 사건 하나(`<호출 id>+tx<i>`). 행위자, task, 위치는 호출의 것이다. `trigger_message` 가 있는 비 API 동작마다 그 동작을 일으키는 메시지의 사건(`model:<동작>+trigger/kN`, op receive).
+- `transmits.py`: 대신 보내는 메시지의 ID 를 `sent_in` 함수 안 송신 호출의 키에서 읽는다. 덮음 기록(`run.json` 의 `side_effect_transmits.coverage`)은 서비스 모듈 밖에서 부르는 함수마다 그 코드가 닿는 송신 함수를 모델의 셋(`modelled`, `not_made`, `not_modelled`) 가운데 하나로 가른다. 어디에도 들지 않으면 `not_accounted` 다. 직접 호출, 대상이 함수 이름뿐인 간접 호출, 직접 호출에 넘긴 함수 인자(다른 문맥에서 도는 API 의 것은 빼고)를 따른다. 송신 API 의 코드에는 들어가지 않는다.
+- `commands.py`: send 사건의 `resource.command_code`(`values`, `resolution`, `rule`, `writers`)와 trigger 사건의 코드와 ID. 수는 `run.json` 의 `command_codes`.
+- `infer.py`: 두 사건이 모두 코드를 알고 공통 코드가 없으면 관계도 association 도 만들지 않는다(`infer_run.json` 의 `command_code_excluded_pairs`). 양쪽에 코드가 있으면 `checks.command_code`. 대신 보낸 메시지의 쪽이 있으면 `provider_transmit`, `consumer_transmit`. 두 행위자의 대신 보낸 메시지끼리의 association 은 적지 않고 센다(`side_effect_associations_dropped`, `singleton_associations` 를 따른다).
+
 ## 매개변수
 
 `resolve --param 이름=값` 으로 바꾼다. 쓴 값은 `run.json` 에 남고, 한계에 닿은 횟수는 `run.json` 과 보고서에 나온다. 기본값은 `params.py` 에 있다.
@@ -144,7 +151,7 @@ python3 -m resdep report $W/out
 | `weak_sources` | `maybe_enclosing` 쓰기를 뺄지(키와 조건에 같이 쓴다) |
 | `guard_initial_zero` | 구성 값을 복사해 둔 위치의 처음 0 을 판정에서 빼는 규칙: `drop_when_copy_proven`(기본값. 복사가 증명될 때만), `keep`, `drop_when_config_source`(증명 없이 뺀다. 첫 판의 규칙) |
 | `caller_guard_depth` | 호출한 쪽의 조건을 몇 단계 위까지 보는가 |
-| `max_rows` | 행 대응에서 시도하는 행 조합 수의 한계 |
+| `max_rows` | 행 대응에서 시도하는 행 조합 수의 한계. 명령 코드의 행 결합(3.14 절)도 이 값을 넘으면 하지 않고 `command_codes.row_joins_not_made` 에 센다 |
 | `guard_values_shown`, `guard_writers_shown` | 사건에 적는 값과 쓰기의 수(전체 수는 따로 적는다) |
 | `core_object_table` | 코어 서비스를 표 하나로 선언하는 cFE 의 표(전역 이름, 필드 위치, 코어 앱인 `ObjectType` 값, 근거). 기본값은 없음. 대상의 `target.yaml` `analysis_params` 가 준다. 선택 필드 `function_call_types`: ES 가 칸의 함수를 직접 부르는 행의 `ObjectType` 값. 있으면 그 호출을 대상을 읽은 간접 호출로 본다(design.md 3.13) |
 | `psp_base_modules` | 플랫폼의 시작 함수가 부르는 PSP 기본 모듈 목록을 읽는 방법(목록 전역, 시작·초기화·분배 함수, 모듈 종류, 행과 API 구조체의 필드 위치, 근거). 기본값은 cFS PSP 의 것이고 `None` 이면 읽지 않는다. 같은 설명으로 시작 함수가 주 함수를 부르는 순서도 읽는다(가정 셋은 `contexts.json` 의 `platform_start_order.assumed`). 읽지 못한 것은 `configuration.problems` 에 `platform start-up:` 으로 남는다 |

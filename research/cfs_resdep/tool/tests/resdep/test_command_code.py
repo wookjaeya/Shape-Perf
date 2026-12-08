@@ -274,9 +274,9 @@ class TriggerTest(unittest.TestCase):
         r = rel(out, "snd#tx1", k)
         self.assertEqual((r["level"], r["state"]), ("resource_dependency", "published"))
         self.assertEqual(r["checks"]["command_code"]["match"], "same")
-        # the second send carries another code: the same route, but not the triggering message
-        r2 = rel(out, "snd#tx2", k) or rel(out, k, "snd#tx2")
-        self.assertEqual(r2["level"], "association")
+        # the second send carries another code: the same message ID, but another message. The pair forms no
+        # relation, not even an association
+        self.assertIsNone(rel(out, "snd#tx2", k) or rel(out, k, "snd#tx2"))
         with open(os.path.join(out["paths"]["out"], "infer_run.json")) as fh:
             self.assertGreaterEqual(json.load(fh)["counts"]["command_code_excluded_pairs"], 1)
         # a message whose code is not known may carry any code
@@ -287,7 +287,7 @@ class TriggerTest(unittest.TestCase):
         hk = [e["id"] for e in out["events"] if e.get("effect") == "trigger_message"
               and e["resource"]["key"] == str(HK)][0]
         row_hk = [e["id"] for e in out["events"] if e.get("call") == "row#tx" and e["resource"]["key"] == str(HK)][0]
-        self.assertEqual((rel(out, row_hk, hk) or rel(out, hk, row_hk))["level"], "association")
+        self.assertIsNone(rel(out, row_hk, hk) or rel(out, hk, row_hk))
 
 
 class ModelCheckTest(unittest.TestCase):

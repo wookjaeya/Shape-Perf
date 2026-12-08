@@ -25,7 +25,8 @@ cFE 와 OSAL 의 공개 API 가 자원에 무엇을 하는지 적은 자료다. 
 | `sb.yaml` | Software Bus, 메시지 ID 를 다루는 CFE_MSG 함수 | `sb_pipe`, `sb_route`, `sb_service` | 14 |
 | `osal.yaml` | 이름으로 찾는 OSAL 객체 | `osal_queue`, `osal_binsem`, `osal_countsem`, `osal_mutex`, `osal_task`, `osal_timebase`, `osal_timer` | 34 |
 | `es.yaml` | Executive Services | `es_app`, `es_lib`, `es_system_state`, `cds` | 20 |
-| `evs.yaml` | Event Services 의 메시지 찍기 함수만(`print_functions`) | | 0 |
+| `evs.yaml` | Event Services 의 메시지 찍기 함수(`print_functions`)와 일부러 넣지 않은 이벤트 메시지 송신(`transmits_not_modelled`) | | 0 |
+| `time.yaml` | Time Services 의 일부러 넣지 않은 송신(`transmits_not_modelled`)만 | | 0 |
 | `libc.yaml` | C 라이브러리의 서식 함수(`format_functions`: `snprintf`)와 읽기만 하는 함수(`read_only_functions`: `strlen`). G3 에 쓰는 것만이고 최소 목록이다(아래 "목록의 선택 기준"). 근거는 C 표준의 절(`standard`) | | 0 |
 | `check_model.py` | 모델을 대상 소스와 대조하는 검사 | | |
 
@@ -51,6 +52,14 @@ cFE 와 OSAL 의 공개 API 가 자원에 무엇을 하는지 적은 자료다. 
   - `performed_in`: 서비스 task 에서 도는 비 API 동작을 하는 함수(`{function, evidence}` 또는 그 목록). `runs_in: service task` 인 동작 모두에 적었다.
   - `initial_state.holds_from: {op, step, evidence}`: 처음 상태가 그 단계부터 성립한다.
   - `post_if[].if_arg: {index, core: {min, max}, app: {min, max}}`: 상태를 만드는 조건이 인자의 범위일 때. `max` 가 없으면 위 끝이 없다.
+
+- 대신 보내는 메시지와 명령 코드, 단계의 전제(`docs/design.md` 3.14 절). 메시지 ID 의 값과 명령을 보내는 앱은 적지 않는다. 도구가 빌드에서 읽는다.
+  - `side_effects[]` 의 `sent_in: {function, evidence}`: API 가 호출 안에서 보내는 메시지를 실제로 보내는 서비스 함수. 도구는 그 함수 안 송신 호출의 키를 메시지 ID 로 읽는다. `requires: {resource, key, states}` 는 그 송신이 서는 서비스 상태다(구독 보고는 `sub_reporting`).
+  - `transmits_not_made[]`(API): 코드가 그 함수에 닿지만 이 API 로는 보내지 않는 것. `{function, why, evidence}`.
+  - `transmits_not_modelled.<함수>`(파일): 호출 안에서 보내지만 일부러 넣지 않은 것. `{what, msgid, reached_from, why, evidence}`. EVS 의 이벤트 메시지(단계 3 으로 미룸)와 세 빌드에 없는 TIME 의 외부 시각원 송신이다.
+  - `command_code`(sb.yaml): 명령 메시지의 코드를 쓰는 함수(`set_by`: `CFE_MSG_SetFcnCode`), 0 으로 지우는 함수(`cleared_by`: `CFE_MSG_Init`), 읽는 함수(`read_by`: `CFE_MSG_GetFcnCode`)의 인자 번호, 그리고 명령이 일으키는 동작이 전제하는 것(`trigger`: 그 메시지가 보내졌음, `sb_route`/`published`).
+  - `non_api_ops.<동작>.trigger_message: {msgid, command_code}`: 그 동작을 일으키는 명령의 매크로 이름이다. 값은 적지 않는다. 도구는 코드를 디스패치의 조건에서, ID 를 그 task 가 받는 메시지에서 읽는다.
+  - `steps[].pre`: 단계가 서기 전에 필요한 것. `{resource, op, states, on_unmet_pre, evidence}` 와 키 `{created_before_step: true}`(단계 앞의 일이 만드는 그 자원 모두. 도구가 빌드에서 읽는다). 단계 5 에만 적었다.
 
 ## 목록의 선택 기준
 
@@ -79,10 +88,12 @@ python3 model/cfs-v7.0.1/check_model.py model/cfs-v7.0.1 <번들 뿌리>
 - 상태 코드의 값이 헤더와 같은지 본다. `--fix-codes` 를 주면 `codes` 를 헤더에서 다시 만든다.
 - 찍기 함수마다 `format` 이 0 이상의 정수이고, 인용한 헤더 줄에 그 원형과 `OS_PRINTF(format + 1, format + 2)` 가 있고, 인용한 `.c` 범위에 그 함수의 정의가 있는지 본다.
 - 기동 순서의 필드: `sequence` 의 동작 이름과 `order_from`, 단계의 키와 근거, `start_order` 의 값, `holds_from` 의 동작과 단계, `if_arg` 의 꼴, `performed_in` 함수의 정의가 인용한 `.c` 범위에 있는지.
+- 3.14 절의 필드: `sent_in` 함수와 `transmits_not_modelled` 함수의 정의가 인용한 `.c` 범위에 있는지, `transmits_not_made` 의 함수가 인용한 줄에 나오는지, `requires` 와 `trigger` 와 단계 `pre` 의 상태가 선언된 것인지, `command_code` 의 함수마다 인자 번호와 정의가 든 근거가 있는지, `trigger_message` 의 두 칸이 `{macro: M}` 인지.
 
 ## v0 에 없는 것
 
 - 파일과 파일 시스템, EVS(이벤트 등록과 필터), TIME(동기 콜백, 1 Hz), FS, 메모리 풀, 범용 카운터, 성능 기록.
-- 이벤트 송신이 Software Bus 로 나가는 경로. 지금은 이벤트의 이름만 적는다.
-- 명령 코드로 갈리는 메시지. 지금의 키는 메시지 ID 까지다.
+- 이벤트 송신이 Software Bus 로 나가는 경로. 지금은 이벤트의 이름과, 넣지 않았다는 기록(`evs.yaml` 의 `transmits_not_modelled`)만 있다.
+- 서비스 task 가 앱 대신 보내는 메시지(TBL 의 알림 메시지. API 호출 안이 아니라 TBL task 의 명령 처리에서 보낸다).
+- 단계 4(앱 기록이 모두 LATE_INIT)의 전제. `es_app` 에 LATE_INIT 상태가 없다.
 - 모델에 든 서비스의 나머지 API 가운데 대상 구성의 앱이 부르는 것: `CFE_SB_AllocateMessageBuffer`, `CFE_SB_SetPipeOpts`, `CFE_TBL_DumpToBuffer`, `CFE_ES_GetTaskInfo`, `OS_TaskInstallDeleteHandler` 등.

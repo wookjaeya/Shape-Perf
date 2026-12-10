@@ -1,11 +1,8 @@
 attribution	side	pair	tool_keys
-service	only_tool	evs->hs	2056,2057
 service	only_tool	lc->sc	6313
-service	only_tool	sb->sbn	2061,2062
 service	only_tool	sbn->sb	6158
 service	only_tool	sbn->to_lab	2299,2300,2301,2302,2303
 service	only_tool	sch_lab->cf	6324,6325
-service	only_tool	time->sch_lab	6161
 service	only_baseline	ds->hs	
 service	only_baseline	ds->sbn	
 service	only_baseline	hs->es	
@@ -20,7 +17,6 @@ caller	only_tool	ci_lab->ds	2062
 caller	only_tool	ci_lab->sbn	2062
 caller	only_tool	cs->ds	2062
 caller	only_tool	cs->sbn	2062
-caller	only_tool	evs->hs	2056,2057
 caller	only_tool	fm->ds	2062
 caller	only_tool	fm->sbn	2062
 caller	only_tool	hk->ds	2062
@@ -36,7 +32,6 @@ caller	only_tool	mm->ds	2062
 caller	only_tool	mm->sbn	2062
 caller	only_tool	sample_app->ds	2062
 caller	only_tool	sample_app->sbn	2062
-caller	only_tool	sb->sbn	2061
 caller	only_tool	sbn->ds	2062
 caller	only_tool	sbn->sb	6158
 caller	only_tool	sbn->to_lab	2299,2300,2301,2302,2303
@@ -45,7 +40,6 @@ caller	only_tool	sc->sbn	2062
 caller	only_tool	sch_lab->cf	6324,6325
 caller	only_tool	tbl->sbn	2062
 caller	only_tool	time->sbn	2062
-caller	only_tool	time->sch_lab	6161
 caller	only_tool	to_lab->ds	2062
 caller	only_tool	to_lab->sbn	2062
 caller	only_baseline	ds->hs	

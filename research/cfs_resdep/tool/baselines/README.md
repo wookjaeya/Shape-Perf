@@ -118,6 +118,7 @@ tool/baselines/compare.py --relations <도구 출력>/relations.jsonl --baseline
   - API 안에서 서비스가 보내는 메시지(구독 안의 보고 등)는 두 귀속으로 낸다. `service`(기본): 보내는 코드가 있는 서비스 모듈. 기준선과 같은 단위다. `caller`: 그 API 를 부른 모듈. 호출자 추적으로 드러난 관계다. 기준선은 "어느 앱의 호출이 서비스 안의 송신을 일으키는가"를 표현하지 못한다.
   - 전의 규칙(`--sb-direction api_name`)은 두 API 이름 중 구독 API 가 아닌 쪽을 발행자로 보았다. API 안의 보고는 거꾸로 적고, 일반 송신 → 수신처럼 두 쪽 모두 구독 API 가 아니거나 모두 구독 API 인 관계는 버렸다. 기록을 다시 내기 위해 남긴다.
   - `run_dev.sh` 는 세 형태를 낸다: `compare.json`(의존성 등급, `state`), `compare_level_only.json`(의존성 등급, 전 규칙), `compare_earlier.json`(모든 등급, 전 규칙. 2026-12-10 전의 기록과 같다).
+- SB 그래프의 두 파일: `sbgraph` 는 호출끼리의 쌍, `sbgraph_tables` 는 테이블 언급이 낀 쌍만 담는다(`pair_tables`). SB 그래프 전체는 둘의 합이며 `compare.py` 가 `sbgraph_all` 로 모듈 쌍을 비교한다(2026-12-10 더함). `sbgraph_tables` 하나와의 비교는 호출끼리의 쌍(개발 빌드 3 쌍)을 도구 단독으로 잘못 센다.
 - 의존성 등급만 비교하면 SB 그래프의 지점 표(`sb_route`)는 맞는 것이 없다(`in_api` 0). 기준선의 발행 지점은 `CFE_MSG_Init` 이고 도구의 의존성은 송신 호출에서 시작하기 때문이다. SB 는 모듈 쌍이 공통 단위다.
 - 기본으로 빼는 것: 도구의 `same-app` 층 관계, 기준선에서 제공과 사용이 같은 모듈인 관계(`--same-module` 로 넣는다). 제공 사건이 없는 도구 관계(`unknown`)는 짝을 지을 수 없어 따로 센다.
 - `--level` 로 도구 관계의 수준을 고른다(여러 번 쓸 수 있다).

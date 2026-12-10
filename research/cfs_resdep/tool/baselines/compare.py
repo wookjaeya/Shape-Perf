@@ -462,6 +462,17 @@ def run(relations, events, baselines_dir, line_slack=0, same_module=False, level
                     entry["module_pairs_other_attribution"] = sb_module_pairs(
                         tool, rels, sb_direction, [a for a in ATTRIBUTIONS if a != attribution][0])
             result["compare"][name] = entry
+        # The SB graph baselines are two files: sbgraph (pairs of calls) and sbgraph_tables (only the pairs with a
+        # table mention). The SB graph as a whole is their union; compare by module pair against it too.
+        if all(n in base for n in MACRO_KEY_BASELINES):
+            union = [r for n in sorted(MACRO_KEY_BASELINES) for r in base[n]]
+            entry = {"key_compared": False, "table": None,
+                     "why_no_site_table": "union of sbgraph and sbgraph_tables, compared by module pair only",
+                     "module_pairs": sb_module_pairs(tool, union, sb_direction, attribution)}
+            if sb_direction == "state":
+                entry["module_pairs_other_attribution"] = sb_module_pairs(
+                    tool, union, sb_direction, [a for a in ATTRIBUTIONS if a != attribution][0])
+            result["compare"]["sbgraph_all"] = entry
         result["tool_types_no_baseline_searches"] = {t: n for t, n in sorted(by_type.items()) if t not in covered}
         if "callgraph" in base:
             result["callgraph_visibility"] = callgraph_visibility(tool, base["callgraph"], kinds)

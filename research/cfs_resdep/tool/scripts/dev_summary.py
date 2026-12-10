@@ -264,7 +264,7 @@ def main():
                 rows.append([form, b, ",".join(c["parameters"].get("levels") or ["all"]), mp.get("direction"),
                              mp.get("attribution"), mp["tool"], mp["base"], mp["both"], mp["only_t"], mp["only_b"],
                              mp["tool_unaligned_relations"]])
-                if form == "state" and b == "sbgraph_tables":
+                if form == "state" and b == "sbgraph_all":
                     keys = mp.get("tool_pair_keys") or {}
                     lists += [[mp["attribution"], "only_tool", p, ",".join(keys.get(p, []))]
                               for p in mp["only_tool_pairs"]]

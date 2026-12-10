@@ -483,6 +483,11 @@ class CompareTests(TreeCase):
                           self.out, modules_json=self.modules_json, sb_direction="api_name")
         self.assertEqual(old["compare"]["sbgraph"]["module_pairs"]["both"], 1)
         self.assertIsNone(res["compare"]["sbgraph_tables"]["table"])
+        # the union of the two SB graph files is compared by module pair
+        allp = res["compare"]["sbgraph_all"]["module_pairs"]
+        self.assertEqual(allp["base"], len({(r["p"].module, r["c"].module) for n in ("sbgraph", "sbgraph_tables")
+                                            for r in compare.load_baselines(self.out, False)[0][n]
+                                            if r["type"] == "sb_route"}))
         self.assertEqual(res["callgraph_visibility"]["table"]["not_visible"], 2)
 
     def test_line_slack(self):

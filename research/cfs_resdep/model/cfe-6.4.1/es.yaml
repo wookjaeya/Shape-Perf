@@ -7,7 +7,7 @@
 # Port from model/cfs-v7.0.1/es.yaml (porting rule of model/cfe-6.4.1). Every field was re-derived from the 6.4.1
 # code; argument indexes follow the 6.4.1 prototypes (cfe/fsw/cfe-core/src/inc/cfe_es.h).
 #
-# Ported, same name and same job (15 APIs, 7 non_api_ops):
+# Ported, same name and same job (15 APIs, 8 non_api_ops):
 #   CFE_ES_GetAppIDByName, CFE_ES_GetAppID, CFE_ES_GetAppInfo, CFE_ES_CreateChildTask, CFE_ES_DeleteChildTask,
 #   CFE_ES_ExitChildTask, CFE_ES_RunLoop, CFE_ES_ExitApp, CFE_ES_RestartApp, CFE_ES_ReloadApp, CFE_ES_DeleteApp,
 #   CFE_ES_WaitForStartupSync, CFE_ES_RegisterCDS, CFE_ES_CopyToCDS, CFE_ES_RestoreFromCDS;
@@ -86,7 +86,9 @@
 # ------------------------------------------------------------------------------------------------------------------
 #
 # Format: docs/design.md section 3.6. Fields added to that format (same meaning in every file of this directory):
-#   meta.source_tree_sha256_list  digest of the list of files of the release tree that the evidence paths refer to
+#   meta.bundle                 name of the release tree that the evidence paths refer to (kept because check_model.py
+#                               requires it; the rule's three keys are given as well)
+#   meta.source_tree_sha256_list  digest of the list of files of that release tree
 #   codes                       numeric value (signed 32-bit) of every status code named in the file
 #   resource_types.<t>:
 #     key_notes, key_evidence   how the key is formed and compared
@@ -165,7 +167,7 @@
 # the key is reached through a handle or a memory location: the key is then the key of the resource addressed by
 # the call that produced the handle (api_out) or bound the location (op bind).
 # In `normalize`, {value} is the resolved argument and {app} is the name of the application that owns the calling task.
-meta: {cfe: "6.4.1 OSS release", osal: "4.1.1", source_tree_sha256_list: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435}
+meta: {cfe: "6.4.1 OSS release", osal: "4.1.1", bundle: cFE-6.4.1-OSS-release, source_tree_sha256_list: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435}
 
 resource_types:
   es_app:
@@ -489,6 +491,8 @@ resource_types:
         evidence:
           - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:391-400"
           - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:727-941"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:230"
+          - "osal/src/os/posix/osapi.c:3174-3177"
 
   es_system_state:
     key: "{level}"
@@ -559,7 +563,7 @@ resource_types:
           AppStartupCounter is incremented by CFE_ES_AppCreate for every application it creates (startup-script
           entries; also start commands and restarts while the point is not released) and decremented by the first
           CFE_ES_RunLoop call with CFE_ES_APP_RUN of an INITIALIZING application and by every
-          CFE_ES_WaitForStartupSync call, before the release. Core applications are not counted. ES has no timeout of
+          CFE_ES_WaitForStartupSync call of a task that has a task record, before the release. Core applications are not counted. ES has no timeout of
           its own: when a counted application makes neither call, the point is never released and every waiter
           returns after its own timeout.
         evidence:
@@ -1136,7 +1140,7 @@ apis:
         - "cfe/fsw/cfe-core/src/es/cfe_es_cds.c:303-317"
         - "cfe/fsw/cfe-core/src/es/cfe_es_cds_mempool.c:324-419"
     side_effects:
-      - {kind: event, id: CFE_ES_CDS_REGISTER_ERR_EID, type: ERROR, when: "return value < 0", sent_as: the calling application}
+      - {kind: event, id: CFE_ES_CDS_REGISTER_ERR_EID, type: ERROR, when: "return value < 0", sent_as: "the calling application (application ID 0 when the caller has no task record)"}
     notes: >-
       A block that already exists can come from an earlier call in the same run or from an earlier run whose
       critical data store image was kept (see initial_state of cds).

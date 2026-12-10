@@ -1177,3 +1177,38 @@ apis:
       - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_api.c:1702-1735"
 
 codes:
+  CFE_TBL_ERR_INVALID_NAME: {value: -872415230, hex: "0xcc000002", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:932"]}
+  CFE_TBL_ERR_INVALID_HANDLE: {value: -872415231, hex: "0xcc000001", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:924"]}
+  CFE_TBL_INFO_TABLE_LOCKED: {value: 1275068440, hex: "0x4c000018", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1097"]}
+  CFE_TBL_INFO_UPDATE_PENDING: {value: 1275068420, hex: "0x4c000004", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:947"]}
+  CFE_TBL_ERR_DUMP_ONLY: {value: -872415216, hex: "0xcc000010", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1041"]}
+  CFE_EVS_APP_NOT_REGISTERED: {value: -1040187390, hex: "0xc2000002", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:174"]}
+  CFE_SUCCESS: {value: 0, evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:158"]}
+  CFE_TBL_WARN_DUPLICATE: {value: 1275068423, hex: "0x4c000007", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:973"]}
+  CFE_TBL_ERR_DUPLICATE_DIFF_SIZE: {value: -872415220, hex: "0xcc00000C", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1010"]}
+  CFE_TBL_ERR_DUPLICATE_NOT_OWNED: {value: -872415219, hex: "0xcc00000D", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1018"]}
+  CFE_TBL_INFO_RECOVERED_TBL: {value: 1275068455, hex: "0x4c000027", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1226"]}
+  CFE_TBL_WARN_NOT_CRITICAL: {value: 1275068454, hex: "0x4c000026", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1214"]}
+  CFE_ES_ERR_APPID: {value: -1006632959, hex: "0xc4000001", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:223"]}
+  CFE_ES_CDS_ALREADY_EXISTS: {value: 1140850701, hex: "0x4400000d", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:295"]}
+  CFE_TBL_ERR_INVALID_SIZE: {value: -872415229, hex: "0xcc000003", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:941"]}
+  CFE_TBL_ERR_INVALID_OPTIONS: {value: -872415195, hex: "0xcc000025", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1204"]}
+  CFE_TBL_ERR_REGISTRY_FULL: {value: -872415226, hex: "0xcc000006", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:965"]}
+  CFE_TBL_ERR_HANDLES_FULL: {value: -872415221, hex: "0xcc00000B", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1002"]}
+  CFE_TBL_ERR_BAD_APP_ID: {value: -872415222, hex: "0xcc00000A", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:995"]}
+  CFE_TBL_INFO_UPDATED: {value: 1275068430, hex: "0x4c00000E", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1027"]}
+  CFE_TBL_ERR_NO_ACCESS: {value: -872415224, hex: "0xcc000008", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:980"]}
+  CFE_TBL_ERR_LOAD_IN_PROGRESS: {value: -872415214, hex: "0xcc000012", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1055"]}
+  CFE_TBL_ERR_NO_BUFFER_AVAIL: {value: -872415217, hex: "0xcc00000F", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1034"]}
+  CFE_TBL_ERR_FILE_FOR_WRONG_TABLE: {value: -872415200, hex: "0xcc000020", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1152"]}
+  CFE_TBL_WARN_SHORT_FILE: {value: 1275068437, hex: "0x4c000015", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1078"]}
+  CFE_TBL_WARN_PARTIAL_LOAD: {value: 1275068450, hex: "0x4c000022", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1169"]}
+  CFE_TBL_ERR_FILE_NOT_FOUND: {value: -872415213, hex: "0xcc000013", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1061"]}
+  CFE_TBL_ERR_ILLEGAL_SRC_TYPE: {value: -872415215, hex: "0xcc000011", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1048"]}
+  CFE_TBL_ERR_PARTIAL_LOAD: {value: -872415197, hex: "0xcc000023", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1180"]}
+  CFE_TBL_INFO_NO_UPDATE_PENDING: {value: 1275068439, hex: "0x4c000017", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1091"]}
+  CFE_TBL_ERR_NEVER_LOADED: {value: -872415227, hex: "0xcc000005", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:958"]}
+  CFE_TBL_ERR_UNREGISTERED: {value: -872415223, hex: "0xcc000009", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:987"]}
+  CFE_TBL_INFO_NO_VALIDATION_PENDING: {value: 1275068442, hex: "0x4c00001A", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1109"]}
+  CFE_TBL_INFO_VALIDATION_PENDING: {value: 1275068441, hex: "0x4c000019", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1103"]}
+  CFE_TBL_INFO_DUMP_PENDING: {value: 1275068452, hex: "0x4c000024", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:1189"]}

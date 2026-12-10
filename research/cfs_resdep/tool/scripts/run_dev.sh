@@ -156,10 +156,19 @@ resdep report "$V" >/dev/null
 
 step baselines python3 "$SPACE/tool/baselines/run_baselines.py" --target-dir "$TARGET" --startup "$STARTUP" \
     --out "$OUT/baselines" >"$OUT/baselines.txt"
-step compare python3 "$SPACE/tool/baselines/compare.py" --relations "$P/relations.jsonl" \
-    --events "$P/events.jsonl" --baselines "$OUT/baselines" --json "$OUT/compare.json" >"$OUT/compare.txt"
+# The comparison counts the tool's dependency levels (resource_dependency, required_candidate), with the SB
+# publisher read from the relation's state (compare.py). Two earlier forms are kept beside it for the record:
+# compare_earlier.json (every level, publisher by API name: the table of the records before 2026-12-10) and
+# compare_level_only.json (dependency levels, publisher by API name).
+LEVELS="--level resource_dependency --level required_candidate"
+cmp_() { python3 "$SPACE/tool/baselines/compare.py" --relations "$P/relations.jsonl" --events "$P/events.jsonl" \
+    --baselines "$OUT/baselines" --modules-json "$TARGET/modules.json" "$@"; }
+step compare cmp_ $LEVELS --json "$OUT/compare.json" >"$OUT/compare.txt"
+cmp_ --sb-direction api_name --json "$OUT/compare_earlier.json" >"$OUT/compare_earlier.txt"
+cmp_ --sb-direction api_name $LEVELS --json "$OUT/compare_level_only.json" >"$OUT/compare_level_only.txt"
 
-(cd "$OUT" && find apis.json build_symbols.json facts pipeline variant_indirect baselines compare.json -type f | LC_ALL=C sort \
+(cd "$OUT" && find apis.json build_symbols.json facts pipeline variant_indirect baselines compare.json \
+    compare_earlier.json compare_level_only.json -type f | LC_ALL=C sort \
     | xargs sha256sum) >"$OUT/sha256.txt"
 
 if [ -n "$RECORDS" ]; then

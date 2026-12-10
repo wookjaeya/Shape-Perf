@@ -910,9 +910,9 @@ Pass 4 에 더한 것: `cell: "may"` 쓰기의 값은 `may`(`cell_may_writers`).
   - 비 API 동작의 `trigger_message: {msgid, command_code}`: 매크로 이름이다. 값은 적지 않는다. SB 의 보고 켜기·끄기, ES 의 앱 시작, TBL 의 명령 다섯에 있다.
 - 추출기: `apis.json` 의 `recorded_calls`(모델의 `set_by`)에 든 함수의 호출을 인자 값, 조건, 루프와 함께 `calls[]` 에 적는다. API 가 아니라서 사건과 쓰기는 생기지 않는다. 깊이 한계가 그 인자와 조건을 자른 횟수는 `params.recorded_call_cuts` 에 따로 센다(8 절. 개발 대상 `guard_depth` 2, C1 0).
 - 송신 사건의 코드(`resource.command_code`: `values`, `resolution`, `rule`, `writers`). 메시지 위치를 쓰는 `set_by`, `cleared_by` 호출에서 읽는다.
-  - `last_write_before_the_send`: 메시지가 송신 함수의 지역 객체이고 쓰기와 송신이 모두 그 함수의 루프 밖일 때. 송신 앞의 쓰기 가운데 모든 경로에서 도는 마지막 것(조건이 송신의 조건에 드는 것)과 그 뒤의 쓰기다. 소스 순서를 실행 순서로 본다(3.13 절 가정 1). 하나뿐이면 `must` 다. 송신 뒤의 쓰기는 빼고 센다(`writes_after_the_send_left_out`).
+  - `last_write_before_the_send`: 메시지가 송신 함수의 지역 객체이고 쓰기와 송신이 모두 그 함수의 루프 밖일 때. 송신 앞의 쓰기 가운데 모든 경로에서 도는 마지막 것(조건이 송신의 조건에 드는 것)과 그 뒤의 쓰기다. 소스 순서를 실행 순서로 본다(3.13 절 가정 1). 하나뿐이면 `must` 다. 송신 뒤의 쓰기는 빼고 센다(`writes_after_the_send_left_out`). 송신이 지역 메시지 여럿 중 하나를 보낼 수 있으면 위치마다 마지막 쓰기를 구해 코드를 합치고 `may` 로 둔다. 어느 위치에든 모든 경로에서 도는 쓰기가 없으면 `unknown` 이다(2026-12-10 고침. 전에는 위치를 가리지 않고 마지막 쓰기 하나를 골라 다른 위치의 코드를 버렸다. 세 빌드의 출력은 그대로다).
   - `every_write_of_the_message`: 그 밖. 그 위치를 쓰는 모든 쓰기의 값이다(`may`).
-  - 행 결합: 표의 행이 메시지 ID 와 코드를 같은 변수로 함께 줄 때, 행마다 ID 와 코드를 짝짓는다(`row_joins`). 행이 `max_rows` 를 넘거나 수를 모르면 하지 않고 센다(`row_joins_not_made`).
+  - 행 결합: 표의 행이 메시지 ID 와 코드를 같은 변수로 함께 줄 때, 행마다 ID 와 코드를 짝짓는다(`row_joins`). 행이 `max_rows` 를 넘거나 수를 모르면 하지 않고 센다(`row_joins_not_made`). 어떤 행의 코드가 풀리지 않으면(까닭이 있거나 정수가 아니면) 그 행이 주는 ID 의 송신 코드를 `unknown` 으로 둔다. 그 송신은 어떤 코드든 될 수 있어 코드로 쌍을 빼지 않는다(`row_join_ids_with_unresolved_code`. 2026-12-10 고침. 세 빌드 모두 0). 코드가 0 인 행은 값 없이 건너뛴 행이라 여기에 들지 않는다. 0 은 바인드의 지우는 쓰기가 준다.
   - 쓰기가 없거나 값이 상수가 아니면 `unknown` 이다. 어느 코드도 될 수 있다. 지금처럼 ID 만으로 맞춘다.
 - 명령이 일으키는 동작의 사건(`commands.py`, `resolve.py`): `trigger_message` 가 있는 동작마다, ID 마다 하나(`model:<동작>+trigger/kN`). op `receive`, 행위자는 그 서비스다.
   - 코드: `performed_in` 함수의 직접 호출에 걸린 조건 가운데, `read_by` 가 쓴 값과 상수를 같다고 견주는 것의 상수(SB `cfe_sb_dispatch.c:78-121`, ES `cfe_es_dispatch.c:108-113`).

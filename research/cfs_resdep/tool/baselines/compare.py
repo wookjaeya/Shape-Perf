@@ -21,7 +21,16 @@ graph writes publisher -> subscriber while the tool writes the state order.
 Key spaces: the SB graph names message IDs by macro name and the tool by
 value, so for the sbgraph baselines the key is not compared; the two sites
 fix the message ID. The SB baselines are also compared by module pair
-(publisher module, subscriber module).
+(publisher module, subscriber module). The tool's publisher is read from the
+relation's state (published: the provider publishes; subscribed: the consumer
+does), so relations without a state (association, unknown) give no pair; a
+model operation without a module takes the module of its actor. A message
+that an API sends inside the call (side-effect transmit) is published by the
+module of the sending service (--attribution service, the unit the baselines
+can express) or by the calling module (--attribution caller); both are
+reported. --sb-direction api_name gives the earlier rule (the side that is
+not a subscribe API publishes), which reverses such messages and leaves out
+relations whose two sides are both or neither subscribe APIs.
 
 Defaults: tool relations of layer 'same-app' and baseline relations whose
 provider and consumer are in the same module are left out (--same-module to
@@ -45,6 +54,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from collections import defaultdict
 
@@ -57,6 +67,11 @@ MACRO_KEY_BASELINES = {"sbgraph", "sbgraph_tables"}
 # baselines compared by module pair only, and why
 MODULE_PAIR_ONLY = {"sbgraph_tables": "its sites are lines of table source files, where the tool has no events"}
 SUBSCRIBE_APIS = {"CFE_SB_Subscribe", "CFE_SB_SubscribeEx", "CFE_SB_SubscribeLocal"}
+SIDE_EFFECT_LABEL = re.compile(r"^side_effects\[(\d+)\]$")
+# the states of sb_route whose provider is the publisher (published) or the subscriber (subscribed)
+PUBLISHER_IS_PROVIDER = {"published": True, "subscribed": False}
+SB_DIRECTIONS = ("state", "api_name")
+ATTRIBUTIONS = ("service", "caller")
 
 
 def norm_file(f):
@@ -96,6 +111,32 @@ def site_match(tool: Site, base: Site, slack: int) -> bool:
 # loading
 
 
+def actor_modules(events):
+    """{actor: module} for events that name no module (operations of the model, start-up steps): the module of
+    most of the actor's own API calls."""
+    count = defaultdict(lambda: defaultdict(int))
+    for e in events.values():
+        if e.get("module") and e.get("call") and e.get("actor") and e.get("app") == e.get("actor"):
+            count[e["actor"]][e["module"]] += 1
+    return {a: max(sorted(c), key=lambda m: c[m]) for a, c in count.items()}
+
+
+def endpoint_modules(e, events, by_actor):
+    """(module of the caller, module of the code that sends) of one event. They differ for a message that an API
+    sends inside the call (a side-effect transmit, design.md 3.14): the call is in the caller's module, the send in
+    the service's module (the module of the model's transmit call)."""
+    caller = e.get("module") or by_actor.get(e.get("actor"))
+    code = caller
+    tx = e.get("transmit")
+    if SIDE_EFFECT_LABEL.match(str(e.get("effect") or "")) and isinstance(tx, dict):
+        for cid in tx.get("transmit_calls") or []:
+            t = events.get(cid)
+            if t is not None and t.get("module"):
+                code = t["module"]
+                break
+    return caller, code
+
+
 def load_tool(relations_path, events_path, same_module: bool, levels=None):
     """Tool relations as dicts with Site endpoints; plus counts of what was left out."""
     events = {}
@@ -105,6 +146,7 @@ def load_tool(relations_path, events_path, same_module: bool, levels=None):
             if line:
                 e = json.loads(line)
                 events[e["id"]] = e
+    by_actor = actor_modules(events)
     out = []
     skipped = defaultdict(int)
     with open(relations_path) as f:
@@ -129,8 +171,9 @@ def load_tool(relations_path, events_path, same_module: bool, levels=None):
                 continue
             out.append({
                 "type": r["resource"]["type"], "key": r["resource"].get("key"),
-                "level": r.get("level"), "layer": r.get("layer"),
+                "level": r.get("level"), "layer": r.get("layer"), "state": r.get("state"),
                 "p": _event_site(pe, r.get("provider_api")), "c": _event_site(ce, r.get("consumer_api")),
+                "pm": endpoint_modules(pe, events, by_actor), "cm": endpoint_modules(ce, events, by_actor),
                 "id": (r["provider"], r["consumer"]),
             })
     return out, dict(skipped)
@@ -286,24 +329,55 @@ def _show(r):
             "apis": [r["p"].api, r["c"].api]}
 
 
-def sb_module_pairs(tool_rels, base_rels):
-    """(publisher module, subscriber module) sets of the tool and one SB baseline."""
-    tp = set()
-    unaligned = 0
+def _tool_sb_pairs(tool_rels, direction, attribution):
+    """{(publisher module, subscriber module): set of keys} of the tool's sb_route relations, and the number of
+    relations whose direction is not decided.
+
+    direction "state": the relation's state says which side publishes (published: the provider; subscribed: the
+    consumer). Relations without such a state (association, unknown) are not decided.
+    direction "api_name" (the earlier rule): the side that is not a subscribe API publishes; relations where both
+    or neither side is a subscribe API are not decided. It reverses a message sent inside a subscribe call.
+    attribution "service": the publisher of a message sent inside an API call is the module of the code that sends
+    it (the service); "caller": the module of the call. Same-module pairs are left out."""
+    tp = defaultdict(set)
+    undecided = 0
     for r in tool_rels:
         if r["type"] != "sb_route":
             continue
-        if r["p"].api in SUBSCRIBE_APIS and r["c"].api not in SUBSCRIBE_APIS:
-            tp.add((r["c"].module, r["p"].module))
-        elif r["c"].api in SUBSCRIBE_APIS and r["p"].api not in SUBSCRIBE_APIS:
-            tp.add((r["p"].module, r["c"].module))
+        i = 1 if attribution == "service" else 0
+        if direction == "api_name" or "pm" not in r:
+            pm, cm = r["p"].module, r["c"].module     # the earlier rule: the modules of the two events
         else:
-            unaligned += 1
+            pm, cm = r["pm"][i], r["cm"][i]
+        if direction == "state":
+            pub_is_p = PUBLISHER_IS_PROVIDER.get(r.get("state"))
+        elif r["p"].api in SUBSCRIBE_APIS and r["c"].api not in SUBSCRIBE_APIS:
+            pub_is_p = False
+        elif r["c"].api in SUBSCRIBE_APIS and r["p"].api not in SUBSCRIBE_APIS:
+            pub_is_p = True
+        else:
+            pub_is_p = None
+        if pub_is_p is None:
+            undecided += 1
+            continue
+        pair = (pm, cm) if pub_is_p else (cm, pm)
+        if pair[0] == pair[1]:
+            continue
+        tp[pair].add(str(r["key"]))
+    return tp, undecided
+
+
+def sb_module_pairs(tool_rels, base_rels, direction="state", attribution="service"):
+    """(publisher module, subscriber module) sets of the tool and one SB baseline."""
+    tp, undecided = _tool_sb_pairs(tool_rels, direction, attribution)
     bp = {(b["p"].module, b["c"].module) for b in base_rels if b["type"] == "sb_route"}
-    return {"tool": len(tp), "base": len(bp), "both": len(tp & bp), "only_t": len(tp - bp),
-            "only_b": len(bp - tp), "tool_unaligned_relations": unaligned,
-            "only_baseline_pairs": sorted("%s->%s" % x for x in bp - tp),
-            "only_tool_pairs": sorted("%s->%s" % x for x in tp - bp)}
+    t = set(tp)
+    return {"direction": direction, "attribution": attribution if direction == "state" else "event_modules",
+            "tool": len(t), "base": len(bp), "both": len(t & bp), "only_t": len(t - bp),
+            "only_b": len(bp - t), "tool_unaligned_relations": undecided,
+            "only_baseline_pairs": sorted("%s->%s" % x for x in bp - t),
+            "only_tool_pairs": sorted("%s->%s" % x for x in t - bp),
+            "tool_pair_keys": {"%s->%s" % x: sorted(tp[x]) for x in sorted(t, key=str)}}
 
 
 def callgraph_visibility(tool_rels, cg_rels, kinds: dict):
@@ -348,7 +422,7 @@ def baseline_only(base, kinds: dict):
 
 
 def run(relations, events, baselines_dir, line_slack=0, same_module=False, levels=None,
-        examples=5, modules_json=None):
+        examples=5, modules_json=None, sb_direction="state", attribution="service"):
     base, base_skipped = load_baselines(baselines_dir, same_module)
     kinds = {}
     if modules_json and os.path.exists(modules_json):
@@ -356,6 +430,7 @@ def run(relations, events, baselines_dir, line_slack=0, same_module=False, level
             kinds = {m["name"]: m["kind"] for m in json.load(f)["modules"]}
     result = {
         "parameters": {"line_slack": line_slack, "same_module": same_module, "levels": levels,
+                       "sb_direction": sb_direction, "attribution": attribution,
                        "relations": relations, "events": events, "baselines": baselines_dir},
         "baseline_left_out_same_module": base_skipped,
         "baselines": baseline_only(base, kinds),
@@ -382,7 +457,10 @@ def run(relations, events, baselines_dir, line_slack=0, same_module=False, level
             else:
                 entry = compare_sites(tool, rels, name, vocab, line_slack, examples)
             if name in MACRO_KEY_BASELINES:
-                entry["module_pairs"] = sb_module_pairs(tool, rels)
+                entry["module_pairs"] = sb_module_pairs(tool, rels, sb_direction, attribution)
+                if sb_direction == "state":
+                    entry["module_pairs_other_attribution"] = sb_module_pairs(
+                        tool, rels, sb_direction, [a for a in ATTRIBUTIONS if a != attribution][0])
             result["compare"][name] = entry
         result["tool_types_no_baseline_searches"] = {t: n for t, n in sorted(by_type.items()) if t not in covered}
         if "callgraph" in base:
@@ -418,8 +496,12 @@ def print_result(res) -> None:
                     v["only_t_api"], v["only_b"]))
         mp = entry.get("module_pairs")
         if mp:
-            print("  sb_route module pairs (publisher, subscriber): tool %d, baseline %d, both %d, only tool %d, "
-                  "only baseline %d" % (mp["tool"], mp["base"], mp["both"], mp["only_t"], mp["only_b"]))
+            for m in (mp, entry.get("module_pairs_other_attribution")):
+                if m:
+                    print("  sb_route module pairs (publisher, subscriber; direction %s, attribution %s): tool %d, "
+                          "baseline %d, both %d, only tool %d, only baseline %d, tool relations not decided %d" % (
+                              m["direction"], m["attribution"], m["tool"], m["base"], m["both"], m["only_t"],
+                              m["only_b"], m["tool_unaligned_relations"]))
     nb = res.get("tool_types_no_baseline_searches")
     if nb:
         print("\ntool relations of types no baseline searches: %s" % nb)
@@ -445,6 +527,11 @@ def main(argv=None) -> int:
     ap.add_argument("--same-module", action="store_true", help="keep same-module / same-app relations")
     ap.add_argument("--level", action="append", default=None,
                     help="compare only tool relations of this level (repeatable)")
+    ap.add_argument("--sb-direction", choices=SB_DIRECTIONS, default="state",
+                    help="how the publisher of a tool sb_route relation is found: the relation's state (default) "
+                         "or the earlier rule by API name")
+    ap.add_argument("--attribution", choices=ATTRIBUTIONS, default="service",
+                    help="module of a message sent inside an API call: the sending service (default) or the caller")
     ap.add_argument("--examples", type=int, default=5)
     ap.add_argument("--json", default=None, help="also write the result as JSON")
     args = ap.parse_args(argv)
@@ -452,7 +539,7 @@ def main(argv=None) -> int:
     if events is None and args.relations:
         events = os.path.join(os.path.dirname(os.path.abspath(args.relations)), "events.jsonl")
     res = run(args.relations, events, args.baselines, args.line_slack, args.same_module, args.level,
-              args.examples, args.modules_json)
+              args.examples, args.modules_json, args.sb_direction, args.attribution)
     print_result(res)
     if args.json:
         bl.write_json(args.json, res)

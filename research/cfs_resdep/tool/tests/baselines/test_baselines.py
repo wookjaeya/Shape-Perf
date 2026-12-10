@@ -475,7 +475,13 @@ class CompareTests(TreeCase):
         self.assertEqual((t["es_app"]["tool"], t["es_app"]["in_api"], t["es_app"]["both_t"]), (1, 1, 0))
         sb = res["compare"]["sbgraph"]
         self.assertFalse(sb["key_compared"])
-        self.assertEqual((sb["table"]["sb_route"]["both_t"], sb["module_pairs"]["both"]), (1, 1))
+        # the SB relation is an association: it has no state, so the module pairs do not take it; the earlier
+        # rule by API name did
+        self.assertEqual((sb["table"]["sb_route"]["both_t"], sb["module_pairs"]["both"]), (1, 0))
+        self.assertEqual(sb["module_pairs"]["tool_unaligned_relations"], 1)
+        old = compare.run(os.path.join(self.tool_dir, "relations.jsonl"), os.path.join(self.tool_dir, "events.jsonl"),
+                          self.out, modules_json=self.modules_json, sb_direction="api_name")
+        self.assertEqual(old["compare"]["sbgraph"]["module_pairs"]["both"], 1)
         self.assertIsNone(res["compare"]["sbgraph_tables"]["table"])
         self.assertEqual(res["callgraph_visibility"]["table"]["not_visible"], 2)
 
@@ -487,6 +493,63 @@ class CompareTests(TreeCase):
         self.assertTrue(compare.site_match(tool, base, 1))
         self.assertTrue(compare.site_match(compare.Site(None, "startup script", 2),
                                            compare.Site(None, "x/cfe_es_startup.scr", 2), 0))
+
+
+class ModulePairTests(unittest.TestCase):
+    """Direction of the tool's SB relations in the module pair comparison."""
+
+    @staticmethod
+    def rel(p_mod, p_api, c_mod, c_api, state, pm=None, cm=None, key="1"):
+        r = {"type": "sb_route", "key": key, "state": state,
+             "p": compare.Site(p_mod, "p.c", 1, api=p_api), "c": compare.Site(c_mod, "c.c", 1, api=c_api)}
+        r["pm"] = pm or (p_mod, p_mod)
+        r["cm"] = cm or (c_mod, c_mod)
+        return r
+
+    def pairs(self, rels, **kw):
+        tp, und = compare._tool_sb_pairs(rels, kw.get("direction", "state"), kw.get("attribution", "service"))
+        return set(tp), und
+
+    def test_plain_send_to_receive(self):
+        # earlier rule: neither side is a subscribe API, the relation was left out
+        r = self.rel("a", "CFE_SB_TransmitMsg", "b", "CFE_SB_ReceiveBuffer", "published")
+        self.assertEqual(self.pairs([r]), ({("a", "b")}, 0))
+        self.assertEqual(self.pairs([r], direction="api_name"), (set(), 1))
+
+    def test_subscribe_before_send(self):
+        r = self.rel("b", "CFE_SB_Subscribe", "a", "CFE_SB_TransmitMsg", "subscribed")
+        self.assertEqual(self.pairs([r]), ({("a", "b")}, 0))
+        self.assertEqual(self.pairs([r], direction="api_name"), ({("a", "b")}, 0))
+
+    def test_message_sent_inside_a_subscribe_call(self):
+        # TO_LAB's subscribe makes SB send the report that SBN receives
+        r = self.rel("to_lab", "CFE_SB_SubscribeEx", "sbn", "CFE_SB_ReceiveBuffer", "published",
+                     pm=("to_lab", "sb"))
+        self.assertEqual(self.pairs([r]), ({("sb", "sbn")}, 0))
+        self.assertEqual(self.pairs([r], attribution="caller"), ({("to_lab", "sbn")}, 0))
+        # the earlier rule takes the modules of the two events and reverses the message
+        self.assertEqual(self.pairs([r], direction="api_name"), ({("sbn", "to_lab")}, 0))
+
+    def test_reverse_precondition_of_the_same_message_id(self):
+        # a subscription (provider) that the report sent inside another subscribe call needs
+        r = self.rel("sbn", "CFE_SB_SubscribeLocal", "to_lab", "CFE_SB_SubscribeEx", "subscribed",
+                     cm=("to_lab", "sb"))
+        self.assertEqual(self.pairs([r]), ({("sb", "sbn")}, 0))
+        self.assertEqual(self.pairs([r], direction="api_name"), (set(), 1))
+
+    def test_direction_not_decided(self):
+        r = self.rel("a", "CFE_MSG_Init", "b", "CFE_SB_ReceiveBuffer", None)
+        self.assertEqual(self.pairs([r]), (set(), 1))
+
+    def test_model_operation_takes_the_module_of_its_actor(self):
+        events = {"sbn#1": {"id": "sbn#1", "module": "sbn", "call": "sbn#1", "actor": "SBN", "app": "SBN"},
+                  "sb#1": {"id": "sb#1", "module": "sb", "call": "sb#1", "actor": "CFE_SB", "app": "CFE_SB"},
+                  "model:op+trigger": {"id": "model:op+trigger", "module": None, "actor": "CFE_SB", "app": "CFE_SB"}}
+        by_actor = compare.actor_modules(events)
+        self.assertEqual(compare.endpoint_modules(events["model:op+trigger"], events, by_actor), ("sb", "sb"))
+        tx = {"id": "sbn#2+tx0", "module": "sbn", "actor": "SBN", "effect": "side_effects[0]",
+              "transmit": {"transmit_calls": ["sb#1"]}}
+        self.assertEqual(compare.endpoint_modules(tx, events, by_actor), ("sbn", "sb"))
 
 
 if __name__ == "__main__":

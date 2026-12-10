@@ -248,6 +248,31 @@ def main():
                                                                               "only_t", None, "only_b")])
     tsv(os.path.join(rec, "compare.tsv"), ["baseline", "type", "tool", "in_api", "base", "both_t", "both_b",
                                            "only_t", "only_t_api", "only_b"], rows)
+    # the SB module pairs by form of the comparison (compare.py): earlier rule, levels only, state direction with
+    # the two attributions of a message sent inside an API call; and the pairs found by one side only
+    rows, lists = [], []
+    for form, name in (("earlier", "compare_earlier.json"), ("level_only", "compare_level_only.json"),
+                       ("state", "compare.json")):
+        path = os.path.join(out, name)
+        if not os.path.exists(path):
+            continue
+        c = load(path)
+        for b, e in c["compare"].items():
+            for mp in (e.get("module_pairs"), e.get("module_pairs_other_attribution")):
+                if not isinstance(mp, dict):
+                    continue
+                rows.append([form, b, ",".join(c["parameters"].get("levels") or ["all"]), mp.get("direction"),
+                             mp.get("attribution"), mp["tool"], mp["base"], mp["both"], mp["only_t"], mp["only_b"],
+                             mp["tool_unaligned_relations"]])
+                if form == "state" and b == "sbgraph_tables":
+                    keys = mp.get("tool_pair_keys") or {}
+                    lists += [[mp["attribution"], "only_tool", p, ",".join(keys.get(p, []))]
+                              for p in mp["only_tool_pairs"]]
+                    lists += [[mp["attribution"], "only_baseline", p, ""] for p in mp["only_baseline_pairs"]]
+    tsv(os.path.join(rec, "compare_module_pairs.tsv"), ["form", "baseline", "levels", "direction", "attribution",
+                                                        "tool", "base", "both", "only_t", "only_b",
+                                                        "tool_relations_not_decided"], rows)
+    tsv(os.path.join(rec, "compare_module_pairs_lists.tsv"), ["attribution", "side", "pair", "tool_keys"], lists)
 
     shutil.copyfile(os.path.join(out, "times.tsv"), os.path.join(rec, "times.tsv"))
     tests = {}

@@ -40,14 +40,20 @@
 #     - The handle type is int16 and a negative handle (CFE_TBL_BAD_TABLE_HANDLE is -1) is not caught by the
 #       range check (see resource_types.table.handle.notes).
 #     - Before tbl_task_init the stored CFE_TBL application ID is 0, a valid ID (v7.0.1: undefined ID). Events of
-#       the API are then sent under application ID 0 (see tbl_service.event_unmet.app_id_set).
+#       the API are then sent under application ID 0 (see tbl_service.event_unmet.app_id_set), and the access
+#       check, which always admits the stored CFE_TBL ID, admits application ID 0 for every handle.
 #     - CFE_TBL_SendNotificationMsg returns CFE_SUCCESS when notification is not enabled (v7.0.1:
 #       CFE_STATUS_INCORRECT_STATE, which 6.4.1 does not have).
-#     - The last release of an access descriptor of a single-buffered table also releases its shared working
-#       buffer (load_in_progress removed by CFE_TBL_Unregister and tbl_cleanup_app in that case).
-#     - Ground commands tbl_cmd_activate and tbl_cmd_abort_load need a load in progress (pre load_in_progress).
 #     - A dump of a dump-only table reserves a shared working buffer in the LoadInProgress field until the
 #       housekeeping request writes the file (see tbl_cmd_dump.notes).
+#   Fields re-derived from the 6.4.1 code that differ from the v7.0.1 text without a behaviour difference:
+#     - load_in_progress is also removed by CFE_TBL_Unregister and tbl_cleanup_app (release of the last access
+#       descriptor frees the working buffer); CFE_TBL_Update lists it in removes (its CFE_SUCCESS means a pending
+#       load was activated).
+#     - tbl_cmd_activate and tbl_cmd_abort_load have pre load_in_progress (both refuse a table without one); every
+#       ground command lists its outcome for an unknown table name (event, error counter; a command handler
+#       returns no status code).
+#     - CFE_TBL_Load lists the lock outcomes in pre_absent/on_present and the pending load in post_if.
 meta: {cfe: "6.4.1 OSS release", osal: "4.1.1", bundle: "cFE-6.4.1-OSS-release", source_tree_sha256_list: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435}
 
 # 6.4.1 has no function that only converts the representation of a table handle (v7.0.1 entries dropped).

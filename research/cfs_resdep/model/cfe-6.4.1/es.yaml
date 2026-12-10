@@ -1,0 +1,1230 @@
+# API semantic model: cFE Executive Services (CFE_ES): application, library and task registry, the startup sync
+# point, critical data store. Target: cFE 6.4.1 OSS release with OSAL 4.1.1 (pc-linux PSP).
+# Every statement is taken from the 6.4.1 implementation; `evidence` paths are relative to the root of the 6.4.1
+# release tree (cFE-6.4.1-OSS-release: cfe/, osal/, psp/, build/).
+#
+# ------------------------------------------------------------------------------------------------------------------
+# Port from model/cfs-v7.0.1/es.yaml (porting rule of model/cfe-6.4.1). Every field was re-derived from the 6.4.1
+# code; argument indexes follow the 6.4.1 prototypes (cfe/fsw/cfe-core/src/inc/cfe_es.h).
+#
+# Ported, same name and same job (15 APIs, 7 non_api_ops):
+#   CFE_ES_GetAppIDByName, CFE_ES_GetAppID, CFE_ES_GetAppInfo, CFE_ES_CreateChildTask, CFE_ES_DeleteChildTask,
+#   CFE_ES_ExitChildTask, CFE_ES_RunLoop, CFE_ES_ExitApp, CFE_ES_RestartApp, CFE_ES_ReloadApp, CFE_ES_DeleteApp,
+#   CFE_ES_WaitForStartupSync, CFE_ES_RegisterCDS, CFE_ES_CopyToCDS, CFE_ES_RestoreFromCDS;
+#   es_core_start, es_startup_entry, es_cmd_start_app, es_app_control, es_app_cleanup, es_startup_lib_entry,
+#   es_main_start, es_cmd_delete_cds. Resource types es_app, es_lib, es_system_state, cds are kept with their states.
+# Ported under another name (old -> new): none (every kept API has the same name in 6.4.1).
+# Dropped:
+#   CFE_ES_GetLibIDByName       6.4.1 has no public lookup of a library record; no API gives a library ID.
+#   CFE_ES_GetTaskIDByName      no ES function in 6.4.1. The lookup of an OSAL task by name is OS_TaskGetIdByName,
+#                               which osal.yaml models.
+#   CFE_ES_GetModuleInfo        no 6.4.1 function gives the information of an application or library by one ID.
+#   CFE_ES_WaitForSystemState   6.4.1 has no system state; CFE_ES_WaitForStartupSync is the only wait (see 1 below).
+#   CFE_ES_GetCDSBlockIDByName  no lookup of a CDS block by name in the 6.4.1 public API.
+#   print_functions.CFE_ES_WriteToSysLog
+#                               the 6.4.1 prototype (cfe_es.h:919) carries no format attribute (OSAL 4.1.1 has no
+#                               OS_PRINTF), and `format` is defined by that attribute. (The implementation formats
+#                               the variable arguments with vsnprintf into a local buffer, cfe_es_api.c:1405-1407.)
+#   es_lib.handle               no 6.4.1 API takes or gives a library ID.
+#   es_main_start steps 3 and 4, es_system_state keys 3, 4 and 6, the initial instances of es_app and
+#   es_system_state, both initial_state.holds_from, start_order.early_init of es_core_start, and the `pre` of step
+#   5: see 1 and 2 below.
+# Added: none. The 6.4.1 public APIs without a v7.0.1 counterpart that touch ES records, CFE_ES_RegisterApp and
+#   CFE_ES_RegisterChildTask, only register the calling task with OSAL (OS_TaskRegister) and set the exception
+#   environment (cfe_es_api.c:767-801, 1161-1195); they create, use or remove no state of a resource type of this file.
+#
+# Behaviour differences of 6.4.1 written in this file:
+#   1. No system state. 6.4.1 has no system state variable and no CORE_READY, APPS_INIT, OPERATIONAL or SHUTDOWN.
+#      The one point that a call can wait for is the startup sync point: the flag StartupSemaphoreReleased and the
+#      binary semaphore StartupSyncSemaphore (cfe_es_global.h:173-179). CFE_ES_Main sets the flag FALSE after the core
+#      objects and before the startup script (cfe_es_start.c:283-285). A count (AppStartupCounter) is incremented
+#      by CFE_ES_AppCreate for every application it creates (cfe_es_apps.c:670) and decremented by the first
+#      CFE_ES_RunLoop call with CFE_ES_APP_RUN of an INITIALIZING application and by every CFE_ES_WaitForStartupSync
+#      call, both only before the release (cfe_es_api.c:591-611, 695-736). The point is released (flag TRUE and
+#      OS_BinSemFlush) by CFE_ES_Main after the script when the count is 0 or below (cfe_es_start.c:298-310), or else
+#      later by the CFE_ES_RunLoop or CFE_ES_WaitForStartupSync call that brings the count to 0 or below. Core
+#      applications are not counted. ES has no timeout of its own: when a counted application makes neither call,
+#      the point is never released; each CFE_ES_WaitForStartupSync waits at most its own timeout (at least 1000 ms)
+#      and returns nothing. Model: es_system_state keeps its key form and states; its only instance has key 5, the
+#      key that CFE_ES_WaitForStartupSync waits for in v7.0.1 (5 is a label here, not a value of the 6.4.1 code).
+#      `reached` is created by es_main_start step 5 (post_if) and by also[] effects of CFE_ES_RunLoop and
+#      CFE_ES_WaitForStartupSync (post_if). Steps 3 and 4 are dropped: CFE_ES_Main sets nothing between the core
+#      objects and the script, and nothing waits there.
+#      The step has no `pre` in 6.4.1: the release counts only the applications that CFE_ES_AppCreate creates, never
+#      the core applications, while the key {created_before_step: true} takes every es_app that the actions before
+#      the step create, the core applications of es_core_start included.
+#   2. Start-up order. CFE_ES_CreateObjects walks the core object table once, in table order (cfe_es_start.c:812-992).
+#      A function-call row (the EarlyInit functions) is called when the walk reaches it; there is no first pass over
+#      them, so es_core_start has no `early_init: first` (where those rows stand is build configuration). For a core
+#      task row ES fills an application record, creates the main task and goes on at once: start_order.next_after
+#      is `created` (v7.0.1 waited until the core application was RUNNING and stopped the system on a timeout). No
+#      step follows the core rows, so es_app has no initial instances and no holds_from: the records of the core
+#      applications are the es_core_start events of the rows. Sequence: core rows, startup-script entries, step 5.
+#   3. Application states. A record made by CFE_ES_AppCreate starts INITIALIZING; only the application itself makes
+#      it RUNNING (first CFE_ES_RunLoop with CFE_ES_APP_RUN, or CFE_ES_WaitForStartupSync before the release). The
+#      record of a core application is cleared and keeps the state 0: a core application never holds `running`.
+#      CFE_ES_DeleteApp, CFE_ES_RestartApp and CFE_ES_ReloadApp set WAITING in the call (so they remove `running`;
+#      in v7.0.1 es_app_control removed it) with a timer of CFE_ES_APP_KILL_TIMEOUT scans. CFE_ES_ExitApp sets
+#      STOPPED and does not store its exit status. es_app_control runs in the main task of CFE_ES (application table
+#      scan after each receive timeout and after each message), not in a background task; a STOPPED application
+#      whose control request is still CFE_ES_APP_RUN is not removed.
+#   4. Names. ES compares no names when it creates an application or loads a library. A name in use fails in OSAL:
+#      OS_ModuleLoad refuses a loaded module name and OS_TaskCreate a task name in use (OS_ERR_NAME_TAKEN); the entry
+#      or command fails with CFE_ES_ERR_APP_CREATE or CFE_ES_ERR_LOAD_LIB.
+#   5. Entry functions. A main task or child task is started by OS_TaskCreate at the entry function itself: no ES
+#      entry wrapper and no start delay. The task registers itself (CFE_ES_RegisterApp, CFE_ES_RegisterChildTask:
+#      OS_TaskRegister); before that, OS_TaskGetId of the posix OSAL returns 0, so a lookup of the caller's
+#      application uses task record 0. A library initialisation function gets no argument and runs while ES holds
+#      its shared data lock.
+#   6. IDs and codes. Application, task and CDS IDs are table indexes. An unknown ID gives CFE_ES_ERR_APPID,
+#      CFE_ES_ERR_TASKID or CFE_ES_ERR_MEM_HANDLE (v7.0.1: CFE_ES_ERR_RESOURCEID_NOT_VALID), an unknown name
+#      CFE_ES_ERR_APPNAME; outputs are not written on these errors. CFE_ES_ReloadApp and CFE_ES_DeleteApp do not
+#      check the range of the ID; CFE_ES_CopyToCDS and CFE_ES_RestoreFromCDS index the CDS registry without a range
+#      check. CFE_ES_RestartApp and CFE_ES_ReloadApp do not check the module file.
+#   7. Cleanup. CFE_ES_CleanUpApp calls the cleanup functions of TBL, SB, TIME and EVS by name (not through the core
+#      object table), deletes the main task before the child tasks and deletes no memory pool.
+# ------------------------------------------------------------------------------------------------------------------
+#
+# Format: docs/design.md section 3.6. Fields added to that format (same meaning in every file of this directory):
+#   meta.source_tree_sha256_list  digest of the list of files of the release tree that the evidence paths refer to
+#   codes                       numeric value (signed 32-bit) of every status code named in the file
+#   resource_types.<t>:
+#     key_notes, key_evidence   how the key is formed and compared
+#     owner_service             service whose data structure holds the resource
+#     handle                    the handle or ID type that stands for the resource in later calls
+#     state_ops                 per state: meaning, created_by, removed_by (API names or ids of non_api_ops)
+#     initial_state             what exists before any application acts: {instances, note, evidence}
+#     non_api_ops               operations on the resource that are not calls of a modelled API by an application:
+#                               core start-up, startup-script entries, ground commands, deferred processing.
+#                               Each has actor, runs_in, trigger, key, op, pre, post, removes, evidence.
+#   apis.<f>:
+#     removes                   states the call removes
+#     success                   return codes after which `post` holds
+#     pre_absent, on_present    states that must NOT hold for the key, and what the call does when they hold
+#     on_unmet_pre              keyed by the state of `pre` that does not hold: {returns, out, syslog, blocks, tolerated}
+#     unmet_pre_tolerated       true only if the call treats every unmet `pre` state as a normal outcome
+#     post_if                   states created only under a condition: [{state, when}]
+#     key_from                  caller: the resource is the application that owns the calling task (no key argument)
+#     key_const                 the key is fixed by the API (no key argument)
+#     caller                    which task may make the call, and the return code otherwise
+#     deferred                  effects that the call only requests; they are carried out later by a non_api_op
+#     also                      further effects of the same call on another resource type or key
+#     side_effects              events, system log, callbacks: [{kind, ...}]
+#     notes                     free text
+#   args[]:
+#     what                      short name of the argument
+#     via                       handle | location; absent when the argument is the name or ID itself
+#     resource                  resource type keyed by this argument when it is not the `resource` of the entry
+#     runs_in                   for role fn: caller task | service task | new task | timer context
+#     runs_in_detail
+# Sub-fields (same meaning wherever they occur):
+#   key forms                   {arg: i, normalize} or {arg: i, via}: argument i; {const: K}: a fixed key;
+#                               {caller: true}: the application of the calling task; {script_field: i}: field i of a
+#                               startup-script entry; {through_link: l, of_arg: i}: every key that link l connects
+#                               to the resource of argument i; {core_entry_field: F}: field F of each core object
+#                               table row that starts a main task (6.4.1: a row of type CFE_ES_CORE_TASK or
+#                               CFE_ES_DRIVER_TASK; Name is its ObjectName field, cfe_es_start.h:71-85)
+#   outcome mappings            on_unmet_pre.<state>, on_present.<state>, caller, on_error, on_bad_handle and
+#                               event_unmet.<state> use: returns, out {argument index: value written}, events,
+#                               counters, syslog, effect (what happens instead), blocks (the call waits instead of
+#                               returning), tolerated; caller also has must_be (who may call) and else_returns
+#   side_effects[]              kind: transmit | event | callback | queue_put | delivery_loss | sequence_count |
+#                               notify_accessors | release_previous | wake_waiter | wake_waiters | file_read |
+#                               file_stat | cds_write. Further: id, type, sent_as (event ID, event type, the service
+#                               the event is sent as); message (a name in `messages`), msgid ({macro: M} or
+#                               {from_api: F, arg: i}); fn {from_api: F, arg: i} (the function given to an earlier
+#                               call); path {arg: i} (file name argument); on_missing (outcome when the file does not
+#                               exist); deferred (true when a non_api_op carries the effect out later); when; runs_in
+#   non_api_ops.<op>            what, actor (the service that performs it), runs_in, runs_in_detail, trigger,
+#                               trigger_message {msgid, command_code}, script_fields, key, op, pre, pre_absent,
+#                               on_present, post, post_if, removes, also, fn, side_effects, order (processing
+#                               order), steps (what it does, in order), calls (non_api_ops it runs), notes
+#   handle.scope                how many handles stand for one resource, and who holds them
+#   initial_state.instances     [{key, states, evidence}]: resources that exist before any application acts
+#   removal_condition           when a removal named in removed_by takes effect
+#   *_notes                     free text that qualifies the field of the same stem (args_notes, success_notes, ...)
+# Start-up order (docs/design.md 3.13). The rules are model data; the order of the core object table and of the
+# startup script is build configuration and is read by the tool, never written here:
+#   non_api_ops.<op>.sequence   (es_main_start) program order of the start-up context: items {ops: [op...],
+#                               order_from: core object table | startup script} (one action per row or entry, in
+#                               the order the build gives) and {step: K} (the step of this operation with key K)
+#   non_api_ops.<op>.steps[]    key, when, evidence of each step of an operation that has steps; key
+#                               {from_steps: key} makes one event per step
+#   non_api_ops.<op>.start_order  how one action of the sequence ends before the next one starts: next_after
+#                               {resource, state} (the next action waits until the task the action started holds
+#                               that state for its own key), created (the next action follows as soon as the task
+#                               exists), returned (the function of the action returns first); early_init: first
+#                               (every EarlyInit of the table runs before the first main task; not used in 6.4.1)
+#   non_api_ops.<op>.performed_in  {function, evidence} or a list of them: the function that carries out an
+#                               operation that runs in a service task; the tool places the operation where that
+#                               function runs in the task
+#   post_if[].if_arg            {index, core: {min, max}, app: {min, max}}: argument range per kind of application
+#                               (not used in 6.4.1)
+#   codes.<c>                   value, hex, alias_of (another code name with the same value)
+# A key argument has `normalize` when the argument is the name or ID itself. It has `via` and no `normalize` when
+# the key is reached through a handle or a memory location: the key is then the key of the resource addressed by
+# the call that produced the handle (api_out) or bound the location (op bind).
+# In `normalize`, {value} is the resolved argument and {app} is the name of the application that owns the calling task.
+meta: {cfe: "6.4.1 OSS release", osal: "4.1.1", source_tree_sha256_list: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435}
+
+resource_types:
+  es_app:
+    key: "{name}"
+    key_notes: >-
+      Application name. For an application started from the startup script it is the fourth field (index 3) of
+      the entry; for a core application it is the ObjectName field of its core object table row; for the
+      start-application command it comes from the command. CFE_ES_GetAppIDByName compares with strncmp over
+      OS_MAX_API_NAME characters against every application record in use. The main task of an application is an
+      OSAL task with the same name (resource type osal_task).
+    key_evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:357-360"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:582-583"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:614-616"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:850-851"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:875-876"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:820-831"
+    owner_service: CFE_ES
+    handle:
+      type: uint32
+      scope: >-
+        the application ID is the index of the application record. A restart or reload takes the first free
+        record, so the application may come back with the same ID or another one
+      from: [CFE_ES_GetAppIDByName, CFE_ES_GetAppID]
+      evidence:
+        - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:826"
+        - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:861-865"
+        - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:449-460"
+    states: [registered, running]
+    state_ops:
+      registered:
+        meaning: an application record with this name is in use, so a lookup by name finds it
+        created_by: [es_core_start, es_startup_entry, es_cmd_start_app, es_app_control]
+        created_by_notes: >-
+          CFE_ES_AppCreate marks a free record in use at once (it still holds the contents of its last use), then
+          clears it and writes the name after the module is loaded and before the main task is created; a core
+          record is filled before its main task is created. es_app_control creates it again only for a restart or
+          a reload
+        removed_by: [es_app_control]
+        evidence:
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:449-460"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:571-610"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:838-858"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1282"
+      running:
+        meaning: >-
+          the application state of the record is CFE_ES_APP_STATE_RUNNING. Only a record made by CFE_ES_AppCreate
+          starts in CFE_ES_APP_STATE_INITIALIZING and can reach it; the record of a core application is cleared
+          (state 0) and its state is never set, so a core application never holds this state
+        created_by: [CFE_ES_RunLoop, CFE_ES_WaitForStartupSync]
+        created_by_notes: >-
+          set by the application itself: by its first CFE_ES_RunLoop call with CFE_ES_APP_RUN, or by
+          CFE_ES_WaitForStartupSync before the startup sync point is released. Both change only the state
+          INITIALIZING. ES does not set it
+        removed_by: [CFE_ES_DeleteApp, CFE_ES_RestartApp, CFE_ES_ReloadApp, CFE_ES_ExitApp, es_app_control]
+        removed_by_notes: >-
+          the three control calls set CFE_ES_APP_STATE_WAITING in the call, CFE_ES_ExitApp sets
+          CFE_ES_APP_STATE_STOPPED; es_app_control then frees the record
+        evidence:
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.h:97-100"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:606-608"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:843-869"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:574-585"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:695-713"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:323-330"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:371-379"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:414-421"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:504-509"
+    initial_state:
+      instances: []
+      note: >-
+        CFE_ES_Main marks every application record unused before the core object table is walked. The records of
+        the core applications are then made one at a time in the walk (es_core_start, one event per row), each just
+        before its main task is created, and no step of the start-up sequence comes between the core rows and the
+        startup script (6.4.1 has no CORE_READY). So no record is given as initial state and there is no holds_from:
+        a core application's record is provided by the es_core_start event of its row.
+      evidence:
+        - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:200-207"
+        - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:270-292"
+        - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:812-951"
+    non_api_ops:
+      es_core_start:
+        what: >-
+          creation of the application records and main tasks of the core applications: the rows of the core object
+          table of type CFE_ES_CORE_TASK or CFE_ES_DRIVER_TASK
+        actor: CFE_ES
+        runs_in: the start-up context that executes CFE_ES_Main (not a task of an application)
+        trigger: core start-up, once, before any startup-script entry is read
+        key: {core_entry_field: Name}
+        op: create
+        post: [registered]
+        fn:
+          what: function field (FuncPtrUnion) of the row
+          runs_in: new task
+          runs_in_detail: >-
+            main task of that core application, started by OS_TaskCreate at the function itself while ES holds its
+            shared data lock; ES fills the task record after OS_TaskCreate returns and then releases the lock, so
+            the first call of the new task that takes the lock (CFE_ES_RegisterApp) waits for it
+        notes: >-
+          CFE_ES_CreateObjects walks the table once, in table order. A CFE_ES_FUNCTION_CALL row is called in the same
+          context when the walk reaches it (the EarlyInit functions); a task row gets a cleared application record of
+          type CORE (its application state stays 0: never INITIALIZING or RUNNING) and its main task, and the walk
+          goes on at once. ES does not wait for a core application and sets no system state. A task that cannot be
+          created, or a function row that does not return CFE_SUCCESS, stops the system with CFE_PSP_Panic. The order
+          of the table is build configuration.
+        start_order:
+          next_after: created
+          next_after_notes: >-
+            the next row is processed as soon as OS_TaskCreate has returned and the task record is filled. There is
+            no first pass over the function-call rows (no early_init: first): they run in table order between the
+            task rows
+          evidence:
+            - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:812-817"
+            - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:875-935"
+            - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:953-984"
+        also:
+          - resource: osal_task
+            op: create
+            key: {core_entry_field: Name}
+            post: [created]
+            evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_start.c:875-881"]
+        evidence:
+          - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:273"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:803-995"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_start.h:47-85"
+      es_startup_entry:
+        what: start of an application from an entry of the startup script
+        actor: CFE_ES
+        runs_in: the start-up context that executes CFE_ES_Main (not a task of an application)
+        trigger: "a startup-script entry whose first field is CFE_APP"
+        script_fields: {0: entry type, 1: module file, 2: entry symbol, 3: application name, 4: priority, 5: stack size, 6: unused, 7: exception action}
+        script_fields_notes: an entry with fewer than eight fields is skipped (system log)
+        key: {script_field: 3}
+        op: create
+        pre_absent: [registered]
+        on_present:
+          registered:
+            - when: >-
+                an application with the same name exists. ES compares no names: OS_ModuleLoad refuses the name of a
+                loaded module (an application started from a module file) and OS_TaskCreate the name of an existing
+                task (the main task of a core application), both with OS_ERR_NAME_TAKEN
+              returns: CFE_ES_ERR_APP_CREATE
+              effect: the record is freed, the entry is skipped and the next entry is processed
+              syslog: true
+          evidence:
+            - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:550-557"
+            - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:614-633"
+            - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:700-710"
+            - "osal/src/os/posix/osloader.c:223-234"
+            - "osal/src/os/posix/osapi.c:536-545"
+        post: [registered]
+        fn:
+          script_field: 2
+          runs_in: new task
+          runs_in_detail: >-
+            main task of the application, started by OS_TaskCreate at the symbol looked up in the loaded module:
+            no ES entry wrapper and no start delay
+        order: >-
+          Entries are processed one after another in the order of the file. For an application ES loads the
+          module, creates the main task and goes on to the next entry at once; it does not wait for the
+          application. ES fills the task record and increments AppStartupCounter only after OS_TaskCreate has
+          returned, under its shared data lock, which it does not hold across OS_TaskCreate; so a call of the new
+          task that needs its task record (CFE_ES_GetAppID, CFE_ES_RunLoop) can come before the record exists.
+        start_order:
+          next_after: created
+          evidence:
+            - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:307"
+            - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:387-389"
+            - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:610-683"
+        also:
+          - resource: osal_task
+            op: create
+            key: {script_field: 3}
+            pre_absent: [created]
+            post: [created]
+            notes: >-
+              the main task is created with the application name; when the OSAL task cannot be created the
+              application record is freed again and the status is CFE_ES_ERR_APP_CREATE (the module stays loaded)
+            evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_apps.c:614-633"]
+        evidence:
+          - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:292"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:165-327"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:337-413"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:426-718"
+      es_cmd_start_app:
+        what: start of an application by the ES start-application command
+        actor: CFE_ES
+        runs_in: service task
+        trigger: start-application command message received by the CFE_ES task
+        trigger_message:
+          msgid: {macro: CFE_ES_CMD_MID}
+          command_code: {macro: CFE_ES_START_APP_CC}
+          evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_task.c:468-491"]
+        key: application name field of the command (data that is not in the code)
+        op: create
+        pre_absent: [registered]
+        post: [registered]
+        notes: >-
+          uses the same creation function as es_startup_entry (CFE_ES_AppCreate), in the main task of CFE_ES; a name
+          in use fails in the same way
+        performed_in: {function: CFE_ES_StartAppCmd, evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_task.c:817-909"]}
+        evidence:
+          - "cfe/fsw/cfe-core/src/es/cfe_es_task.c:817-909"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:426-718"
+      es_app_control:
+        what: processing of a pending control request of an application (delete, restart, reload, exit, error exit)
+        actor: CFE_ES
+        runs_in: service task
+        runs_in_detail: >-
+          main task of CFE_ES: CFE_ES_TaskMain calls CFE_ES_ScanAppTable after every receive timeout of
+          CFE_ES_APP_SCAN_RATE milliseconds and after every message it processes. The scan skips core applications.
+          A WAITING application (CFE_ES_DeleteApp, CFE_ES_RestartApp, CFE_ES_ReloadApp) has a timer of
+          CFE_ES_APP_KILL_TIMEOUT scans and is processed when the timer has run out; a STOPPED application
+          (CFE_ES_ExitApp) is processed at the next scan.
+        trigger: a WAITING application whose timer has run out, or a STOPPED application
+        key: the application whose record holds the request
+        op: remove
+        removes: [running, registered]
+        post_if:
+          - state: registered
+            when: >-
+              the control request is CFE_ES_SYS_RESTART or CFE_ES_SYS_RELOAD and the cleanup succeeded:
+              CFE_ES_AppCreate creates the application again with the saved start parameters (for a reload the file
+              name given to CFE_ES_ReloadApp) in the first free record
+            evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1087-1157"]
+        notes: >-
+          The request decides: CFE_ES_APP_EXIT, CFE_ES_APP_ERROR and CFE_ES_SYS_DELETE remove the application,
+          CFE_ES_SYS_RESTART and CFE_ES_SYS_RELOAD remove it and create it again. With CFE_ES_SYS_EXCEPTION or any
+          other value nothing is removed and an error event is sent; this is the case of an application that called
+          CFE_ES_ExitApp while its request is still the initial CFE_ES_APP_RUN, and it repeats at every scan.
+        calls: [es_app_cleanup]
+        performed_in: {function: CFE_ES_ProcessControlRequest, evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1015-1175"]}
+        evidence:
+          - "cfe/fsw/cfe-core/src/es/cfe_es_task.c:172-176"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_task.c:224-250"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:606"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:952-1005"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1015-1175"
+          - "cfe/fsw/cfe-core/src/inc/cfe_es.h:196"
+      es_app_cleanup:
+        what: release of everything that belongs to an application that is being removed
+        actor: CFE_ES
+        runs_in: service task
+        runs_in_detail: called from es_app_control in the main task of CFE_ES
+        trigger: es_app_control
+        key: the application being removed
+        op: remove
+        removes: [running, registered]
+        steps:
+          - "CFE_TBL_CleanUpApp, CFE_SB_CleanUpApp, CFE_TIME_CleanUpApp and CFE_EVS_CleanUpApp are called with the application ID, in this order; the calls are written in the ES code (tbl_cleanup_app in tbl.yaml, sb_cleanup_app in sb.yaml)"
+          - "the main task is deleted first, then every other task of the application; before a task is deleted, the mutexes, binary and counting semaphores, queues and timers that it created are deleted and the files it has open are closed"
+          - "the module of the application is unloaded; memory pools are not deleted"
+          - "the task records and the application record are freed"
+        performed_in: {function: CFE_ES_CleanUpApp, evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1184-1294"]}
+        evidence:
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1184-1294"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1303-1505"
+
+  es_lib:
+    key: "{name}"
+    key_notes: >-
+      Library name: the fourth field (index 3) of a startup-script entry whose first field is CFE_LIB. ES keeps the
+      name in the library record but has no lookup by name. The module of the library is loaded under that name,
+      so it must differ from the name of every loaded module (libraries and applications started from a module).
+    key_evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:391-400"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:848-855"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:870-876"
+    owner_service: CFE_ES
+    states: [registered]
+    state_ops:
+      registered:
+        meaning: a library record with this name is in use
+        created_by: [es_startup_lib_entry]
+        removed_by: []
+        evidence:
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:870-907"
+    initial_state:
+      instances: []
+      note: >-
+        The library table is part of CFE_ES_Global, a global without initializer. CFE_ES_Main marks the application,
+        task and counter records unused but does not touch the library table.
+      evidence:
+        - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:147"
+        - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:200-225"
+        - "cfe/fsw/cfe-core/src/es/cfe_es_global.h:194-198"
+    non_api_ops:
+      es_startup_lib_entry:
+        what: load of a library from an entry of the startup script
+        actor: CFE_ES
+        runs_in: the start-up context that executes CFE_ES_Main (not a task of an application)
+        trigger: "a startup-script entry whose first field is CFE_LIB"
+        key: {script_field: 3}
+        op: create
+        pre_absent: [registered]
+        on_present:
+          registered:
+            - when: >-
+                a loaded module has the same name (a library loaded earlier, or an application started from a
+                module). ES compares no names; OS_ModuleLoad refuses the name with OS_ERR_NAME_TAKEN
+              returns: CFE_ES_ERR_LOAD_LIB
+              effect: the record is freed and the entry is skipped
+              syslog: true
+          evidence:
+            - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:848-855"
+            - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:923-932"
+            - "osal/src/os/posix/osloader.c:223-234"
+        post: [registered]
+        fn:
+          script_field: 2
+          runs_in: caller task
+          runs_in_detail: >-
+            the initialisation function of the library is called directly in the start-up context, with no
+            argument, while ES holds its shared data lock (a recursive mutex), and returns before the next
+            startup-script entry is read. The library record is kept only when the function returns CFE_SUCCESS.
+        start_order:
+          next_after: returned
+          evidence:
+            - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:307"
+            - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:870-907"
+        evidence:
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:391-400"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:727-941"
+
+  es_system_state:
+    key: "{level}"
+    key_notes: >-
+      6.4.1 has no system state variable and no levels. The one point that a call can wait for is the release of
+      the startup sync point: the flag StartupSemaphoreReleased becomes TRUE and the binary semaphore
+      StartupSyncSemaphore is flushed. The model keeps the key form of v7.0.1 and gives that point the key 5, the
+      key that CFE_ES_WaitForStartupSync waits for in v7.0.1; 5 is a label, not a value of the 6.4.1 code, and no
+      other key exists. The instance with key 5 is `reached` when the flag is TRUE.
+    key_evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_global.h:173-179"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:248-267"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:690-695"
+    owner_service: CFE_ES
+    states: [reached]
+    state_ops:
+      reached:
+        meaning: the startup sync point has been released (StartupSemaphoreReleased is TRUE); it stays released
+        created_by: [es_main_start, CFE_ES_RunLoop, CFE_ES_WaitForStartupSync]
+        created_by_notes: >-
+          whichever of them finds, after the startup script is complete, that no application counted in
+          AppStartupCounter is still initialising
+        removed_by: []
+        evidence:
+          - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:298-310"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:591-611"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:720-736"
+    initial_state:
+      instances: []
+      note: >-
+        the point is not released when the first startup-script entry is processed: CFE_ES_Main sets the count to
+        0 and the flag to FALSE after the core objects and before the startup script
+      evidence:
+        - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:270-292"
+    non_api_ops:
+      es_main_start:
+        what: the start-up sequence of CFE_ES_Main, which ends with the release of the startup sync point when it can
+        actor: CFE_ES
+        runs_in: the start-up context that executes CFE_ES_Main (not a task of an application)
+        trigger: core start-up
+        key: {from_steps: key}
+        op: update
+        post: []
+        post_if:
+          - state: reached
+            when: >-
+              no application counted in AppStartupCounter is still initialising when the step is taken (the count is
+              0 or below); otherwise the CFE_ES_RunLoop or CFE_ES_WaitForStartupSync call that brings the count to 0
+              or below releases the point later
+            evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_start.c:298-310"]
+        steps:
+          - key: 5
+            when: >-
+              every startup-script entry has been processed; CFE_ES_Main marks the script complete and releases the
+              startup sync point (flag and OS_BinSemFlush) when it is not released yet and AppStartupCounter is 0 or
+              below
+            evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_start.c:294-310"]
+        sequence:
+          - {ops: [es_core_start], order_from: core object table}
+          - {ops: [es_startup_entry, es_startup_lib_entry], order_from: startup script}
+          - {step: 5}
+        sequence_notes: >-
+          CFE_ES_Main creates the core objects (CFE_ES_CreateObjects), resets the startup sync variables, processes
+          the startup script line by line (CFE_ES_StartApplications) and marks the script complete. ES waits at no
+          point of the sequence. No step comes between the core objects and the script: 6.4.1 has no CORE_READY and
+          no APPS_INIT (steps 3 and 4 of v7.0.1).
+        notes: >-
+          AppStartupCounter is incremented by CFE_ES_AppCreate for every application it creates (startup-script
+          entries; also start commands and restarts while the point is not released) and decremented by the first
+          CFE_ES_RunLoop call with CFE_ES_APP_RUN of an INITIALIZING application and by every
+          CFE_ES_WaitForStartupSync call, before the release. Core applications are not counted. ES has no timeout of
+          its own: when a counted application makes neither call, the point is never released and every waiter
+          returns after its own timeout.
+        evidence:
+          - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:166-316"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:665-673"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:569-611"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:716-736"
+
+  cds:
+    key: "{app}.{name}"
+    key_notes: >-
+      Name of a critical data store block. CFE_ES_RegisterCDS forms it with sprintf("%s.%s") from the name of the
+      calling application and its Name argument (1 to CFE_ES_CDS_MAX_NAME_LENGTH characters). The block of a
+      critical table is registered by Table Services under the full table name. Lookups compare with strcmp against
+      every registry entry in use.
+    key_evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1634-1653"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_cds.c:598-611"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_cds.c:667-690"
+      - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_api.c:419-422"
+    owner_service: CFE_ES
+    handle:
+      type: CFE_ES_CDSHandle_t
+      scope: >-
+        the index of the registry entry, one per block. CFE_ES_CopyToCDS and CFE_ES_RestoreFromCDS index the
+        registry with it without a range check and do not check which application uses it
+      from: [CFE_ES_RegisterCDS]
+      evidence:
+        - "cfe/fsw/cfe-core/src/es/cfe_es_cds.c:296-301"
+        - "cfe/fsw/cfe-core/src/es/cfe_es_cds.c:340-341"
+        - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1691-1713"
+    states: [registered, written]
+    state_ops:
+      registered:
+        meaning: a registry entry with this name is in use
+        created_by: [CFE_ES_RegisterCDS, CFE_TBL_Register]
+        created_by_notes: CFE_TBL_Register (tbl.yaml) registers the block of a critical table through CFE_ES_RegisterCDSEx
+        removed_by: [es_cmd_delete_cds]
+        evidence:
+          - "cfe/fsw/cfe-core/src/es/cfe_es_cds.c:269-358"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_cds.c:840-845"
+      written:
+        meaning: the block holds data together with the checksum stored by the last write
+        created_by: [CFE_ES_CopyToCDS]
+        removed_by: [CFE_ES_RegisterCDS, es_cmd_delete_cds]
+        removed_by_notes: CFE_ES_RegisterCDS removes it when the block exists with another size (the block is allocated anew, checksum 0)
+        evidence:
+          - "cfe/fsw/cfe-core/src/es/cfe_es_cds_mempool.c:524-597"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_cds_mempool.c:324-419"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_cds.c:288-294"
+    initial_state:
+      instances:
+        - key: CFE_TBL.CritReg
+          states: [registered, written]
+          notes: >-
+            critical table registry of Table Services. CFE_TBL_EarlyInit registers it through the internal function
+            CFE_ES_RegisterCDSEx and writes it when it is new; it is absent when the registration fails. It exists
+            from the point where the walk of the core object table calls CFE_TBL_EarlyInit (a function-call row whose
+            place in the table is build configuration)
+          evidence:
+            - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_internal.c:267-317"
+      instances_notes: the other blocks that exist at start-up are not known from the code; see note
+      note: >-
+        CFE_ES_CDS_EarlyInit checks the critical data store memory. When it holds a valid image from an earlier run,
+        the block registry is read back from it, so every block registered in that run exists again with its data
+        (registered and written). Otherwise the memory is cleared and the registry starts empty. Which of the two
+        happens depends on the memory contents at start-up, not on the code.
+      evidence:
+        - "cfe/fsw/cfe-core/src/es/cfe_es_cds.c:188-260"
+        - "cfe/fsw/cfe-core/src/es/cfe_es_cds.c:728-773"
+    non_api_ops:
+      # No trigger_message (docs/design.md 3.14): both commands are readable (CFE_ES_CMD_MID with
+      # CFE_ES_DELETE_CDS_CC, cfe_es_task.c:468 and 561, cfe_es_msg.h:1017; CFE_TBL_CMD_MID with
+      # CFE_TBL_DELETE_CDS_CC, cfe_tbl_task.c:210, cfe_tbl_msg.h:464), but the operation has two actors and a
+      # trigger_message names one message of one service task.
+      es_cmd_delete_cds:
+        what: deletion of a block by ground command
+        actor: "CFE_ES (blocks of applications) or CFE_TBL (blocks of critical tables)"
+        runs_in: service task
+        trigger: delete-CDS command message received by the CFE_ES task or by the CFE_TBL task
+        key: block name field of the command (data that is not in the code)
+        op: remove
+        pre: [registered]
+        removes: [registered, written]
+        notes: >-
+          a block of a critical table is deleted only by the TBL command and any other block only by the ES command
+          (CFE_ES_CDS_WRONG_TYPE_ERR); a name that is not in the registry gives CFE_ES_CDS_NOT_FOUND_ERR
+        also:
+          - resource: es_app
+            op: query
+            key: the part of the block name before the first "."
+            pre_absent: [registered]
+            notes: >-
+              the block is deleted only when CFE_ES_GetAppIDByName finds no application with that name
+              (CFE_ES_ERR_APPNAME); otherwise the status is CFE_ES_CDS_OWNER_ACTIVE_ERR
+            evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_cds.c:811-856"]
+        performed_in:
+          - {function: CFE_ES_DeleteCDSCmd, evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_task.c:1913-1966"]}
+          - {function: CFE_TBL_DeleteCDSCmd, evidence: ["cfe/fsw/cfe-core/src/tbl/cfe_tbl_task_cmds.c:1479-1567"]}
+        evidence:
+          - "cfe/fsw/cfe-core/src/es/cfe_es_cds.c:783-868"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_task.c:1913-1966"
+          - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_task_cmds.c:1512"
+
+apis:
+  CFE_ES_GetAppIDByName:
+    resource: es_app
+    op: query
+    args:
+      - {index: 0, role: out, what: app_id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+    pre: [registered]
+    post: []
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      registered:
+        returns: CFE_ES_ERR_APPNAME
+        events: []
+        syslog: false
+        counters: []
+        tolerated: false
+        notes: argument 0 is not written
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:810-837"]
+    unmet_pre_tolerated: false
+    caller: {must_be: any caller, evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:810-837"]}
+    side_effects: []
+    notes: >-
+      The lookup succeeds as soon as the application record is in use, whatever the state of the application;
+      it does not tell whether the application has initialised. While CFE_ES_AppCreate has reserved a record and
+      not yet written the new name, the record is in use with the name of its last use.
+    evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:810-837"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:449-460"
+
+  CFE_ES_GetAppID:
+    resource: es_app
+    op: query
+    key_from: caller
+    args:
+      - {index: 0, role: out, what: app_id}
+    pre: [registered]
+    post: []
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      registered:
+        returns: CFE_ES_ERR_APPID
+        tolerated: false
+        notes: the task record of the caller's OSAL task ID is not in use; argument 0 is not written
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:846-871"]
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: >-
+      Returns the application recorded for the calling task (main task or child task). The caller's task ID comes
+      from OS_TaskGetId, which in the posix OSAL is right only after the task called OS_TaskRegister (through
+      CFE_ES_RegisterApp or CFE_ES_RegisterChildTask); before that it is 0 and the call returns the application of
+      task record 0 when that record is in use.
+    evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:846-871"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:767-801"
+      - "osal/src/os/posix/osapi.c:906-948"
+      - "osal/src/os/posix/osapi.c:959-972"
+
+  CFE_ES_GetAppInfo:
+    resource: es_app
+    op: query
+    args:
+      - {index: 0, role: out, what: app_info}
+      - {index: 1, role: key, what: app_id, via: handle}
+    pre: [registered]
+    post: []
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      registered:
+        returns: CFE_ES_ERR_APPID
+        syslog: true
+        tolerated: false
+        notes: >-
+          the ID is at or above CFE_ES_MAX_APPLICATIONS or its record is not in use, for example after the
+          application was deleted; argument 0 is not written
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:923-940"]
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: a null argument 0 gives CFE_ES_ERR_BUFFER
+    evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:917-949"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1601-1666"
+
+  CFE_ES_CreateChildTask:
+    resource: osal_task
+    op: create
+    args:
+      - {index: 0, role: out, what: task_id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+      - index: 2
+        role: fn
+        what: entry_function
+        runs_in: new task
+        runs_in_detail: >-
+          entry function of the new child task, started by OS_TaskCreate at the function itself (no ES entry wrapper
+          and no start delay). The task belongs to the application of the calling task. ES holds its shared data lock
+          across OS_TaskCreate and fills the task record before it releases the lock, so the first call of the new
+          task that takes the lock (CFE_ES_RegisterChildTask) waits for the record.
+        evidence:
+          - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1076"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1108-1121"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1145"
+      - {index: 3, role: val, what: stack_pointer}
+      - {index: 4, role: val, what: stack_size}
+      - {index: 5, role: val, what: priority}
+      - {index: 6, role: val, what: flags}
+    args_notes: a priority above 255 is cut to 255; argument 6 is not used (OS_FP_ENABLED is passed)
+    pre: []
+    pre_absent: [created]
+    on_present:
+      created:
+        - {when: "an OSAL task with the same name exists (a main task carries its application name)", returns: CFE_ES_ERR_CHILD_TASK_CREATE, syslog: true}
+      evidence:
+        - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1108-1134"
+        - "osal/src/os/posix/osapi.c:536-545"
+    post: [created]
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    caller:
+      must_be: the main task of an application
+      else_returns: CFE_ES_ERR_CHILD_TASK_CREATE
+      notes: a task without a task record gets CFE_ES_ERR_APPID
+      evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:1076-1095", "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1135-1141", "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1873-1893"]
+    side_effects: []
+    notes: >-
+      A null task ID pointer, name or function gives CFE_ES_BAD_ARGUMENT. Any failure of the OSAL task creation is
+      reported as CFE_ES_ERR_CHILD_TASK_CREATE; the OSAL status is written to the system log only, and argument 0 is
+      written only on success.
+    evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1032-1151"
+      - "osal/src/os/posix/osapi.c:687-690"
+
+  CFE_ES_DeleteChildTask:
+    resource: osal_task
+    op: remove
+    args:
+      - {index: 0, role: key, what: task_id, via: handle}
+    pre: [created]
+    post: []
+    removes: [created]
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: CFE_ES_ERR_TASKID
+        syslog: true
+        tolerated: false
+        notes: the ID is at or above OS_MAX_TASKS or its task record is not in use
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:1232-1240", "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1298-1317"]
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: >-
+      A main task cannot be deleted this way (CFE_ES_ERR_CHILD_TASK_DELETE_MAIN_TASK); a failure of OS_TaskDelete
+      gives CFE_ES_ERR_CHILD_TASK_DELETE. The call does not check that the task belongs to the application of the
+      caller and deletes none of the OSAL objects that the task created.
+    evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1221-1322"
+
+  CFE_ES_ExitChildTask:
+    resource: osal_task
+    op: remove
+    key_from: caller
+    args: []
+    pre: []
+    post: []
+    removes: [created]
+    success: []
+    success_notes: the function has no return value and does not return when it removes the task
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    caller:
+      must_be: a child task of an application
+      else_returns: nothing
+      notes: called from a main task, or from a task without a task record, it only writes to the system log and returns
+      evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:1345-1381"]
+    side_effects: []
+    notes: frees the ES task record of the calling task and ends the task through OS_TaskExit, which frees the OSAL task entry
+    evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1330-1383"
+      - "osal/src/os/posix/osapi.c:783-805"
+
+  CFE_ES_RunLoop:
+    resource: es_app
+    op: update
+    key_from: caller
+    args:
+      - {index: 0, role: val, what: run_status}
+    pre: []
+    post: []
+    post_if:
+      - state: running
+        when: >-
+          the value at argument 0 is CFE_ES_APP_RUN and the application state is CFE_ES_APP_STATE_INITIALIZING (the
+          first such call of an application created by CFE_ES_AppCreate) or already CFE_ES_APP_STATE_RUNNING; a core
+          application (state 0) and a WAITING or STOPPED application are not changed
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:574-585"]
+    removes: []
+    success: []
+    success_notes: >-
+      the return type is int32: TRUE when the value at argument 0 is CFE_ES_APP_RUN and no control request is pending
+      for the application, FALSE otherwise
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    caller:
+      must_be: a task with a task record (main task or child task of an application)
+      else_returns: FALSE
+      notes: the failure is written to the system log
+      evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:551-553", "cfe/fsw/cfe-core/src/es/cfe_es_api.c:653-660"]
+    also:
+      - resource: es_system_state
+        op: update
+        key: {const: 5}
+        post_if:
+          - state: reached
+            when: >-
+              the call changes the state from INITIALIZING to RUNNING before the startup sync point is released,
+              the startup script is complete and AppStartupCounter, which the call decrements, is then 0 or below
+            evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:587-611"]
+        notes: the call then sets the flag and flushes the startup sync semaphore, which wakes every waiting CFE_ES_WaitForStartupSync
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:587-611"]
+    side_effects:
+      - {kind: wake_waiters, when: "the call releases the startup sync point (OS_BinSemFlush)", what: tasks waiting in CFE_ES_WaitForStartupSync}
+    notes: >-
+      The value at argument 0 is read without a null check. CFE_ES_APP_EXIT and CFE_ES_APP_ERROR are stored as the
+      control request of the application and FALSE is returned; any other value stores CFE_ES_APP_ERROR (system log).
+      A false return tells the application that a control request (exit, delete, restart, reload) is pending. The
+      call also increments the execution counter of the main task, also when a child task calls it.
+    evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:540-667"
+
+  CFE_ES_ExitApp:
+    resource: es_app
+    op: remove
+    key_from: caller
+    args:
+      - {index: 0, role: val, what: exit_status}
+    pre: []
+    post: []
+    removes: [running]
+    success: []
+    success_notes: the function has no return value; for an application that is not a core application it does not return
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    deferred:
+      - non_api_op: es_app_control
+        removes: [registered]
+        when: >-
+          the next application table scan processes the STOPPED application according to its control request; with
+          the initial request CFE_ES_APP_RUN the record is not removed (CFE_ES_PCR_ERR2_EID at every scan)
+    side_effects: []
+    notes: >-
+      For an application that is not a core application the call sets the state CFE_ES_APP_STATE_STOPPED and then
+      only delays in a loop until ES deletes the task. It does not store argument 0: the control request stays the
+      one that CFE_ES_RunLoop stored (CFE_ES_APP_EXIT or CFE_ES_APP_ERROR) or that a control call set. For a core
+      application CFE_ES_CORE_APP_INIT_ERROR makes a processor reset, CFE_ES_CORE_APP_RUNTIME_ERROR ends the task
+      with OS_TaskExit, and any other value is written to the system log and the call returns. A task without a task
+      record returns at once.
+    evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:435-532"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:569"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:632-639"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:606"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1030"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1166-1171"
+
+  CFE_ES_RestartApp:
+    resource: es_app
+    op: control
+    args:
+      - {index: 0, role: key, what: app_id, via: handle}
+    pre: [registered, running]
+    post: []
+    removes: [running]
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      registered:
+        returns: CFE_ES_ERR_APPID
+        syslog: true
+        tolerated: false
+        notes: >-
+          the call does not check that the record is in use: an ID at or above CFE_ES_MAX_APPLICATIONS gives the
+          status without a system log entry; an unused record keeps the state of its last use, which is not
+          RUNNING, so the status comes from the state check
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:303", "cfe/fsw/cfe-core/src/es/cfe_es_api.c:317-322", "cfe/fsw/cfe-core/src/es/cfe_es_api.c:334-337"]
+      running:
+        returns: CFE_ES_ERR_APPID
+        syslog: true
+        tolerated: false
+        notes: the same status is returned for a core application
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:311-322"]
+    unmet_pre_tolerated: false
+    deferred:
+      - {non_api_op: es_app_control, removes: [registered], post: [registered], when: "after CFE_ES_APP_KILL_TIMEOUT scans of the CFE_ES main task (at once when the application stops itself with CFE_ES_ExitApp); the application is created again in the first free record"}
+    side_effects: []
+    notes: >-
+      The call stores the request CFE_ES_SYS_RESTART and sets the state CFE_ES_APP_STATE_WAITING with the timer
+      CFE_ES_APP_KILL_TIMEOUT; it does not check the module file.
+    evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:299-342"
+
+  CFE_ES_ReloadApp:
+    resource: es_app
+    op: control
+    args:
+      - {index: 0, role: key, what: app_id, via: handle}
+      - {index: 1, role: val, what: module_file}
+    pre: [registered, running]
+    post: []
+    removes: [running]
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      registered:
+        returns: CFE_ES_ERR_APPID
+        syslog: true
+        tolerated: false
+        notes: >-
+          the call checks neither the range of the ID nor that the record is in use; an unused record keeps the
+          state of its last use, which is not RUNNING
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:365-370"]
+      running:
+        returns: CFE_ES_ERR_APPID
+        syslog: true
+        tolerated: false
+        notes: the same status is returned for a core application
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:359-370"]
+    unmet_pre_tolerated: false
+    deferred:
+      - {non_api_op: es_app_control, removes: [registered], post: [registered], when: "after CFE_ES_APP_KILL_TIMEOUT scans of the CFE_ES main task (at once when the application stops itself with CFE_ES_ExitApp); the application is created again from the file of argument 1"}
+    side_effects: []
+    notes: >-
+      The call copies argument 1 into the start parameters of the record, stores the request CFE_ES_SYS_RELOAD and
+      sets the state CFE_ES_APP_STATE_WAITING with the timer CFE_ES_APP_KILL_TIMEOUT; it does not check the file.
+    evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:350-385"
+
+  CFE_ES_DeleteApp:
+    resource: es_app
+    op: remove
+    args:
+      - {index: 0, role: key, what: app_id, via: handle}
+    pre: [registered, running]
+    post: []
+    removes: [running]
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      registered:
+        returns: CFE_ES_ERR_APPID
+        syslog: true
+        tolerated: false
+        notes: >-
+          the call checks neither the range of the ID nor that the record is in use; an unused record keeps the
+          state of its last use, which is not RUNNING
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:408-413"]
+      running:
+        returns: CFE_ES_ERR_APPID
+        syslog: true
+        tolerated: false
+        notes: the same status is returned for a core application
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:402-413"]
+    unmet_pre_tolerated: false
+    deferred:
+      - {non_api_op: es_app_control, removes: [registered], when: "after CFE_ES_APP_KILL_TIMEOUT scans of the CFE_ES main task (at once when the application stops itself with CFE_ES_ExitApp)"}
+    side_effects: []
+    notes: >-
+      The call stores the request CFE_ES_SYS_DELETE and sets the state CFE_ES_APP_STATE_WAITING with the timer
+      CFE_ES_APP_KILL_TIMEOUT; the record and everything the application owns are removed later by es_app_control
+      and es_app_cleanup.
+    evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:393-427"
+
+  CFE_ES_WaitForStartupSync:
+    resource: es_system_state
+    op: use
+    key_const: 5
+    args:
+      - {index: 0, role: val, what: timeout_msecs}
+    pre: [reached]
+    post: []
+    removes: []
+    success: []
+    success_notes: the function has no return value
+    on_unmet_pre:
+      reached:
+        blocks: >-
+          the call waits on the startup sync semaphore until it is flushed or argument 0 milliseconds have passed (a
+          value below 1000 is raised to 1000); it does not wait when it releases the point itself or when the
+          calling task has no task record
+        events: []
+        counters: []
+        tolerated: true
+        notes: after the timeout the function returns in the same way as after the release; the caller cannot tell the two apart
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:685-756", "osal/src/os/posix/osapi.c:2406-2470"]
+    unmet_pre_tolerated: true
+    also:
+      - resource: es_app
+        op: update
+        key: {caller: true}
+        post_if:
+          - state: running
+            when: "the startup sync point is not released yet and the state of the calling application is INITIALIZING"
+            evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:695-713"]
+        notes: >-
+          before the wait the call raises the state of the calling application from INITIALIZING to RUNNING, so
+          that the application is not counted as initialising while it waits. After the release the call does
+          nothing, and a core application's state is not changed
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:690-714"]
+      - resource: es_system_state
+        op: update
+        key: {const: 5}
+        post_if:
+          - state: reached
+            when: >-
+              the point is not released yet, the startup script is complete and AppStartupCounter, which the call
+              decrements, is then 0 or below: the call releases the point itself and does not wait
+            evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:716-736"]
+        notes: >-
+          the call decrements the count on every call before the release, also when the application is already
+          RUNNING (after CFE_ES_RunLoop, a second call, a call of a child task) and for a core application, which
+          is not counted; such calls can release the point before every counted application has initialised
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:716-736"]
+    side_effects:
+      - {kind: wake_waiters, when: "the call releases the startup sync point (OS_BinSemFlush)", what: tasks waiting in CFE_ES_WaitForStartupSync}
+    notes: >-
+      The point is the release of the startup sync semaphore, not a system state: see es_main_start and the head
+      comment. Whether it is released depends on the other applications started from the startup script, and ES
+      itself never releases it after a timeout.
+    evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:676-756"
+
+  CFE_ES_RegisterCDS:
+    resource: cds
+    op: register
+    args:
+      - {index: 0, role: out, what: handle}
+      - {index: 1, role: val, what: size}
+      - {index: 2, role: key, what: name, normalize: "{app}.{value}"}
+    pre: []
+    pre_absent: [registered]
+    on_present:
+      registered:
+        - {when: "the block exists with the same size", returns: CFE_ES_CDS_ALREADY_EXISTS, effect: the handle of the existing block is returned and its data are kept}
+        - {when: "the block exists with another size", returns: CFE_SUCCESS, effect: the old block is released and a new one is allocated with the new size; the old data are lost}
+      evidence:
+        - "cfe/fsw/cfe-core/src/es/cfe_es_cds.c:279-301"
+        - "cfe/fsw/cfe-core/src/es/cfe_es_cds.c:321-341"
+    post: [registered]
+    removes: []
+    success: [CFE_SUCCESS, CFE_ES_CDS_ALREADY_EXISTS]
+    success_notes: every return value that is not negative leaves a valid handle in argument 0
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    caller: {must_be: a task with a task record (CFE_ES_GetAppID), else_returns: CFE_ES_ERR_APPID, evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:1617-1623", "cfe/fsw/cfe-core/src/es/cfe_es_cds.c:568-588"]}
+    on_error:
+      when: "return value < 0"
+      out: {0: CFE_ES_CDS_BAD_HANDLE}
+      out_notes: >-
+        argument 0 is set to the bad handle only when the caller has a task record and the critical data store is
+        available; otherwise it is not written
+      events: [CFE_ES_CDS_REGISTER_ERR_EID]
+      notes: >-
+        other errors: CFE_ES_NOT_IMPLEMENTED (no critical data store), CFE_ES_CDS_INVALID_NAME, CFE_ES_CDS_INVALID_SIZE,
+        CFE_ES_CDS_REGISTRY_FULL, and the errors of the block allocation (CFE_ES_ERR_MEM_BLOCK_SIZE,
+        CFE_ES_CDS_ACCESS_ERROR)
+      evidence:
+        - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1617-1680"
+        - "cfe/fsw/cfe-core/src/es/cfe_es_cds.c:303-317"
+        - "cfe/fsw/cfe-core/src/es/cfe_es_cds_mempool.c:324-419"
+    side_effects:
+      - {kind: event, id: CFE_ES_CDS_REGISTER_ERR_EID, type: ERROR, when: "return value < 0", sent_as: the calling application}
+    notes: >-
+      A block that already exists can come from an earlier call in the same run or from an earlier run whose
+      critical data store image was kept (see initial_state of cds).
+    evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1607-1683"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_cds.c:269-358"
+
+  CFE_ES_CopyToCDS:
+    resource: cds
+    op: update
+    args:
+      - {index: 0, role: key, what: handle, via: handle}
+      - {index: 1, role: val, what: data}
+    pre: [registered]
+    post: [written]
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      registered:
+        returns: CFE_ES_ERR_MEM_HANDLE
+        syslog: true
+        tolerated: false
+        notes: >-
+          the handle indexes the registry without a range check; the memory handle of an unused entry (0 after the
+          registry is initialised, or a block that was freed) fails the block check of the write
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:1691-1698", "cfe/fsw/cfe-core/src/es/cfe_es_cds_mempool.c:529-553"]
+    unmet_pre_tolerated: false
+    caller: {must_be: any caller, evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:1691-1698"]}
+    side_effects: []
+    notes: copies as many bytes as the registered size and stores their checksum with the block
+    evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1691-1698"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_cds_mempool.c:524-597"
+
+  CFE_ES_RestoreFromCDS:
+    resource: cds
+    op: use
+    args:
+      - {index: 0, role: out, what: data}
+      - {index: 1, role: key, what: handle, via: handle}
+    pre: [registered, written]
+    post: []
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      registered:
+        returns: CFE_ES_ERR_MEM_HANDLE
+        syslog: true
+        tolerated: false
+        notes: the handle indexes the registry without a range check; the memory handle of an unused entry fails the block check of the read
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:1706-1713", "cfe/fsw/cfe-core/src/es/cfe_es_cds_mempool.c:612-638"]
+      written:
+        returns: CFE_ES_CDS_BLOCK_CRC_ERR
+        tolerated: false
+        notes: >-
+          returned when the checksum stored with the block differs from the checksum of the data read; the data
+          are copied to argument 0 in that case too. A new block has the checksum 0; the implementation keeps no
+          separate mark of whether a block was ever written.
+        evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_cds_mempool.c:653-667"]
+    unmet_pre_tolerated: false
+    caller: {must_be: any caller, evidence: ["cfe/fsw/cfe-core/src/es/cfe_es_api.c:1706-1713"]}
+    side_effects: []
+    evidence:
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1706-1713"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_cds_mempool.c:607-682"
+
+codes:
+  CFE_SUCCESS: {value: 0, evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:158"]}
+  OS_ERR_NAME_TAKEN: {value: -15, evidence: ["osal/src/os/inc/osapi.h:102"]}
+  CFE_ES_ERR_APP_CREATE: {value: -1006632956, hex: "0xc4000004", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:241"]}
+  CFE_ES_ERR_LOAD_LIB: {value: -1006632951, hex: "0xc4000009", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:271"]}
+  CFE_ES_CDS_WRONG_TYPE_ERR: {value: -1006632928, hex: "0xc4000020", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:432"]}
+  CFE_ES_CDS_NOT_FOUND_ERR: {value: -1006632927, hex: "0xc4000021", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:439"]}
+  CFE_ES_ERR_APPNAME: {value: -1006632958, hex: "0xc4000002", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:229"]}
+  CFE_ES_CDS_OWNER_ACTIVE_ERR: {value: -1006632926, hex: "0xc4000022", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:448"]}
+  CFE_ES_ERR_APPID: {value: -1006632959, hex: "0xc4000001", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:223"]}
+  CFE_ES_ERR_BUFFER: {value: -1006632957, hex: "0xc4000003", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:235"]}
+  CFE_ES_ERR_CHILD_TASK_CREATE: {value: -1006632955, hex: "0xc4000005", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:247"]}
+  CFE_ES_BAD_ARGUMENT: {value: -1006632950, hex: "0xc400000a", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:277"]}
+  CFE_ES_ERR_TASKID: {value: -1006632938, hex: "0xc4000016", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:361"]}
+  CFE_ES_ERR_CHILD_TASK_DELETE_MAIN_TASK: {value: -1006632935, hex: "0xc4000019", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:380"]}
+  CFE_ES_ERR_CHILD_TASK_DELETE: {value: -1006632936, hex: "0xc4000018", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:373"]}
+  CFE_ES_CDS_ALREADY_EXISTS: {value: 1140850701, hex: "0x4400000d", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:295"]}
+  CFE_ES_NOT_IMPLEMENTED: {value: -1006567425, hex: "0xc400ffff", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:491"]}
+  CFE_ES_CDS_INVALID_NAME: {value: -1006632945, hex: "0xc400000f", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:311"]}
+  CFE_ES_CDS_INVALID_SIZE: {value: -1006632944, hex: "0xc4000010", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:318"]}
+  CFE_ES_CDS_REGISTRY_FULL: {value: -1006632943, hex: "0xc4000011", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:327"]}
+  CFE_ES_ERR_MEM_BLOCK_SIZE: {value: -1006632952, hex: "0xc4000008", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:265"]}
+  CFE_ES_CDS_ACCESS_ERROR: {value: -1006632941, hex: "0xc4000013", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:341"]}
+  CFE_ES_ERR_MEM_HANDLE: {value: -1006632953, hex: "0xc4000007", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:259"]}
+  CFE_ES_CDS_BLOCK_CRC_ERR: {value: -1006632934, hex: "0xc400001A", evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:388"]}

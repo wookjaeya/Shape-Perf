@@ -1,0 +1,72 @@
+# Old-version target: cFE 6.4.1 OSS release with OSAL 4.1.1, pc-linux PSP, cpu1, built with its own make files.
+# Purpose: the cases that the case survey places in cFE 6.4.1 (C3, C5, E11; docs/case_tool_status.md,
+# docs/model_extension_plan.md stage 4). The tool's rules are those of the v7.0.1 runs, unchanged; only the API
+# model (model/cfe-6.4.1) and the parameters below are of this version.
+name: cfe-6.4.1-pc-linux-cpu1
+role: case
+cases: [C3, C5, E11]
+
+sources:
+  - file: cFE-6.4.1-OSS-release.tar.gz
+    sha256: ec26e33b4ab40b9616ccdbc984c5a00a790a7d05b260f2628c3335a29c23e98f
+  - file: osal-4.1.1-release.tar.gz
+    sha256: 8f0f2b23d8226256fdb8543bf9fcb560b38434411dc12cb4f7f35b9c19e61d46
+  # The release tree with OSAL 4.1.1 in osal/, as one directory: 1744 files, sha256 of the sorted sha256 list
+  # 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435. It was assembled and built earlier in the
+  # work directory (outside the repository); the build changed no source file.
+
+build:
+  # The release's own make build (make config; make) with gcc 13.3, 32-bit (-m32), as the release's pc-linux
+  # configuration gives it. Its compile lines were collected into a compile database: 58 entries,
+  # sha256 414d37da2b451d6b01ef4fb69c00598b7ec29cbd408f734607e1d6a0d96fc582. Core executable
+  # core-linux.bin = psp.o osal.o es.o sb.o time.o evs.o fs.o tbl.o; applications sample_app, sample_lib, ci_lab,
+  # to_lab, sch_lab as .so files.
+  bitcode: tool/scripts/build_bitcode_make.py --target-yaml targets/cfe-6.4.1-pc-linux-cpu1/target.yaml
+           --cfs <release tree> --compile-db <compile database> --out $RESDEP_WORK/targets/cfe-6.4.1-pc-linux-cpu1
+
+# clang 18 makes incompatible function pointer types an error; gcc 13 warns and builds the release. Two units
+# need it as a warning: osal/src/os/posix/osapi.c:647 (task entry passed to pthread_create) and
+# psp/fsw/pc-linux/src/cfe_psp_start.c:270 (a handler without the signal number passed to signal).
+clang_extra_flags: [-Wno-error=incompatible-function-pointer-types]
+
+# Module of each compile line, by its build directory (the make build has no target names).
+make_modules:
+  build/cpu1/cfe/es: {name: es, kind: core}
+  build/cpu1/cfe/evs: {name: evs, kind: core}
+  build/cpu1/cfe/fs: {name: fs, kind: core}
+  build/cpu1/cfe/sb: {name: sb, kind: core}
+  build/cpu1/cfe/tbl: {name: tbl, kind: core}
+  build/cpu1/cfe/time: {name: time, kind: core}
+  build/cpu1/cfe/osal: {name: osal, kind: osal}
+  build/cpu1/cfe/psp: {name: psp, kind: psp}
+  build/cpu1/sample_app: {name: sample_app, kind: app}
+  build/cpu1/ci_lab: {name: ci_lab, kind: app}
+  build/cpu1/to_lab: {name: to_lab, kind: app}
+  build/cpu1/sch_lab: {name: sch_lab, kind: app}
+  # The startup script loads sample_lib as CFE_APP with entry SAMPLE_LibInit (cfe_es_startup.scr line 1).
+  build/cpu1/sample_lib: {name: sample_lib, kind: lib}
+
+startup_script: cfe_es_startup.scr   # build/cpu1/exe/cfe_es_startup.scr of the build, sha256 aa666bc3...
+
+model: model/cfe-6.4.1
+
+analysis_params:
+  # Parameters of passes 4-5 for this version (tool/resdep/params.py). File and line are of the 6.4.1 tree.
+  core_object_table:
+    # The core applications are rows of one table, as in the C1 builds.
+    global: CFE_ES_ObjectTable            # cfe/fsw/cfe-core/src/es/cfe_es_objtab.c:58-150
+    fields: {ObjectType: 0, ObjectName: 1, FuncPtrUnion: 2}   # CFE_ES_ObjectTable_t, cfe_es_start.h:71-85
+    core_task_types: [1, 2]               # CFE_ES_CORE_TASK, CFE_ES_DRIVER_TASK (cfe_es_start.h:51-52), both
+                                          # started as core applications (cfe_es_start.c:814-952)
+    function_call_types: [4]              # CFE_ES_FUNCTION_CALL (cfe_es_start.h:54): the only rows whose function
+                                          # ES calls (cfe_es_start.c:953-961)
+    evidence: "cfe/fsw/cfe-core/src/es/cfe_es_start.h:50-54,71-85; cfe/fsw/cfe-core/src/es/cfe_es_start.c:805-970"
+  core_start_function:
+    function: CFE_ES_CreateObjects
+    evidence: "cfe/fsw/cfe-core/src/es/cfe_es_start.c:805-970"
+  # OSAL 4.1.1 starts a task with pthread_create on the entry function itself (osapi.c:645); there is no entry
+  # wrapper in ES or OSAL.
+  task_entry_functions: []
+  # The pc-linux PSP of this release has no base module list.
+  psp_base_modules: null
+  startup_no_entry_evidence: "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1-1"

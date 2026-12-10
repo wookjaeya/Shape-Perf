@@ -193,6 +193,21 @@ PI 가 다시 열었다(2026-12-08 에는 하지 않기로 했던 단계 4). [�
 - C3 일부 찾음(SB 초기화 → TIME 의 `CFE_SB_CreatePipe`, `cfe_time_task.c:308`. EVS 쪽 상태는 모델에 없음). C5 비슷한 꼴만(코어 앱의 기록 → 그 task 의 `GetAppID` 7 행. 시작 스크립트 앱은 API 안에서만 조회해 잡히지 않음). E11 못 찾음(PSP 의 SIGALRM 처리기가 실행 문맥이 아님).
 - 수: 사건 579, 관계 341(resource_dependency 180), same_actor 133, unprovided 107.
 
+## 논문 용어 (2026-12-10)
+
+PI 요청에 따라 도구의 내부 이름을 학술 용어로 옮겼다. 도구의 코드와 출력, 기록의 이름은 그대로다. [`docs/terminology.md`](docs/terminology.md)
+
+- 네 갈래(순서와 동시성, 의존의 종류, 명세와 프로그램 분석, 구성과 평가)로 선행 문헌을 찾았다. 원자료는 [`records/terminology-20261210`](records/terminology-20261210/README.md) 이다.
+- 주요 대응:
+  - `always_after` / `always_before` / `may_run_before` → 기동 선행 *p* ≺ *q* / 역선행 / 순서 비보장(unordered).
+  - `association` → 공통 결합(common coupling).
+  - `required_candidate` → 강한 의존이면서 기동 선행이 없는 것.
+  - 행위자 → 컴포넌트(호출 문맥 귀속).
+  - 사건 → 자원 연산.
+- 구성 판정의 다섯 값(PI 결정)은 그대로 두고 늘 "under configuration *c*" 를 붙인다.
+- 논문용 문서(`docs/paper_notes.md`, `docs/limitations.md`, 6.4.1 기록의 "논문에서의 쓰임")를 이 용어로 고쳤다.
+- 고치면서 찾은 것: 개발 빌드의 기동 구간 순서 비보장 가운데 infeasible 이 아닌 418 은 모두 약한 의존이 아니다. 약한 의존이 410 이다. 나머지 8 은 제공 연산이 소비자의 주 task 를 만들어 선행이 선다(task 생성 규칙). 네 조건을 만족하는 수(0)는 그대로다.
+
 ## 다음
 
 모델 확장 단계 3(EVS·TIME·콜백·신호 처리기)은 하지 않는다(PI 결정, 2026-12-10). 1차 논문의 한계로 적는다: [`docs/limitations.md`](docs/limitations.md). 논문 구조에 넣을 결정과 수는 [`docs/paper_notes.md`](docs/paper_notes.md) 에 모았다(의존과 race 의 네 조건 포함). 단계 4(cFE 6.4.1 로 C3, C5, E11 확인)는 PI 가 2026-12-10 에 다시 열어 했다(위 절). 단계 2 에서 남은 것: EVS 의 이벤트 메시지(단계 3), TIME task 를 깨워 보내게 하는 두 API(단계 3), TBL task 가 앱 대신 보내는 알림, SB 의 "이전 구독 보내기" 명령(E02 의 뒤 절반), 단계 4 의 전제(LATE_INIT), trigger 의 메시지 ID 를 디스패치에서 하나로 읽기, TBL 명령의 코드, 두 서비스의 명령인 `es_cmd_delete_cds`, 도구가 가르지 못하는 코어의 초기화 보고(개발 대상 5, C1 7). 1단계에서 남은 것: EarlyInit 과 `CFE_ES_Main` 의 코드에 행위자가 없다. 시각이 빌드 전체에 하나다. 상태가 없어지는 것을 순서 판정이 보지 않는다.

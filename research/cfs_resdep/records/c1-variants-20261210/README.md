@@ -4,6 +4,8 @@ RQ3 의 자료다. 같은 코드에서 임무 구성만 바꾸었을 때, 채널
 
 `tool/scripts/run_c1.py --records` 가 쓴 요약이다. 전체 출력은 저장소 밖에 있다.
 
+이 기록의 이름(`required_candidate`, `no_provider` 등)은 도구의 출력 그대로다. 논문 표기는 `docs/terminology.md` 를 따르고, 논문용 표는 `docs/paper_notes.md` 6절 3항에 있다.
+
 ## 무엇을 다시 했나
 
 - 범위: 수정 전·후 2 빌드 × 6 구성(V0, V1, V2, V3, V4a, V4b) = 12 조합.

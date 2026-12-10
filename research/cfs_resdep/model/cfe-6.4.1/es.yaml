@@ -86,9 +86,8 @@
 # ------------------------------------------------------------------------------------------------------------------
 #
 # Format: docs/design.md section 3.6. Fields added to that format (same meaning in every file of this directory):
-#   meta.bundle                 name of the release tree that the evidence paths refer to (kept because check_model.py
-#                               requires it; the rule's three keys are given as well)
-#   meta.source_tree_sha256_list  digest of the list of files of that release tree
+#   meta.source_tree_sha256_list  digest of the list of files of the release tree that the evidence paths refer to
+#                               (in place of v7.0.1 meta.bundle)
 #   codes                       numeric value (signed 32-bit) of every status code named in the file
 #   resource_types.<t>:
 #     key_notes, key_evidence   how the key is formed and compared
@@ -167,7 +166,7 @@
 # the key is reached through a handle or a memory location: the key is then the key of the resource addressed by
 # the call that produced the handle (api_out) or bound the location (op bind).
 # In `normalize`, {value} is the resolved argument and {app} is the name of the application that owns the calling task.
-meta: {cfe: "6.4.1 OSS release", osal: "4.1.1", bundle: cFE-6.4.1-OSS-release, source_tree_sha256_list: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435}
+meta: {cfe: "6.4.1 OSS release", osal: "4.1.1", source_tree_sha256_list: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435}
 
 resource_types:
   es_app:

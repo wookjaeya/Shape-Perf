@@ -171,6 +171,7 @@ resource_types:
           - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_api.c:941-952"
           - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_task_cmds.c:1635-1648"
           - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_internal.c:550-588"
+          - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_internal.c:1149-1165"
     initial_state:
       instances: []
       note: >-
@@ -267,6 +268,7 @@ resource_types:
         performed_in: {function: CFE_TBL_ActivateCmd, evidence: ["cfe/fsw/cfe-core/src/tbl/cfe_tbl_task_cmds.c:1145-1227"]}
         evidence:
           - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_task_cmds.c:1145-1227"
+          - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_api.c:1493-1496"
           - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_task_cmds.c:604-605"
           - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_api.c:1283-1308"
           - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_internal.c:1565-1598"
@@ -555,6 +557,7 @@ apis:
       the last step of a registration.
     evidence:
       - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_api.c:104-565"
+      - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_internal.c:417-437"
       - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_internal.c:706-811"
       - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_internal.c:337-375"
 
@@ -1072,6 +1075,8 @@ apis:
       that returned CFE_TBL_INFO_TABLE_LOCKED) and tbl_cmd_dump; a pending update is reported first
     evidence:
       - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_api.c:1476-1514"
+      - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_api.c:889-897"
+      - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_internal.c:1149-1165"
 
   CFE_TBL_GetInfo:
     resource: table

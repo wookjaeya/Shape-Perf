@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 import fixture
-from fixture import ADDR, ARRAY, GUARD, I, LOAD, OUT, S, UNKNOWN, Case, Mod, core_module
+from fixture import ADDR, ARRAY, GUARD, I, LOAD, OUT, PHI, S, UNKNOWN, Case, Mod, core_module
 
 from resdep.model import Model
 
@@ -250,6 +250,96 @@ class SendCodeTest(unittest.TestCase):
         out = build()
         n = ev(out, "noc#tx")["resource"]["command_code"]
         self.assertEqual((n["values"], n["resolution"]), (None, "unknown"))
+
+
+def service(c):
+    """The service of build(): its dispatch calls EnableCmd when the read code is 9."""
+    svc = c.add(core_module("svc", "CFE_SVC", "SVC_Main"), kind="core")
+    svc.fn("Dispatch").fn("EnableCmd").fn("ResetCmd")
+    svc.api("SVC_Main", "CFE_SB_CreatePipe", {0: ADDR("@SVC_Pipe"), 2: S("SVC_PIPE")}, id="svc#pipe")
+    pipe = LOAD("@SVC_Pipe", frm=[OUT("svc#pipe")])
+    svc.api("SVC_Main", "SUB", {0: I(CMD), 1: pipe}, id="svc#sub1")
+    svc.api("SVC_Main", "CFE_SB_ReceiveBuffer", {0: ADDR("local:SVC_Main:Buf"), 1: pipe}, id="svc#recv")
+    svc.call("SVC_Main", "Dispatch")
+    code = LOAD("local:Dispatch:Fc", frm=[{"passed_to": "GET_CODE", "arg": 1,
+                                           "site": {"file": "x.c", "line": 40, "col": 1}}], bits=16)
+    svc.call("Dispatch", "EnableCmd", guards=[GUARD(code, "eq", I(9), switch=True)])
+
+
+def two_buffers(which):
+    """Application TWO writes code 9 into local message A and 11 into local message B and sends A, B or one of
+    the two (which: "A", "B", "AB")."""
+    c = Case(MODEL)
+    service(c)
+    m = c.add(Mod("two"))
+    m.fn("TWO_Main")
+    a, b = ADDR("local:TWO_Main:A"), ADDR("local:TWO_Main:B")
+    api_at(m, "TWO_Main", "CFE_MSG_Init", {0: a, 1: I(CMD)}, 10, "two#initA")
+    set_code(m, "TWO_Main", a, I(9), 11)
+    api_at(m, "TWO_Main", "CFE_MSG_Init", {0: b, 1: I(CMD)}, 12, "two#initB")
+    set_code(m, "TWO_Main", b, I(11), 13)
+    api_at(m, "TWO_Main", "CFE_SB_TransmitMsg", {0: {"A": a, "B": b, "AB": PHI(a, b)}[which]}, 14, "two#tx")
+    c.app("two", "TWO_Main", "TWO")
+    return c.run()
+
+
+def rows(codes):
+    """Application ROW of build() with the given array of codes (the IDs are CMD and HK)."""
+    c = Case(MODEL)
+    service(c)
+    row = c.add(Mod("row"))
+    row.fn("ROW_Main").fn("ROW_Init")
+    v = "ROW_Init:iv1:0:1"
+    elem = ADDR("@ROW_Msgs", {"index": "*", "var": v, "n": 2})
+    row.glob("ROW_Ids", ARRAY(2, I(CMD), I(HK)), constant=True)
+    row.glob("ROW_Codes", codes, constant=True)
+    api_at(row, "ROW_Init", "CFE_MSG_Init", {0: elem, 1: LOAD("@ROW_Ids", {"index": "*", "var": v, "n": 2})}, 10,
+           "row#init", in_loop=True)
+    set_code(row, "ROW_Init", elem, LOAD("@ROW_Codes", {"index": "*", "var": v, "n": 2}, bits=16), 11, loops=[1])
+    api_at(row, "ROW_Main", "CFE_SB_TransmitMsg", {0: ADDR("@ROW_Msgs", {"index": "*"})}, 20, "row#tx")
+    row.call("ROW_Main", "ROW_Init")
+    c.app("row", "ROW_Main", "ROW")
+    return c.run()
+
+
+def to_trigger(out, call):
+    trig = {e["id"] for e in out["events"] if "+trigger" in e["id"]}
+    return [r for r in out["relations"] if r.get("consumer") in trig and str(r.get("provider", "")).startswith(call)]
+
+
+class SeveralMessagesTest(unittest.TestCase):
+    """The last write before the send is taken per message location (design.md 3.14)."""
+
+    def test_one_message(self):
+        a, b = two_buffers("A"), two_buffers("B")
+        ca, cb = ev(a, "two#tx")["resource"]["command_code"], ev(b, "two#tx")["resource"]["command_code"]
+        self.assertEqual((ca["values"], ca["resolution"]), ([9], "must"))
+        self.assertEqual((cb["values"], cb["resolution"]), ([11], "must"))
+        self.assertEqual(len(to_trigger(a, "two#tx")), 1)
+        self.assertEqual(to_trigger(b, "two#tx"), [])
+
+    def test_one_of_two_messages_gives_both_codes(self):
+        out = two_buffers("AB")
+        cc = ev(out, "two#tx")["resource"]["command_code"]
+        self.assertEqual((cc["values"], cc["resolution"], cc["rule"]), ([9, 11], "may", "last_write_before_the_send"))
+        self.assertEqual(len(to_trigger(out, "two#tx")), 1)
+
+
+class RowCodeNotResolvedTest(unittest.TestCase):
+    def test_known_codes(self):
+        out = rows(ARRAY(2, I(9, 16), I(0, 16)))
+        codes = {e["resource"]["key"]: e["resource"]["command_code"] for e in out["events"] if e.get("call") == "row#tx"}
+        self.assertEqual(codes[str(CMD)]["values"], [0, 9])
+        self.assertNotIn("message_ids_with_unresolved_code", codes[str(CMD)])
+        self.assertEqual(len(to_trigger(out, "row#tx")), 1)
+
+    def test_a_row_whose_code_is_not_resolved_may_have_any_code(self):
+        out = rows(ARRAY(2, UNKNOWN("not constant"), I(0, 16)))
+        codes = {e["resource"]["key"]: e["resource"]["command_code"] for e in out["events"] if e.get("call") == "row#tx"}
+        self.assertEqual(codes[str(CMD)]["resolution"], "unknown")
+        self.assertEqual(codes[str(HK)]["resolution"], "may")   # the other row is known
+        self.assertEqual(len(to_trigger(out, "row#tx")), 1)
+        self.assertEqual(run_json(out)["command_codes"]["row_join_ids_with_unresolved_code"], 1)
 
 
 class TriggerTest(unittest.TestCase):

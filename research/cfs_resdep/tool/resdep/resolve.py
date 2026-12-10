@@ -553,10 +553,15 @@ class Pass4:
             if "by_message_id" in rec:
                 # a code per message ID from the rows of a table: the event's own ID gives its codes
                 key = str(e["resource"].get("key"))
-                r = {k: v for k, v in rec.items() if k not in ("by_message_id", "values_of_other_writes")}
+                r = {k: v for k, v in rec.items()
+                     if k not in ("by_message_id", "values_of_other_writes", "message_ids_with_unresolved_code")}
                 if key in rec["by_message_id"]:
                     r["values"] = sorted(set(rec["by_message_id"][key]) | set(rec["values_of_other_writes"])) or None
                     r["rows_joined"] = True
+                if key in (rec.get("message_ids_with_unresolved_code") or []) and r.get("resolution") != "unknown":
+                    # the code of a row that gives this ID is not known: it may be any code
+                    r["resolution"] = "unknown"
+                    r["why_unknown"] = "the code of a row of the table that gives this message ID is not resolved"
             e["resource"]["command_code"] = r
             self.cc.count(r, 1)
 

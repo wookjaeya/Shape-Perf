@@ -47,7 +47,7 @@ class CommandCodes:
         # max_rows (design.md 3.14)
         self.counts = {"send_events": 0, "by_resolution": {}, "by_rule": {}, "writes_after_the_send_left_out": 0,
                        "why_unknown": {}, "triggers": {}, "trigger_events": 0, "row_joins": 0,
-                       "row_joins_not_made": 0}
+                       "row_joins_not_made": 0, "row_join_ids_with_unresolved_code": 0}
 
     def enabled(self):
         return bool(self.setters or self.clearers)
@@ -109,14 +109,17 @@ class CommandCodes:
         av = next((a.get("value") for a in call.get("args") or [] if a.get("index") == kf["index"]), None)
         pairs = self.ev.loc_pairs(av, Env(module, call["caller"], actor), Vals())
         idx = self._writers(module)
-        writers, seen = [], set()
+        writers, seen, by_loc = [], set(), {}
         for lid, _loc in pairs:
+            mine = by_loc.setdefault(lid, [])
             for w in idx.get(lid, []):
                 k = (w["fn"], _pos(w["site"]), w["caller"])
+                if all(k != (x["fn"], _pos(x["site"]), x["caller"]) for x in mine):
+                    mine.append(w)
                 if k not in seen:
                     seen.add(k)
                     writers.append(w)
-        return self._decide(module, call, pairs, writers, actor)
+        return self._decide(module, call, pairs, writers, actor, by_loc)
 
     def count(self, rec, n):
         """Counts of run.json, per send event."""
@@ -150,7 +153,7 @@ class CommandCodes:
             out["why_unknown"] = unknown[0].get("why_unknown")
         return out
 
-    def _decide(self, module, call, pairs, writers, actor):
+    def _decide(self, module, call, pairs, writers, actor, by_loc=None):
         if not writers:
             return {"values": None, "resolution": "unknown",
                     "why_unknown": "no write of the command code at the message location"}
@@ -160,30 +163,43 @@ class CommandCodes:
             for _lid, loc in pairs) and all(w["caller"] == fn and not w["in_loop"] for w in writers) and \
             not call.get("in_loop")
         if local:
+            # The last write before the send is taken per message location: when the send may send one of several
+            # local messages, each location gives its own last write and the codes are joined (design.md 3.14).
             here = _pos(call.get("site"))
-            before = sorted((w for w in writers if _pos(w["site"]) < here), key=lambda w: _pos(w["site"]))
-            left = len(writers) - len(before)
-            self.counts["writes_after_the_send_left_out"] += left
             tg = _guard_ids(call.get("guards"))
-            dom = [w for w in before if _guard_ids(w["guards"]) <= tg]
-            if not dom:
+            if by_loc is None:
+                by_loc = {None: writers}
+            cand, undecided = [], []
+            for lid in by_loc:
+                ws = by_loc[lid]
+                before = sorted((w for w in ws if _pos(w["site"]) < here), key=lambda w: _pos(w["site"]))
+                self.counts["writes_after_the_send_left_out"] += len(ws) - len(before)
+                dom = [w for w in before if _guard_ids(w["guards"]) <= tg]
+                if not dom:
+                    undecided += before
+                    continue
+                last = dom[-1]
+                for w in [last] + [w for w in before if _pos(w["site"]) > _pos(last["site"])]:
+                    if all(w is not x for x in cand):
+                        cand.append(w)
+            if undecided:
                 vals = set()
-                for w in before:
+                for w in undecided + cand:
                     vals |= self._values(module, w, actor)[0]
                 return {"values": sorted(vals) or None, "resolution": "unknown", "rule": "last_write_before_the_send",
-                        "writers": [self._text(module, w) for w in before],
+                        "writers": [self._text(module, w) for w in undecided + cand],
                         "why_unknown": "no write before the send runs on every path to it"}
-            last = dom[-1]
-            cand = [last] + [w for w in before if _pos(w["site"]) > _pos(last["site"])]
             rule = "last_write_before_the_send"
         else:
             cand = writers
             rule = "every_write_of_the_message"
-        vals, whys, by_id, other = set(), [], None, set()
+        vals, whys, by_id, other, partial = set(), [], None, set(), set()
         for w in cand:
             joined = None if local else self._row_join(module, w, cand, actor)
             if joined is not None:
+                joined, not_resolved = joined
                 by_id = by_id or {}
+                partial |= not_resolved
                 for k, codes in joined.items():
                     by_id.setdefault(k, set()).update(codes)
                     vals |= codes
@@ -199,17 +215,20 @@ class CommandCodes:
             # the code of each row of the table that also gives the message ID (design.md 3.14)
             rec["by_message_id"] = {k: sorted(v) for k, v in sorted(by_id.items())}
             rec["values_of_other_writes"] = sorted(other)
+            if partial:
+                # message IDs of a row whose code is not resolved: their codes are not all known (design.md 3.14)
+                rec["message_ids_with_unresolved_code"] = sorted(partial)
         if whys:
             rec["resolution"] = "unknown"
             rec["why_unknown"] = "a write of the code is not resolved: " + whys[0]
-        elif len(cand) == 1 and len(vals) == 1 and local:
+        elif len(cand) == 1 and len(vals) == 1 and local and len(by_loc or {None: 0}) == 1:
             rec["resolution"] = "must"
         else:
             rec["resolution"] = "may"
         return rec
 
     def _row_join(self, module, w, cand, actor):
-        """{message ID: codes} of a set_by write that the rows of a table give: the write's message location and
+        """({message ID: codes}, IDs of a row whose code is not resolved) of a set_by write that the rows of a table give: the write's message location and
         its code are indexed by one variable V of its function, and a bind of the message ID (a cleared_by call
         that is also a bind of the model) in the same function writes the same location with V and reads its ID
         with V. Then row r of V gives both the ID and the code of the message element r; the IDs and codes are
@@ -238,16 +257,24 @@ class CommandCodes:
                 self.counts["row_joins_not_made"] += 1
                 continue
             spec = self.model.args_by_index(b["fn"]).get(bind[1]) or {}
-            out = {}
+            out, not_resolved = {}, set()
             for r in range(n):
                 env = Env(module, w["caller"], actor, rows={var: r})
                 ids = self.ev.normalize(self.ev.value(kav, env), spec.get("normalize") or "{value}", actor)
-                codes = {_num(a.value) for a in self.ev.value(w["value"], Env(module, w["caller"], actor,
-                                                                               rows={var: r})).list()} - {None}
+                cv = self.ev.value(w["value"], Env(module, w["caller"], actor, rows={var: r}))
+                codes = {_num(a.value) for a in cv.list()} - {None}
+                # a row whose code is not resolved or not an integer leaves the codes of its IDs incomplete; a row
+                # whose code is zero gives no value and no reason (zero rows are skipped) and is not incomplete: the
+                # clearing write of the bind gives 0
+                incomplete = bool(cv.reasons) or len(codes) != len(cv.list())
                 for a in ids.list():
                     out.setdefault(str(a.value), set()).update(codes)
+                    if incomplete:
+                        not_resolved.add(str(a.value))
             self.counts["row_joins"] += 1
-            return out
+            if not_resolved:
+                self.counts["row_join_ids_with_unresolved_code"] += len(not_resolved)
+            return out, not_resolved
         return None
 
     @staticmethod

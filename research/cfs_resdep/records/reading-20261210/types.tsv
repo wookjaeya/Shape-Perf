@@ -1,0 +1,9 @@
+type	rows	units	units_by_layer	units_without_line	baseline_that_searches_it	baseline_found_same_unit	callgraph_visible	callgraph_not_visible	callgraph_no_module	callgraph_same_module
+sb_service	409	231	core-app 190, core-core 41	231	none	-	0	0	409	0
+sb_route	341	341	app-app 250, core-app 91	1	sbgraph (module pairs only; publisher site is CFE_MSG_Init)	see compare_module_pairs.tsv	72	268	1	0
+tbl_service	182	91	core-app 91	91	none	-	0	0	182	0
+es_app	94	94	core-app 80, core-core 14	74	apistring	0	12	3	79	0
+es_system_state	9	9	core-app 5, core-core 4	9	none	-	0	0	9	0
+osal_task	5	5	core-app 5	5	apistring	0	0	0	5	0
+osal_timebase	4	4	other 4	0	apistring	2	0	4	0	0
+osal_mutex	2	2	other 2	0	apistring	0	0	0	0	2

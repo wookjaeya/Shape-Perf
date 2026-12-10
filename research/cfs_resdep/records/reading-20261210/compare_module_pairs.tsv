@@ -1,0 +1,9 @@
+form	baseline	levels	direction	attribution	tool	base	both	only_t	only_b	tool_relations_not_decided
+earlier	sbgraph	all	api_name	event_modules	87	3	3	84	0	485
+earlier	sbgraph_tables	all	api_name	event_modules	87	50	48	39	2	485
+level_only	sbgraph	resource_dependency,required_candidate	api_name	event_modules	79	3	3	76	0	170
+level_only	sbgraph_tables	resource_dependency,required_candidate	api_name	event_modules	79	50	44	35	6	170
+state	sbgraph	resource_dependency,required_candidate	state	service	49	3	3	46	0	0
+state	sbgraph	resource_dependency,required_candidate	state	caller	78	3	3	75	0	0
+state	sbgraph_tables	resource_dependency,required_candidate	state	service	49	50	42	7	8	0
+state	sbgraph_tables	resource_dependency,required_candidate	state	caller	78	50	44	34	6	0

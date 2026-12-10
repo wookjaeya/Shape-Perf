@@ -1,0 +1,36 @@
+{
+ "by_layer": {
+  "app-app": 250,
+  "core-app": 462,
+  "core-core": 59,
+  "other": 6
+ },
+ "by_stratum": {
+  "app-app/sb_route": 84,
+  "app-app/side_transmit": 166,
+  "core-app/es_app": 20,
+  "core-app/es_core_start": 45,
+  "core-app/es_main_start": 25,
+  "core-app/sb_cmd_enable_sub_reporting": 45,
+  "core-app/sb_route": 70,
+  "core-app/sb_task_init": 146,
+  "core-app/side_transmit": 20,
+  "core-app/tbl_task_init": 91,
+  "core-core/es_core_start": 10,
+  "core-core/es_main_start": 8,
+  "core-core/sb_cmd_enable_sub_reporting": 9,
+  "core-core/sb_task_init": 32,
+  "other/osal_mutex": 2,
+  "other/osal_timebase": 4
+ },
+ "rows": 1046,
+ "rows_by_layer": {
+  "app-app": 250,
+  "core-app": 699,
+  "core-core": 91,
+  "other": 6
+ },
+ "units": 777,
+ "units_without_evidence": 0,
+ "units_without_line": 411
+}

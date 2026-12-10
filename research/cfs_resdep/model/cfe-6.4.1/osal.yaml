@@ -115,7 +115,7 @@
 # entry: the ID is refused when it is not below the table size or its entry is free. A deleted object's entry is
 # free until a later create of the same type takes it (the first free entry is taken), so a stale ID is refused
 # only until then.
-meta: {cfe: "6.4.1 OSS release", osal: "4.1.1", source_tree_sha256_list: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435}
+meta: {bundle: "cFE-6.4.1-OSS-release", cfe: "6.4.1 OSS release", osal: "4.1.1", source_tree_sha256_list: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435}
 
 resource_types:
   osal_queue:

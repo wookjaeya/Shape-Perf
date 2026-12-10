@@ -32,7 +32,7 @@
 #                               formatted, an integer conversion formats an argument's value only
 #   read_only_functions.<f>     functions that only read the strings given as `args` (they write nothing and
 #                               keep nothing)
-meta: {cfe: "6.4.1 OSS release", osal: "4.1.1", source_tree_sha256_list: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435}
+meta: {bundle: "cFE-6.4.1-OSS-release", cfe: "6.4.1 OSS release", osal: "4.1.1", source_tree_sha256_list: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435}
 
 format_functions:
   snprintf:

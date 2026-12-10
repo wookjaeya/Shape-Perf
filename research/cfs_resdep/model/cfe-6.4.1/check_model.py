@@ -3,7 +3,9 @@
 
 Copy of model/cfs-v7.0.1/check_model.py for cFE 6.4.1 with OSAL 4.1.1: only the headers of the status codes differ
 (CODE_HEADERS: cfe_error.h of cfe-core and osapi.h of OSAL 4.1.1; CODE_ALIAS_HEADERS: none), and a status code
-value may carry an integer suffix (0xc4000001L).
+value may carry an integer suffix (0xc4000001L) and a cast before the parenthesis ((int32)(0xcc000001L), the TBL
+codes); 6.4.1 has no OS_PRINTF, so a print function may instead cite a variadic prototype whose parameter `format`
+is a const char pointer, the last named parameter.
 
 Usage: check_model.py <model-dir> <bundle-root> [--fix-codes]
 
@@ -61,7 +63,8 @@ REQUIRED_API = ["resource", "op", "args", "pre", "post", "removes", "success",
                 "on_unmet_pre", "unmet_pre_tolerated", "side_effects", "evidence"]
 EVID = re.compile(r"^([\w./+-]+):(\d+)(?:-(\d+))?$")
 CODE_HEADERS = ["cfe/fsw/cfe-core/src/inc/cfe_error.h", "osal/src/os/inc/osapi.h"]
-CODE_DEF = re.compile(r"^#define\s+([A-Z0-9_]+)\s+\(\s*(?:\(\s*(?:CFE_Status_t|int32|osal_status_t)\s*\)\s*)?"
+CODE_DEF = re.compile(r"^#define\s+([A-Z0-9_]+)\s+(?:\(\s*(?:CFE_Status_t|int32|osal_status_t)\s*\)\s*)?"
+                      r"\(\s*(?:\(\s*(?:CFE_Status_t|int32|osal_status_t)\s*\)\s*)?"
                       r"(-?(?:0x[0-9a-fA-F]+|\d+))[uUlL]*\s*\)")   # 6.4.1: values carry an L suffix
 CODE_ALIAS_HEADERS = []
 CODE_ALIAS = re.compile(r"^#define\s+([A-Z0-9_]+)\s+([A-Z0-9_]+)\b")
@@ -663,10 +666,17 @@ def main():
                     for pm in re.finditer(r"\b%s\s*\(" % re.escape(name), text_h):
                         end = text_h.find(";", pm.end())
                         proto |= end >= 0 and attr.search(text_h[pm.end():end]) is not None
+                        # 6.4.1 has no OS_PRINTF: the prototype is variadic and its parameter `format` (from 0) is
+                        # a const char pointer, the last named parameter before the "..."
+                        if end >= 0 and not proto:
+                            params = [x.strip() for x in text_h[pm.end():end].rsplit(")", 1)[0].split(",")]
+                            proto = (len(params) == fmt + 2 and params[-1] == "..."
+                                     and re.match(r"^const\s+char\s*\*", params[fmt]) is not None)
                 elif m.group(1).endswith(".c"):
                     defined |= defines_function(tree, m.group(1), a, b, name)
             if not proto:
-                errors.append("%s: no cited header range has the prototype with OS_PRINTF(%d, %d)" % (where, fmt + 1, fmt + 2))
+                errors.append("%s: no cited header range has the prototype with OS_PRINTF(%d, %d) or, in 6.4.1, "
+                              "a variadic prototype with the format as parameter %d" % (where, fmt + 1, fmt + 2, fmt))
             if not defined:
                 errors.append("%s: no cited .c range contains the definition of %s" % (where, name))
         ms = doc.get("message_size")

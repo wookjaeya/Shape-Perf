@@ -88,7 +88,10 @@
 #     CFE_MSG_GetMsgId -> CFE_SB_GetMsgId (returns the ID; no out argument)
 #     command_code: set_by CFE_MSG_SetFcnCode -> CFE_SB_SetCmdCode, cleared_by CFE_MSG_Init -> CFE_SB_InitMsg,
 #       read_by CFE_MSG_GetFcnCode -> CFE_SB_GetCmdCode (returns the code; see read_by notes)
-#     message_size: set_by CFE_MSG_Init -> CFE_SB_InitMsg, copies_by_size CFE_SB_TransmitMsg -> CFE_SB_SendMsg
+#     message_size: left out at integration (lead): 6.4.1 has no macro for the size offset and no refusal of
+#       sizes, the two items the v7.0.1 entry rests on, and the copy is the PSP's CFE_PSP_MemCpy with a length the
+#       extractor does not see as constant. Without message_size the tool does not use the size of a message as
+#       the extent of a call (it refuses more, design.md 5).
 #     message sb_subscription_report: api CFE_SB_TransmitMsg -> CFE_SB_SendMsg; sent_in CFE_SB_SendSubscriptionReport
 #       -> CFE_SB_SubscribeFull (6.4.1 sends the report from the subscribe implementation itself)
 #     sb_cmd_enable_sub_reporting, sb_cmd_disable_sub_reporting: trigger message ID CFE_SB_SUB_RPT_CTRL_MID ->
@@ -130,7 +133,7 @@
 #       refusal of sizes); they have no counterpart in 6.4.1 (message_size.notes).
 #     - Counters carry their 6.4.1 names (CreatePipeErrCnt, SubscribeErrCnt, NoSubscribersCnt, ...); some error
 #       paths of 6.4.1 increment none (see the entries).
-meta: {cfe: "6.4.1 OSS release", osal: "4.1.1", source_tree_sha256_list: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435}
+meta: {bundle: "cFE-6.4.1-OSS-release", cfe: "6.4.1 OSS release", osal: "4.1.1", source_tree_sha256_list: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435}
 
 # 6.4.1 has no value wrappers: CFE_SB_MsgId_t is uint16 (cfe/fsw/cfe-core/src/inc/cfe_sb.h:142) and the API
 # functions take and return the integer itself.
@@ -1334,61 +1337,6 @@ apis:
 # message, the functions that set them, and the functions that copy as many bytes of a message as its header gives.
 # The extractor uses an entry of copies_by_size at a call only when the size field of the message passed is shown
 # to be set by set_by calls of the module with a constant size and written by nothing else.
-message_size:
-  field: {offset: 4, bytes: 2, member: Length}
-  size_offset: 7
-  size_offset_notes: >-
-    6.4.1 has no macro for this offset: 7 is a literal of CCSDS_RD_LEN and CCSDS_WR_LEN, so size_offset_macro is
-    not given
-  field_max: 65528
-  notes: >-
-    The size of a message is the big-endian value of Length[2] in the CCSDS primary header (bytes 4-5 after
-    StreamId[2] and Sequence[2]) plus 7 (CCSDS_RD_LEN; CFE_SB_GetTotalMsgLength returns it as uint16). CCSDS_WR_LEN
-    stores size - 7 without a check, and no function of 6.4.1 refuses a size out of range, so no refusal line is
-    cited. field_max is the largest field value that a set_by call writes: the size argument of CFE_SB_InitMsg is
-    uint16, so at most 65535 - 7; for field values up to it the size read back is the field value plus 7.
-    check_model.py looks for a macro defining size_offset and for a line that refuses a size above (field_max +
-    that macro), constructs of v7.0.1 (the size offset macro of CFE_MSG and the range check of CFE_MSG_SetSize)
-    that 6.4.1 does not have.
-  evidence:
-    - "cfe/fsw/cfe-core/src/inc/ccsds.h:88-106"
-    - "cfe/fsw/cfe-core/src/inc/ccsds.h:250-254"
-    - "cfe/fsw/cfe-core/src/sb/cfe_sb_util.c:279-286"
-    - "cfe/fsw/cfe-core/src/inc/cfe_sb.h:752-755"
-  set_by:
-    CFE_SB_InitMsg:
-      message_arg: 0
-      size_arg: 2
-      notes: >-
-        Sets the size field from argument 2 (CCSDS_WR_LEN: argument 2 - 7) whatever argument 3 is; with argument 3
-        TRUE it first clears argument 2 bytes of the message. Every call sets the size field.
-      evidence:
-        - "cfe/fsw/cfe-core/src/sb/cfe_sb_util.c:81-91"
-        - "cfe/fsw/cfe-core/src/sb/ccsds.c:68-91"
-        - "cfe/fsw/cfe-core/src/inc/ccsds.h:253-254"
-  copies_by_size:
-    CFE_SB_SendMsg:
-      message_arg: 0
-      sites: ["psp/fsw/shared/cfe_psp_memutils.c:62"]
-      notes: >-
-        Copies [0, size) of the message into the buffer it allocates, size being the value that
-        CFE_SB_GetTotalMsgLength reads from the header, after the check against CFE_SB_MAX_SB_MSG_SIZE
-        (CFE_SB_MSG_TOO_BIG, nothing copied). The copy is the call of CFE_PSP_MemCpy at cfe_sb_api.c:1248, whose
-        memcpy (the site) is in the PSP. The function only reads the message in this copy mode, but its prototype
-        does not pass the message as a pointer to const (cfe_sb.h:447), so reads_only is not given: check_model.py
-        requires the const prototype for it.
-      evidence:
-        - "cfe/fsw/cfe-core/src/sb/cfe_sb_api.c:1047-1055"
-        - "cfe/fsw/cfe-core/src/sb/cfe_sb_api.c:1119-1249"
-        - "psp/fsw/shared/cfe_psp_memutils.c:60-64"
-        - "cfe/fsw/cfe-core/src/inc/cfe_sb.h:447"
-
-# Command codes (docs/design.md 3.14). The function code of a command message is a field of its secondary header. The
-# functions that set it and read it are not resource operations: they give no event. The extractor lists the calls of
-# set_by with the values of their arguments (apis.json recorded_calls); the tool gives every send event the code of
-# its message where it is a constant at the sending site, and reads the code of a command-triggered operation
-# (non_api_ops with trigger_message) from the guard of the call of its performed_in function that compares a value
-# read by read_by with a constant.
 command_code:
   what: function code of a command message (bits 8-14 of the Command word of the command secondary header)
   set_by:

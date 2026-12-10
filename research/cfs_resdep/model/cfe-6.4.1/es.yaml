@@ -21,10 +21,6 @@
 #   CFE_ES_GetModuleInfo        no 6.4.1 function gives the information of an application or library by one ID.
 #   CFE_ES_WaitForSystemState   6.4.1 has no system state; CFE_ES_WaitForStartupSync is the only wait (see 1 below).
 #   CFE_ES_GetCDSBlockIDByName  no lookup of a CDS block by name in the 6.4.1 public API.
-#   print_functions.CFE_ES_WriteToSysLog
-#                               the 6.4.1 prototype (cfe_es.h:919) carries no format attribute (OSAL 4.1.1 has no
-#                               OS_PRINTF), and `format` is defined by that attribute. (The implementation formats
-#                               the variable arguments with vsnprintf into a local buffer, cfe_es_api.c:1405-1407.)
 #   es_lib.handle               no 6.4.1 API takes or gives a library ID.
 #   es_main_start steps 3 and 4, es_system_state keys 3, 4 and 6, the initial instances of es_app and
 #   es_system_state, both initial_state.holds_from, start_order.early_init of es_core_start, and the `pre` of step
@@ -166,7 +162,7 @@
 # the key is reached through a handle or a memory location: the key is then the key of the resource addressed by
 # the call that produced the handle (api_out) or bound the location (op bind).
 # In `normalize`, {value} is the resolved argument and {app} is the name of the application that owns the calling task.
-meta: {cfe: "6.4.1 OSS release", osal: "4.1.1", source_tree_sha256_list: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435}
+meta: {bundle: "cFE-6.4.1-OSS-release", cfe: "6.4.1 OSS release", osal: "4.1.1", source_tree_sha256_list: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435}
 
 resource_types:
   es_app:
@@ -1205,6 +1201,21 @@ apis:
     evidence:
       - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1706-1713"
       - "cfe/fsw/cfe-core/src/es/cfe_es_cds_mempool.c:607-682"
+
+# Printing function (lead, at integration): kept as in v7.0.1 and in evs.yaml and osal.yaml. 6.4.1 has no OS_PRINTF;
+# the format argument is the const char pointer before the "..." of the prototype (check_model.py of this
+# directory accepts that form).
+print_functions:
+  CFE_ES_WriteToSysLog:
+    format: 0
+    notes: >-
+      The variable arguments go only to vsnprintf, called in the function itself, which formats them into a local
+      buffer (MsgWithoutTime). The text is appended to the system log and printed. No argument value is stored or
+      compared. vsnprintf follows an argument as a pointer only for %s (reads) and %n (writes); an argument formatted
+      by an integer conversion is only formatted (the extractor checks the conversion at each call).
+    evidence:
+      - "cfe/fsw/cfe-core/src/inc/cfe_es.h:919"
+      - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1392-1488"
 
 codes:
   CFE_SUCCESS: {value: 0, evidence: ["cfe/fsw/cfe-core/src/inc/cfe_error.h:158"]}

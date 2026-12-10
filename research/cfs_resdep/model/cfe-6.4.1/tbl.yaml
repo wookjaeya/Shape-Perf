@@ -88,7 +88,7 @@ resource_types:
         (LoadBuffs); while it is 0, as it is unless the source text stored in that buffer reaches 61 characters,
         the result is CFE_TBL_ERR_INVALID_HANDLE.
       evidence:
-        - "cfe/fsw/cfe-core/src/inc/cfe_tbl.h:90-94"
+        - "cfe/fsw/cfe-core/src/inc/cfe_tbl.h:90-96"
         - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_internal.c:770-788"
         - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_internal.c:386-408"
         - "cfe/fsw/cfe-core/src/tbl/cfe_tbl_api.c:254-269"
@@ -665,7 +665,7 @@ apis:
     op: update
     args:
       - {index: 0, role: key, what: handle, via: handle}
-      - {index: 1, role: val, what: source_type, values: {file: 0, address: 1}, evidence: ["cfe/fsw/cfe-core/src/inc/cfe_tbl.h:97-112"]}
+      - {index: 1, role: val, what: source_type, values: {file: 0, address: 1}, evidence: ["cfe/fsw/cfe-core/src/inc/cfe_tbl.h:98-112"]}
       - {index: 2, role: val, what: source}
     args_notes: >-
       argument 1 is CFE_TBL_SRC_FILE (0) or CFE_TBL_SRC_ADDRESS (1); argument 2 is a file path for the first and a

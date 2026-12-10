@@ -1,0 +1,89 @@
+# API semantic model: cFE Time Services (CFE_TIME), only the transmits that the model leaves out on purpose.
+# Target: cFE 6.4.1 OSS release with OSAL 4.1.1, pc-linux PSP. Every statement is taken from the implementation;
+# `evidence` paths are relative to the root of the release tree (cFE-6.4.1-OSS-release with OSAL 4.1.1 in osal/).
+#
+# Ported from model/cfs-v7.0.1/time.yaml by the porting rule of model/cfe-6.4.1 (every field re-derived from the
+# 6.4.1 sources). Only what the v7.0.1 file has is ported.
+#   Ported unchanged in meaning: transmits_not_modelled CFE_TIME_ToneSendMET, CFE_TIME_ToneSendGPS,
+#     CFE_TIME_ToneSendTime (same names, same message, reached from CFE_TIME_ExternalMET, CFE_TIME_ExternalGPS,
+#     CFE_TIME_ExternalTime).
+#   Ported under another name: none. Dropped: none. Added: none.
+#   Behaviour differences from v7.0.1:
+#     - The functions send with CFE_SB_SendMsg. When the clock source is internal, or the external data is out of
+#       range while the clock is set, they call CFE_TIME_ToneSend, which sends the same message with the internal
+#       time; that is part of the same transmit here.
+#     - The comment at the end: in 6.4.1 CFE_TIME_Local1HzISR is not a public API (no prototype in cfe_time.h); the
+#       pc-linux PSP declares it and calls it from its SIGALRM handler.
+#
+# Format: docs/design.md section 3.6. Fields added to that format (same meaning in every file of this directory):
+#   meta.source_tree_sha256_list  sha256 of the sorted sha256 list of the files of the release tree that the
+#                               evidence paths refer to
+#   transmits_not_modelled.<f>  a function of the service that makes a transmit call (CFE_SB_SendMsg) inside the
+#                               API calls that reach it, and that the model leaves out on purpose (docs/design.md
+#                               3.14): what it sends, msgid ({macro: M}, documentation only), reached_from, why,
+#                               evidence. The tool counts every API that applications call whose code reaches such a
+#                               function as "not modelled" instead of "not accounted for".
+meta: {cfe: "6.4.1 OSS release", osal: "4.1.1", source_tree_sha256_list: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435}
+
+transmits_not_modelled:
+  CFE_TIME_ToneSendMET:
+    what: >-
+      the time-at-the-tone command message of Time Services, from an external MET source (or, when the clock source
+      is internal or the data is out of range, the same message with the internal time, through CFE_TIME_ToneSend)
+    msgid: {macro: CFE_TIME_DATA_CMD_MID}
+    reached_from: CFE_TIME_ExternalMET
+    why: >-
+      Time Services is left for stage 3. The API and this function are compiled only when the platform
+      configuration selects an external MET source (CFE_TIME_CFG_SRC_MET, with CFE_TIME_CFG_SOURCE); the platform
+      configuration of the release tree sets both to FALSE, so the build does not define them.
+    evidence:
+      - "cfe/fsw/cfe-core/src/time/cfe_time_api.c:1013-1024"
+      - "cfe/fsw/cfe-core/src/time/cfe_time_tone.c:206-312"
+      - "cfe/fsw/cfe-core/src/time/cfe_time_utils.c:410-412"
+      - "build/cpu1/inc/cfe_platform_cfg.h:429"
+      - "build/cpu1/inc/cfe_platform_cfg.h:446-448"
+  CFE_TIME_ToneSendGPS:
+    what: >-
+      the time-at-the-tone command message of Time Services, from an external GPS source (or, when the clock source
+      is internal or the data is out of range, the same message with the internal time, through CFE_TIME_ToneSend)
+    msgid: {macro: CFE_TIME_DATA_CMD_MID}
+    reached_from: CFE_TIME_ExternalGPS
+    why: >-
+      Time Services is left for stage 3. The API and this function are compiled only when the platform
+      configuration selects an external GPS source (CFE_TIME_CFG_SRC_GPS, with CFE_TIME_CFG_SOURCE); the platform
+      configuration of the release tree sets both to FALSE, so the build does not define them.
+    evidence:
+      - "cfe/fsw/cfe-core/src/time/cfe_time_api.c:1040-1051"
+      - "cfe/fsw/cfe-core/src/time/cfe_time_tone.c:326-441"
+      - "cfe/fsw/cfe-core/src/time/cfe_time_utils.c:410-412"
+      - "build/cpu1/inc/cfe_platform_cfg.h:429"
+      - "build/cpu1/inc/cfe_platform_cfg.h:446-448"
+  CFE_TIME_ToneSendTime:
+    what: >-
+      the time-at-the-tone command message of Time Services, from an external time source (or, when the clock
+      source is internal or the data is out of range, the same message with the internal time, through
+      CFE_TIME_ToneSend)
+    msgid: {macro: CFE_TIME_DATA_CMD_MID}
+    reached_from: CFE_TIME_ExternalTime
+    why: >-
+      Time Services is left for stage 3. The API and this function are compiled only when the platform
+      configuration selects an external time source (CFE_TIME_CFG_SRC_TIME, with CFE_TIME_CFG_SOURCE); the platform
+      configuration of the release tree sets both to FALSE, so the build does not define them.
+    evidence:
+      - "cfe/fsw/cfe-core/src/time/cfe_time_api.c:1067-1078"
+      - "cfe/fsw/cfe-core/src/time/cfe_time_tone.c:455-569"
+      - "cfe/fsw/cfe-core/src/time/cfe_time_utils.c:410-412"
+      - "build/cpu1/inc/cfe_platform_cfg.h:429"
+      - "build/cpu1/inc/cfe_platform_cfg.h:446-448"
+
+# Not modelled, for stage 3 (docs/design.md 3.14). Two functions make a Time Services task send a message, but not
+# inside the call: they give a binary semaphore and the woken task transmits. They are not side-effect transmits of
+# the caller, so the coverage record does not count them.
+#   CFE_TIME_ExternalTone (cfe_time_api.c:912-921, public in cfe_time.h:739) calls CFE_TIME_Tone1HzISR, which gives
+#     the tone semaphore (cfe_time_tone.c:1073); the tone task then sends the tone signal command
+#     (cfe_time_tone.c:1135).
+#   CFE_TIME_Local1HzISR (cfe_time_tone.c:1162-1278) gives the local 1 Hz semaphore (cfe_time_tone.c:1271); the
+#     local 1 Hz task then sends the fake tone command (cfe_time_tone.c:1328, time server with a fake tone) and the
+#     1 Hz command (cfe_time_tone.c:1336). In 6.4.1 it has no prototype in cfe_time.h, so it is not an API: the
+#     pc-linux PSP declares it (cfe_psp_start.c:100) and calls it every fourth expiry of its SIGALRM timer
+#     (cfe_psp_start.c:436-445).

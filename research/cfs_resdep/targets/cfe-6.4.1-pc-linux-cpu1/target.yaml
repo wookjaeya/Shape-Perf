@@ -54,19 +54,22 @@ analysis_params:
   # Parameters of passes 4-5 for this version (tool/resdep/params.py). File and line are of the 6.4.1 tree.
   core_object_table:
     # The core applications are rows of one table, as in the C1 builds.
-    global: CFE_ES_ObjectTable            # cfe/fsw/cfe-core/src/es/cfe_es_objtab.c:58-150
+    global: CFE_ES_ObjectTable            # cfe/fsw/cfe-core/src/es/cfe_es_objtab.c:79-142
     fields: {ObjectType: 0, ObjectName: 1, FuncPtrUnion: 2}   # CFE_ES_ObjectTable_t, cfe_es_start.h:71-85
     core_task_types: [1, 2]               # CFE_ES_CORE_TASK, CFE_ES_DRIVER_TASK (cfe_es_start.h:51-52), both
                                           # started as core applications (cfe_es_start.c:814-952)
     function_call_types: [4]              # CFE_ES_FUNCTION_CALL (cfe_es_start.h:54): the only rows whose function
                                           # ES calls (cfe_es_start.c:953-961)
-    evidence: "cfe/fsw/cfe-core/src/es/cfe_es_start.h:50-54,71-85; cfe/fsw/cfe-core/src/es/cfe_es_start.c:805-970"
+    evidence: "cfe/fsw/cfe-core/src/es/cfe_es_start.h:50-54,71-85; cfe/fsw/cfe-core/src/es/cfe_es_start.c:803-995"
   core_start_function:
     function: CFE_ES_CreateObjects
-    evidence: "cfe/fsw/cfe-core/src/es/cfe_es_start.c:805-970"
+    evidence: "cfe/fsw/cfe-core/src/es/cfe_es_start.c:803-995"
   # OSAL 4.1.1 starts a task with pthread_create on the entry function itself (osapi.c:645); there is no entry
   # wrapper in ES or OSAL.
   task_entry_functions: []
   # The pc-linux PSP of this release has no base module list.
   psp_base_modules: null
-  startup_no_entry_evidence: "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1-1"
+  # 6.4.1 always looks the entry symbol of a library up (CFE_ES_LoadLibrary, cfe_es_apps.c:863): no entry text
+  # means "no initialisation function". The startup script of this build has no CFE_LIB line.
+  startup_no_entry_symbol: null
+  startup_no_entry_evidence: "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:727-870"

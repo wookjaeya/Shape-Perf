@@ -1,0 +1,39 @@
+{
+ "events": 579,
+ "events_without_actor": 142,
+ "relations": 341,
+ "relations_by_layer_level": {
+  "None/unknown": 71,
+  "app-app/association": 14,
+  "app-app/resource_dependency": 4,
+  "core-app/association": 60,
+  "core-app/resource_dependency": 97,
+  "core-core/association": 16,
+  "core-core/resource_dependency": 79
+ },
+ "relations_by_level": {
+  "association": 90,
+  "resource_dependency": 180,
+  "unknown": 71
+ },
+ "relations_by_type_level": {
+  "cds/unknown": 8,
+  "es_app/association": 16,
+  "es_app/resource_dependency": 7,
+  "es_app/unknown": 26,
+  "es_system_state/association": 10,
+  "osal_binsem/unknown": 2,
+  "osal_countsem/unknown": 2,
+  "osal_mutex/unknown": 19,
+  "osal_queue/unknown": 2,
+  "osal_task/unknown": 2,
+  "osal_timer/unknown": 2,
+  "sb_pipe/unknown": 1,
+  "sb_route/association": 64,
+  "sb_route/resource_dependency": 28,
+  "sb_route/unknown": 7,
+  "sb_service/resource_dependency": 145
+ },
+ "same_actor": 133,
+ "unprovided": 107
+}

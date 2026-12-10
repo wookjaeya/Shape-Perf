@@ -401,3 +401,14 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["non_api_ops_ski
 | c1-post | relations.jsonl | `c9c17bdf04cc97d8658dcefafaf95e9997654ac56e8cc1478e319bb8d6ffe5f4` |
 | c1-post | same_actor.jsonl | `f33424abac34f50ee1de94ab57bdefee2659b93f2c2fc499a0f8d6e857d27557` |
 | c1-post | unprovided.jsonl | `f310ee41601fae2c3d317709c968082eafea77594f9bc710216427208ace9833` |
+
+## cFE 6.4.1 로 돌린 뒤 (2026-12-10)
+
+도구 규칙은 그대로이고 모델만 6.4.1 의 것이다(`model/cfe-6.4.1`). [기록](../records/old-version-20261210/README.md)
+
+| 사례 | 판정 | 근거 |
+|---|---|---|
+| C3 | 일부 찾음 | `model:sb_task_init` → `time#8+also1`(`cfe_time_task.c:308`), `sb_service`/`app_id_set`·`evs_registered`, resource_dependency, `may_run_before`. EVS 쪽 상태는 모델에 없다 |
+| C5 | 비슷한 꼴만 | 코어 앱의 `es_core_start` → 그 task 의 `CFE_ES_GetAppID` 7 행. 시작 스크립트 앱은 `GetAppID` 를 API 안에서만 불러 그 앱으로 잡히지 않는다 |
+| E11 | 못 찾음 | `OS_BinSemGive`(`cfe_time_tone.c:1271`, `TIME_1HZ_SEM`)는 나오나, PSP 의 SIGALRM 처리기(`cfe_psp_start.c:281-282`, `:441`)는 실행 문맥이 아니다 |
+

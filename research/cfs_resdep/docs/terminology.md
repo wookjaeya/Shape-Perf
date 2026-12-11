@@ -488,39 +488,46 @@ PI 의 다섯 값을 그대로 쓴다(`CHARTER.md` 0.1 절). 정의는 다음과
 - 체계적 문헌고찰이 아니다. 웹 검색과 원문 열기로 찾았다. 학술 검색 도구(Scholar Gateway)는 접근이 거부되었고, 웹 검색 할당량이 조사 도중에 다 떨어졌다. ACM Digital Library 는 자동 접근을 막아 저자 사본으로 읽었다. 그래서 미확인 항목이 남는다(8 절).
 - 조사 원자료는 조사 에이전트가 쓴 것이다. lead 가 8 절의 L 항목을 원문에서 다시 확인했다. 나머지 S 항목은 원자료의 기록을 따른다.
 
-## 10. 쓸 수 있는가: 법적·학술적 검토 (2026-12-10)
+## 10. 우리 연구에 적절한가 (2026-12-11)
 
-결론: 이 문서의 용어는 논문에 써도 된다. 아래 조건을 지킨다.
+빌린 용어가 도구가 실제로 판정하는 것과 맞는지 하나씩 보았다.
 
-### 10.1 용어 자체
+### 10.1 그대로 써도 되는 것
 
-- 낱말과 짧은 용어(happens-before, typestate, common coupling 등)는 저작권의 대상이 아니다. 개념과 방법도 보호 대상이 아니다(저작권은 표현을 보호한다). 출처를 밝히고 쓰면 된다.
-- 상표인 이름(Java, OSGi, Terraform, MISRA, cFS 등)은 그것을 가리키는 데만 쓴다. 이 연구의 이름이나 기법 이름으로 쓰지 않는다.
-- 이 연구가 만든 말(row-dependent, start-up precedence, unattributed operation 등)은 정의 절에서 이 연구의 정의라고 밝힌다.
+| 용어 | 까닭 |
+|---|---|
+| resource dependency, provider / consumer | 정의를 이 연구가 세우고, 근거 개념(전제와 결과, 호출 없는 의존)만 빌린다 |
+| implicit | 2.4 절의 정의(두 컴포넌트 사이의 어떤 호출로도 드러나지 않음)와 Fu & Cai 2021 의 뜻이 같다 |
+| start-up precedence ≺, unordered, thread-start rule, initialization-phase precedence | 판정이 "제공 쪽 구간의 끝 < 소비 쪽 구간의 시작"이라서 완료-시작 선행 관계와 꼭 맞다. 다만 "모든 실행에서"는 `design.md` 3.13 의 가정 아래에서다 |
+| timed wait | 도구가 순서로 세지 않는 바로 그 대기다 |
+| feasible / infeasible / unconstrained / undetermined / row-dependent under *c* | PI 의 말에 한정어를 붙인 것이다. 구성 제약(Lillack et al.)과 뜻이 같다 |
+| unsatisfied requirement, unattributed operation, execution context, calling context | 도구의 판정과 1:1 로 맞는다 |
+| must / may resolution, must-match / may-match, identifier resolution | 값 집합의 크기로 정하는 도구의 규칙과 같다 |
+| side-effect transmission, framework operation | API 안에서 일어나는 송신, 프레임워크가 스스로 하는 동작을 그대로 가리킨다 |
+| candidate order violation | 네 조건이 "A 가 B 보다 먼저여야 하는데 보장되지 않음"(Lu et al.)과 같은 꼴이다. 컴포넌트 사이, 자원 위의 것이라는 점만 밝힌다(RacePro 와 같은 확장) |
+| 평가의 말(finding, manual classification, stratified random sampling, Wilson interval, one factor at a time) | 실제로 한 절차와 같다 |
 
-### 10.2 인용
+### 10.2 바꾸기를 권하는 것
 
-- 정의를 원문대로 옮길 때는 짧게 따옴표로 옮기고 출처와 쪽·절을 붙인다. 공표된 저작물의 정당한 인용 범위다(저작권법 제28조). 미국 출판사의 경우 fair use 범위다.
-- 표준 문서(ISO/IEC/IEEE 24765, ECSS, DO-178B/C, MISRA C, POSIX)의 정의는 한두 문장만 인용한다. 표를 통째로 옮기지 않는다.
-- 저장소의 `records/terminology-20261210` 은 인용이 문장 단위이고 출처가 붙어 있다. 내려받은 원문 파일은 저장소에 넣지 않았다.
+1. **strong / weak 이 두 가지를 섞는다.** 지금 "약한 의존"에는 성격이 다른 두 갈래가 들어 있다.
+   - 필요하지 않다: 처음 타입 상태가 이미 만족함, 대체 제공자가 있음, 허용 연산. 제공자가 없어도 소비자가 된다.
+   - 필요하지만 순서에 둔감하다: 재시도, 호출자의 재호출, 상태 없음 결과를 처리함. 제공자는 결국 있어야 한다. 늦게 와도 견딜 뿐이다.
+   - 재시도하는 소비자를 "약하게 의존한다"고 부르면 틀린 말이 된다. 의존은 그대로이고 순서만 상관없기 때문이다.
+   - 개발 빌드의 약한 의존 1,046 가운데 951 은 필요하지 않은 것이다. 81 은 필요하지만 순서에 둔감한 것이고, 14 는 둘 다 아니다(순서로만 빠진 것).
+   - 권하는 말:
+     - necessary / not necessary: 대체가 없다. Abate et al. 의 strong dependency 와 같은 뜻이다.
+     - order-sensitive / order-tolerant: 상태가 없을 때 호출하면 실패로 이어지는가.
+   - 네 조건의 4 번은 "necessary and order-sensitive" 가 된다. 도구의 판정과 수는 바뀌지 않는다.
+2. **typestate 는 기대를 넘게 만든다.** typestate 를 쓰면 독자는 프로그램 지점마다 객체의 상태를 흐름에 따라 추적하는 검사를 기대한다. 이 도구는 그렇게 하지 않는다. API 마다 전제와 결과를 적고 짝을 지을 뿐이다.
+   - 권하는 말: "resource state" 와 "state precondition / postcondition"(API contract). typestate 는 관련 개념으로 한 번 인용한다.
+3. **common coupling 은 맞지 않는다.** 모듈 설계 품질의 등급이고 나쁘다는 함의가 있다. 우리 것은 실행 중 컴포넌트가 같은 자원 인스턴스에 접근하되 의존은 없는 짝이다.
+   - 표준 용어가 없다(조사 결과). 권하는 말: "co-access without dependency". 정의 절에서 정의한다.
+4. **component 는 모듈로 읽힌다.** 소프트웨어 공학에서 component 는 흔히 코드 단위다. 우리는 코드가 든 모듈이 아니라 실행하는 task 의 주인으로 귀속한다.
+   - 권하는 말: 첫 정의에서 "run-time component (an application or core service as the owner of tasks)" 로 못박는다.
+   - 또는 cFE 의 말 그대로 "application"(core application 포함)을 쓴다. 제목이 "Applications and Core Services" 이므로 후자가 더 자연스럽다.
+5. **apparent race 는 실행 흔적 위의 정의다**(Netzer & Miller 1992). 우리는 정적 판정이다. "analogous to apparent races" 로만 쓰고 용어로 채택하지 않는다.
 
-### 10.3 인용 전에 바꿀 출처
+### 10.3 남는 주의
 
-조사 에이전트가 읽은 사본 가운데 출판사나 표준 기관의 공식 사본이 아닌 것이 있다. 논문에는 서지 정보와 DOI 로 인용하고, 문장은 정식 사본(도서관, 출판사, 표준 기관)에서 다시 확인한다.
-
-| 문헌 | 조사 때 읽은 사본 | 논문에서 |
-|---|---|---|
-| Cochran 1977 | 인터넷 아카이브에 개인이 올린 스캔 | 도서관 소장본으로 확인 |
-| ECSS-Q-ST-80C | 비공식 미러 사이트 | ecss.nl 의 공식 판(등록 후 무료) |
-| DO-178B/C, MISRA C | 다른 문서에 옮긴 것(WG 23 문서, 업체 설명) | 원문이 유료다. 원문을 확인하지 못하면 "as reproduced in" 으로 밝히거나 쓰지 않는다 |
-| ACM·IEEE 논문 몇 편 | 강의 페이지나 논문 모음 사이트의 사본 | DOI 로 인용하고 출판본으로 확인 |
-| ISO/IEC/IEEE 24765:2017 | ISO 가 무료로 공개한 판(NASA SWEHB 가 첨부한 같은 파일) | 그대로 인용 가능. 파일을 다시 배포하지 않는다 |
-
-### 10.4 학술적 타당성
-
-- 빌린 용어의 뜻이 우리 정의와 다르면 그 차이를 정의 절에 적는다(1 절 원칙 2). 특히 다음 넷이다.
-  - strong: Abate et al. 은 설치 가능성의 말이다.
-  - common coupling: 설계 품질이 나쁘다는 함의가 있다.
-  - must-happen-before: 실행 흔적 위의 관계를 정적 판정으로 옮겨 쓴 것이다.
-  - feasible: 경로 실행 가능성과 다르다. 늘 "under *c*" 를 붙인다.
-- 원문을 확인하지 못한 문헌(8 절의 "미확인", "S(초록)")은 그 문헌만을 근거로 정의를 세우지 않는다. 같은 개념에 원문을 확인한 다른 문헌이 있으면 그것을 인용한다.
+- must-happen-before 는 원래 실행 흔적 위의 관계다. 논문에서는 주 용어를 "start-up precedence" 로 하고, must-happen-before 는 대응 개념으로만 든다.
+- tolerant operation 은 실패하지 않는다는 뜻이지 해가 없다는 뜻이 아니다. C3 에서는 허용된 결과(앱 0 의 이벤트) 자체가 결함이었다. 이 점을 한계에 적어 두었다(`docs/limitations.md` 7 절).

@@ -38,4 +38,4 @@
   - `survey_ordering.md` 는 A–C 만 있다. race 의 종류와 연산의 이름은 lead 가 따로 확인했다(Lu et al. 2008, Laadan et al. 2011, Herlihy & Wing 1990, Liu et al. 2021).
   - `survey_configuration_evaluation.md` 는 A–E 만 있다. 타당도 위협의 말은 lead 가 Runeson & Höst 2009 로 확인했다.
 - 파일 안의 인용은 25 낱말 이하다. 정식 인용 전에 원문과 대조한다(`CHARTER.md` 6 절).
-- 파일에 적힌 링크 일부는 강의 페이지나 논문 모음 사이트의 사본이다. 논문에는 DOI 로 인용하고 정식 사본으로 확인한다(`docs/terminology.md` 10.3 절).
+- 파일에 적힌 링크 일부는 강의 페이지나 논문 모음 사이트의 사본이다. 논문에는 DOI 로 인용하고 출판본으로 확인한다.

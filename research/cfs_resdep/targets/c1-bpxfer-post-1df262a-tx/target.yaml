@@ -1,0 +1,86 @@
+# Case target: mission build of case C1 (docs/case_applicability.md), image of cpu tx, with the fix.
+# The same build as targets/c1-bpxfer-pre-1df262a-tx/ except for the CF commit: 833fdbb is the change
+# "Fix #184, work around throttle sem creation race". The lookup of the semaphore is repeated up to
+# CF_STARTUP_SEM_MAX_RETRIES (25) times with OS_TaskDelay(CF_STARTUP_SEM_TASK_DELAY = 100 ms) while it
+# returns OS_ERR_NAME_NOT_FOUND (cf_cfdp.c:1000-1012, cf_platform_cfg.h:338, :349).
+name: c1-bpxfer-post-1df262a-tx
+role: case   # comparison build of the main target; development data
+case: C1
+main_target: c1-bpxfer-pre-1df262a-tx   # components, build steps and mission configuration are described there
+
+components:   # read from the checkouts with git rev-parse HEAD; everything but cf is as in the main target
+  bundle: {url: "https://github.com/nasa/cFS.git", commit: 1df262a64a09f128357482d8f2e06b0fdfe84d37}
+  psp: {url: "https://github.com/jphickey/PSP.git", branch: techdev-iodriver, commit: bd4a2ea239cff013b24bf93a5e8c451dbcb7cf97}
+  bp: {url: "https://github.com/nasa/bp.git", commit: b051eb0d12bfe76c0230215c2ff851cfaa553ce4}
+  bplib: {url: "https://github.com/nasa/bplib.git", commit: d4c6db9f0d197f78967455fbc83bf1c5e5c31c9c}
+  cf:
+    url: https://github.com/nasa/CF.git
+    commit: 833fdbb27a26f15f2429e79392e7eb73d61abdea
+    parent: 281a94188cd7d885a5aed01ee041f3ece2b0486f   # the CF commit of the main target
+    changed_files: [fsw/platform_inc/cf_platform_cfg.h, fsw/src/cf_cfdp.c, unit-test/cf_cfdp_tests.c]
+  tinycbor: {url: "https://github.com/intel/tinycbor.git", commit: d393c16f3eb30d0c47e6f9d92db62272f0ec4dc7, tag: v0.6.0}
+
+build:
+  script: tool/scripts/fetch_target_c1.sh   # <work> post 1df262a; layout under <work>/c1-post-1df262a as in the main target
+  compile_db: ws/build/native/default/compile_commands.json
+
+startup_script:
+  built_at: ws/exe/tx/cf/cfe_es_startup.scr
+  copy: cfe_es_startup.scr
+  sha256: 8ddb9359fd2e897b57b1c9c9f0b92f4d8efe36a8b5b290aafef62805657ba0ef
+
+bitcode:
+  script: tool/scripts/build_bitcode.py
+  clang: "Ubuntu clang version 18.1.3 (1ubuntu1)"
+  # --- read by build_bitcode.py (see its module text)
+  cpus: [tx, rx]
+  cpu: tx
+  table_target: '^(?P<cpu>{cpus})_(?P<owner>.+)_{stem}$'   # cfe/cmake/arch_build.cmake:179 (add_cfe_tables, :149-245)
+  table_output: '{target}/{stem}.tbl'   # the .tbl that add_cfe_tables writes for each image: cfe/cmake/arch_build.cmake:180-181
+  source_roots:
+    app_path: CFS_APP_PATH of the build (bp, bplib, cf)
+    mission_defs: MISSION_DEFS of the build (ws/bpxfer_defs)
+    build: the build tree (generated sources of the mission and of the cpu)
+  module_members:   # bplib.so links the objects of seven build targets (apps/bplib/CMakeFiles/bplib.dir/link.txt)
+    bplib: [bplib, bplib_os, bplib_common, bplib_cache, bplib_v7, bplib_mpool, bplib_base]
+  prebuilt_modules:
+    - name: tinycbor
+      what: TinyCBOR v0.6.0, copied from /usr/local/lib of the host by mission_defs/extra_install.cmake:11-18
+      loaded_as: CFE_LIB, startup script line 1
+  # --- results
+  compile_db_entries: 285
+  units_compiled: 185
+  units_skipped_as_non_flight: 89
+  units_skipped_as_other_cpu: 11
+  modules_by_kind: {app: 6, core: 9, generated: 3, osal: 4, psp: 9, table: 4}
+  not_analysed: [tinycbor]
+  differs_from_main_target: [cf, core-tx, tables/cf_def_config]
+  differs_note: >-
+    cf: the fix. tables/cf_def_config: the table source and the table data are the same; the debug information
+    of the bitcode holds the checksum of the included header cf_platform_cfg.h, which the fix changes (one IR
+    line differs). core-tx: the build date and the version string of cf.
+  not_reproducible: [core-tx]   # holds build date, user and host (build/native/default/tx/cfe_build_env_table.c:6-8)
+
+analysis_params:
+  # Parameters of passes 4-5 that this target sets (tool/resdep/params.py; passed with --param by
+  # tool/scripts/run_c1.py and recorded in run.json). File and line are of the cFE of this build (6cccb3f5).
+  core_object_table:
+    # This cFE declares its core applications as rows of one table, not as one global per service.
+    global: CFE_ES_ObjectTable            # cfe/modules/es/fsw/src/cfe_es_objtab.c:53-136
+    fields: {ObjectType: 0, ObjectName: 1, FuncPtrUnion: 2}   # CFE_ES_ObjectTable_t, cfe_es_start.h:68-76
+    core_task_types: [1, 2]               # CFE_ES_CORE_TASK, CFE_ES_DRIVER_TASK (cfe_es_start.h:49-50); both
+                                          # are started as core applications (cfe_es_start.c:720-768)
+    function_call_types: [4]              # CFE_ES_FUNCTION_CALL (cfe_es_start.h:52): the only rows whose function
+                                          # field ES calls (switch on ObjectType, cfe_es_start.c:718,831-839)
+    evidence: "cfe/modules/es/fsw/src/cfe_es_start.h:49-52,68-76; cfe/modules/es/fsw/src/cfe_es_start.c:716-768,831-839"
+  # "NULL" as entry point of a library: no initialisation function (same rule as v7.0.1, other lines)
+  startup_no_entry_evidence: "cfe/modules/es/fsw/src/cfe_es_apps.c:456-457,921-925"
+
+focus:
+  # The rows of the output that the case record shows (tool/scripts/run_c1.py). A selection for the record,
+  # not an input of the analysis.
+  resource_type: osal_countsem
+  provider_actor: BP
+  consumer_actor: CF
+
+variants: ../c1-bpxfer-pre-1df262a-tx/variants.yaml   # the same controls; sha256 of this build in variants.sha256

@@ -1,0 +1,14 @@
+type.state	app-app	core-app	core-core	other	total
+es_app.registered	0	45	10	0	55
+es_app.running	0	15	0	0	15
+osal_mutex.created	0	0	0	2	2
+osal_task.created	0	5	0	0	5
+osal_timebase.created	0	0	0	4	4
+sb_route.published	42	34	0	0	76
+sb_route.subscribed	42	36	0	0	78
+sb_service.app_id_set	0	146	32	0	178
+sb_service.evs_registered	0	146	32	0	178
+sb_service.sub_reporting	0	44	9	0	53
+tbl_service.app_id_set	0	91	0	0	91
+tbl_service.evs_registered	0	91	0	0	91
+total	84	653	83	6	826

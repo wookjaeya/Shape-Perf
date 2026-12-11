@@ -1,0 +1,11 @@
+provider	consumer	status	relations
+ungated	ungated	ungated	1072
+on	ungated	on	188
+ungated	off	off	176
+(no event)	ungated	ungated	118
+off	ungated	off	95
+ungated	on	on	72
+(no event)	off	off	5
+(no event)	on	on	3
+ungated	some	some	2
+ungated	undecided	undecided	2

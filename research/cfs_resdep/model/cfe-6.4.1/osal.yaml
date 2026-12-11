@@ -1,0 +1,1407 @@
+# API semantic model: OSAL objects identified by name (queues, semaphores, mutexes, tasks, timers).
+# Target: cFE 6.4.1 OSS release with OSAL 4.1.1, posix implementation (osal/src/os/posix), pc-linux PSP.
+# Every statement is taken from the implementation; `evidence` paths are relative to the root of the release tree
+# (cFE-6.4.1-OSS-release with OSAL 4.1.1 in osal/).
+#
+# Ported from model/cfs-v7.0.1/osal.yaml by the porting rule of model/cfe-6.4.1 (every field re-derived from the
+# 6.4.1 sources; argument indexes follow the OSAL 4.1.1 prototypes).
+#   Ported under the same name: 30 of the 34 APIs, the print function OS_printf, the non_api_op osal_task_return,
+#     and the resource types osal_queue, osal_binsem, osal_countsem, osal_mutex, osal_task, osal_timer with their
+#     states and key forms.
+#     Unchanged in meaning (apart from the ID reuse below, which holds for every ID-taking call): OS_QueueCreate,
+#       OS_QueueDelete, OS_QueueGetIdByName, OS_BinSemCreate, OS_BinSemDelete, OS_BinSemGetIdByName,
+#       OS_CountSemCreate, OS_CountSemDelete, OS_CountSemGetIdByName, OS_CountSemTake, OS_CountSemTimedWait,
+#       OS_MutSemCreate, OS_MutSemGetIdByName, OS_MutSemTake, OS_TaskCreate, OS_TaskGetIdByName, OS_printf.
+#     Changed in behaviour (listed below): OS_QueuePut, OS_QueueGet, OS_BinSemGive, OS_BinSemTake,
+#       OS_BinSemTimedWait, OS_BinSemFlush, OS_CountSemGive, OS_MutSemDelete, OS_MutSemGive, OS_TaskDelete,
+#       OS_TimerCreate, OS_TimerSet, OS_TimerDelete, OS_TimerGetIdByName, osal_task_return.
+#   Ported under another name: none.
+#   Dropped:
+#     resource type osal_timebase and the APIs OS_TimeBaseCreate, OS_TimeBaseDelete, OS_TimeBaseGetIdByName,
+#       OS_TimerAdd: OSAL 4.1.1 has no time base object. The timer API of osapi-os-timer.h:59-66 is only
+#       OS_TimerAPIInit, OS_TimerCreate, OS_TimerSet, OS_TimerDelete, OS_TimerGetIdByName, OS_TimerGetInfo, and no
+#       public header of OSAL 4.1.1 or cFE 6.4.1 has a function that attaches a timer to a shared time base.
+#     the `also` effect of OS_TimerCreate on osal_timebase and of OS_TimerDelete on osal_timebase (no time base).
+#     the note "the time base and timer calls return OS_ERR_INCORRECT_OBJ_STATE ... from a timer callback": OSAL
+#       4.1.1 has no such check and no such code (osapi.h:87-113).
+#   Added: none. (CFE_ES_ExitApp is added to the removed_by list of osal_task: for a core application with the exit
+#     status CFE_ES_CORE_APP_RUNTIME_ERROR it ends the task with OS_TaskExit, cfe_es_api.c:477-490.)
+#   Behaviour differences from v7.0.1 (each is written in the entries):
+#     - IDs are uint32 indexes into the table of the object type (no serial number): an ID of a deleted object is
+#       refused with OS_ERR_INVALID_ID only until a later create reuses its table entry; after that it names the
+#       new object and gives no error.
+#     - Timers: a timer is a POSIX timer (timer_create, CLOCK_REALTIME, SIGEV_SIGNAL) with its own real-time signal;
+#       the callback runs in the signal handler OS_TimerSignalHandler, not in a time base thread. With the pc-linux
+#       PSP every OSAL task blocks all signals but SIGINT (mask set before CFE_ES_Main and inherited by every thread
+#       created after it), and the main thread of the process unblocks them after CFE_ES_Main returns and then only
+#       sleeps; so the callback runs as a signal handler in that main thread, outside every task, interrupting its
+#       sleep loop (runs_in: timer context). A signal raised before CFE_ES_Main returns stays pending until then.
+#     - OS_TimerSet takes microseconds (the header names them msec); a start time of 0 disarms the timer (no
+#       OS_TIMER_ERR_INVALID_ARGS for two zero times); OS_TimerDelete frees the entry even when timer_delete fails.
+#     - Timer names: a name longer than OS_MAX_API_NAME is refused; a name of exactly OS_MAX_API_NAME characters is
+#       accepted (the other types refuse a name that is not shorter than OS_MAX_API_NAME).
+#     - Tasks: the entry function runs directly as the thread function, so its return does not remove the task
+#       object (only OS_TaskExit, OS_TaskDelete and ES clean-up do). OS_TaskExit frees the entry of the ID stored by
+#       OS_TaskRegister. The delete handler is called before the thread is cancelled, also when the cancel fails.
+#     - Queues: the posix message queue implementation is the one compiled (OSAL_SOCKET_QUEUE is not defined).
+#       OS_PEND is 0 and OS_CHECK is -1 (osapi.h:118-119), the reverse of v7.0.1. OS_QueueGet refuses a buffer
+#       smaller than the data size of the queue (OS_QUEUE_INVALID_SIZE) and writes no size on OS_QUEUE_TIMEOUT.
+#       OS_QueuePut has no size check of its own: a size above the data size makes mq_send fail (OS_ERROR).
+#     - OS_BinSemFlush sets the value to 1 besides releasing the waiting tasks, and each released task takes 1
+#       from it in OS_BinSemTake or OS_BinSemTimedWait; with no waiting task `given` then holds (v7.0.1: the value
+#       was not changed). After a flush that released more than one task the value is below 0, and OS_BinSemGive
+#       raises it by 1 per call without making `given` hold until it reaches 1.
+#     - OS_CountSemGive wakes one waiting task (side effect added); OS_MutSemGive by a task that does not hold the
+#       mutex fails with OS_SEM_FAILURE (recursive pthread mutex); OS_MutSemDelete fails with OS_SEM_FAILURE and
+#       keeps the object when pthread_mutex_destroy refuses.
+#     - print function OS_printf: the OSAL 4.1.1 prototype has no OS_PRINTF attribute (no header of OSAL 4.1.1 or
+#       cFE 6.4.1 defines OS_PRINTF). The format index is the parameter that the implementation passes to vsnprintf
+#       as the format. check_model.py, which looks for the attribute, reports this entry.
+#
+# Format: docs/design.md section 3.6. Fields added to that format (same meaning in every file of this directory):
+#   meta.source_tree_sha256_list  sha256 of the sorted sha256 list of the files of the release tree that the
+#                               evidence paths refer to
+#   codes                       numeric value (signed 32-bit) of every status code named in the file
+#   resource_types.<t>:
+#     key_notes, key_evidence   how the key is formed and compared
+#     owner_service             service whose data structure holds the resource
+#     handle                    the handle or ID type that stands for the resource in later calls
+#     state_ops                 per state: meaning, created_by, removed_by (API names or ids of non_api_ops)
+#     initial_state             what exists before any application acts: {instances, note, evidence}
+#     non_api_ops               operations on the resource that are not calls of a modelled API by an application
+#   apis.<f>:
+#     removes                   states the call removes
+#     success                   return codes after which `post` holds
+#     pre_absent, on_present    states that must NOT hold for the key, and what the call does when they hold
+#     on_unmet_pre              keyed by the state of `pre` that does not hold: {returns, out, blocks, tolerated}
+#     unmet_pre_tolerated       true only if the call treats every unmet `pre` state as a normal outcome
+#     post_if                   states created only under a condition: [{state, when}]
+#     also                      further effects of the same call on another resource type or key
+#     side_effects              callbacks invoked, waiters released: [{kind, ...}]
+#     header_diff               where the header (prototype or its comment) differs from the implementation
+#     notes                     free text
+#   args[]:
+#     what                      short name of the argument
+#     via                       handle | location; absent when the argument is the name or ID itself
+#     resource                  resource type keyed by this argument when it is not the `resource` of the entry
+#     runs_in                   for role fn: caller task | service task | new task | timer context
+#     runs_in_detail, optional
+# Sub-fields (same meaning wherever they occur):
+#   key forms                   {arg: i, normalize} or {arg: i, via}: argument i; {const: K}: a fixed key;
+#                               {caller: true}: the application of the calling task; {script_field: i}: field i of a
+#                               startup-script entry; {through_link: l, of_arg: i}: every key that link l connects
+#                               to the resource of argument i
+#   outcome mappings            on_unmet_pre.<state>, on_present.<state>, caller, on_error, on_bad_handle and
+#                               event_unmet.<state> use: returns, out {argument index: value written}, events,
+#                               counters, syslog, effect (what happens instead), blocks (the call waits instead of
+#                               returning), tolerated; caller also has must_be (who may call) and else_returns
+#   side_effects[]              kind: transmit | event | callback | queue_put | delivery_loss | sequence_count |
+#                               notify_accessors | release_previous | wake_waiter | wake_waiters | file_read |
+#                               file_stat | cds_write. Further: id, type, sent_as (event ID, event type, the service
+#                               the event is sent as); message (a name in `messages`), msgid ({macro: M} or
+#                               {from_api: F, arg: i}); fn {from_api: F, arg: i} (the function given to an earlier
+#                               call); path {arg: i} (file name argument); on_missing (outcome when the file does not
+#                               exist); deferred (true when a non_api_op carries the effect out later); when; runs_in
+#   handle.scope                how many handles stand for one resource, and who holds them
+#   initial_state.instances     [{key, states, evidence}]: resources that exist before any application acts
+#   *_notes                     free text that qualifies the field of the same stem (args_notes, success_notes, ...)
+#   codes.<c>                   value, hex, alias_of (another code name with the same value)
+# A key argument has `normalize` when the argument is the name or ID itself. It has `via` and no `normalize` when
+# the key is reached through a handle or a memory location: the key is then the key of the resource addressed by
+# the call that produced the handle (api_out) or bound the location (op bind).
+# In `normalize`, {value} is the resolved argument.
+# OSAL calls report nothing through events or counters; an outcome is only the return code.
+# The ID check of a call that takes an ID ("an ID that is not the index of a used entry") is the same in every
+# entry: the ID is refused when it is not below the table size or its entry is free. A deleted object's entry is
+# free until a later create of the same type takes it (the first free entry is taken), so a stale ID is refused
+# only until then.
+meta: {bundle: "cFE-6.4.1-OSS-release", cfe: "6.4.1 OSS release", osal: "4.1.1", source_tree_sha256_list: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435}
+
+resource_types:
+  osal_queue:
+    key: "{name}"
+    key_notes: >-
+      Name of the queue, given to the create call. Names are compared with strcmp among the used entries of the
+      queue table only (each object type has its own table, so each type has its own name space). A name that is
+      not shorter than OS_MAX_API_NAME is rejected with OS_ERR_NAME_TOO_LONG. The posix message queue behind the
+      object is opened under "/<process id>.<name>", which does not change the key.
+    key_evidence:
+      - "osal/src/os/posix/osapi.c:1554-1560"
+      - "osal/src/os/posix/osapi.c:1578-1588"
+      - "osal/src/os/posix/osapi.c:1601-1625"
+      - "osal/src/os/posix/osapi.c:1947-1964"
+      - "osal/src/os/posix/osapi.c:232-236"
+    owner_service: OSAL
+    handle:
+      type: uint32
+      scope: >-
+        one per object; any task that knows the ID can use it. The ID is the index of the object's entry in the
+        queue table, and a create takes the first free entry
+      from: [OS_QueueCreate, OS_QueueGetIdByName]
+      evidence:
+        - "osal/src/os/posix/osapi.c:1566-1576"
+        - "osal/src/os/posix/osapi.c:1650"
+        - "osal/src/os/posix/osapi.c:1952-1959"
+    states: [created, queued]
+    state_ops:
+      created:
+        meaning: a queue object with this name exists
+        created_by: [OS_QueueCreate, CFE_SB_CreatePipe]
+        created_by_notes: CFE_SB_CreatePipe (sb.yaml) creates the queue of a pipe under the pipe name
+        removed_by: [OS_QueueDelete, CFE_SB_DeletePipe, es_app_cleanup]
+        removed_by_notes: >-
+          es_app_cleanup (es.yaml) deletes the queues whose creator (the OSAL task that created them) is a task of
+          the removed application
+        evidence:
+          - "osal/src/os/posix/osapi.c:1536-1664"
+          - "osal/src/os/posix/osapi.c:1678-1733"
+          - "cfe/fsw/cfe-core/src/sb/cfe_sb_api.c:214"
+          - "cfe/fsw/cfe-core/src/sb/cfe_sb_api.c:426"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1403-1429"
+      queued:
+        meaning: at least one message is waiting on the queue
+        created_by: [OS_QueuePut]
+        removed_by: [OS_QueueGet, OS_QueueDelete]
+        evidence:
+          - "osal/src/os/posix/osapi.c:1909"
+          - "osal/src/os/posix/osapi.c:1777-1859"
+          - "osal/src/os/posix/osapi.c:1712"
+    initial_state:
+      instances: []
+      note: >-
+        OS_API_Init marks every entry of the queue table free, so no object of the type exists before a create
+        call. Objects of the core services and of the PSP are made later by the same create calls in those modules.
+      evidence:
+        - "osal/src/os/posix/osapi.c:285-293"
+
+  osal_binsem:
+    key: "{name}"
+    key_notes: >-
+      Name of the binary semaphore, given to the create call. Names are compared with strcmp among the used
+      entries of the binary semaphore table only (each object type has its own table, so each type has its own
+      name space). A name that is not shorter than OS_MAX_API_NAME is rejected with OS_ERR_NAME_TOO_LONG.
+    key_evidence:
+      - "osal/src/os/posix/osapi.c:2046-2052"
+      - "osal/src/os/posix/osapi.c:2070-2079"
+      - "osal/src/os/posix/osapi.c:2497-2515"
+      - "osal/src/os/posix/osapi.c:232-236"
+    owner_service: OSAL
+    handle:
+      type: uint32
+      scope: >-
+        one per object; any task that knows the ID can use it. The ID is the index of the object's entry in the
+        binary semaphore table, and a create takes the first free entry
+      from: [OS_BinSemCreate, OS_BinSemGetIdByName]
+      evidence:
+        - "osal/src/os/posix/osapi.c:2057-2068"
+        - "osal/src/os/posix/osapi.c:2121"
+        - "osal/src/os/posix/osapi.c:2502-2509"
+    states: [created, given]
+    state_ops:
+      created:
+        meaning: a binary semaphore object with this name exists
+        created_by: [OS_BinSemCreate]
+        removed_by: [OS_BinSemDelete, es_app_cleanup]
+        removed_by_notes: >-
+          es_app_cleanup (es.yaml) deletes the binary semaphores whose creator (the OSAL task that created them) is
+          a task of the removed application
+        evidence:
+          - "osal/src/os/posix/osapi.c:2028-2171"
+          - "osal/src/os/posix/osapi.c:2186-2214"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1345-1372"
+      given:
+        meaning: the value of the semaphore is 1, so one take returns without waiting
+        created_by: [OS_BinSemGive, OS_BinSemCreate, OS_BinSemFlush]
+        created_by_notes: >-
+          OS_BinSemCreate creates it only when the initial value argument is not 0; OS_BinSemFlush only when no
+          task waits on the semaphore
+        removed_by: [OS_BinSemTake, OS_BinSemTimedWait, OS_BinSemDelete]
+        evidence:
+          - "osal/src/os/posix/osapi.c:2255-2259"
+          - "osal/src/os/posix/osapi.c:2084-2091"
+          - "osal/src/os/posix/osapi.c:2127"
+          - "osal/src/os/posix/osapi.c:2301-2306"
+          - "osal/src/os/posix/osapi.c:2356-2382"
+          - "osal/src/os/posix/osapi.c:2436-2464"
+    initial_state:
+      instances: []
+      note: >-
+        OS_API_Init marks every entry of the binary semaphore table free, so no object of the type exists before a
+        create call. Objects of the core services and of the PSP are made later by the same create calls in those
+        modules.
+      evidence:
+        - "osal/src/os/posix/osapi.c:295-302"
+
+  osal_countsem:
+    key: "{name}"
+    key_notes: >-
+      Name of the counting semaphore, given to the create call. Names are compared with strcmp among the used
+      entries of the counting semaphore table only (each object type has its own table, so each type has its own
+      name space). A name that is not shorter than OS_MAX_API_NAME is rejected with OS_ERR_NAME_TOO_LONG.
+    key_evidence:
+      - "osal/src/os/posix/osapi.c:2594-2600"
+      - "osal/src/os/posix/osapi.c:2630-2639"
+      - "osal/src/os/posix/osapi.c:2997-3015"
+      - "osal/src/os/posix/osapi.c:232-236"
+    owner_service: OSAL
+    handle:
+      type: uint32
+      scope: >-
+        one per object; any task that knows the ID can use it. The ID is the index of the object's entry in the
+        counting semaphore table, and a create takes the first free entry
+      from: [OS_CountSemCreate, OS_CountSemGetIdByName]
+      evidence:
+        - "osal/src/os/posix/osapi.c:2617-2628"
+        - "osal/src/os/posix/osapi.c:2669"
+        - "osal/src/os/posix/osapi.c:3002-3009"
+    states: [created, given]
+    state_ops:
+      created:
+        meaning: a counting semaphore object with this name exists
+        created_by: [OS_CountSemCreate]
+        removed_by: [OS_CountSemDelete, es_app_cleanup]
+        removed_by_notes: >-
+          es_app_cleanup (es.yaml) deletes the counting semaphores whose creator (the OSAL task that created them)
+          is a task of the removed application
+        evidence:
+          - "osal/src/os/posix/osapi.c:2576-2719"
+          - "osal/src/os/posix/osapi.c:2734-2762"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1374-1400"
+      given:
+        meaning: the count of the semaphore is above 0, so one take returns without waiting
+        created_by: [OS_CountSemGive, OS_CountSemCreate]
+        created_by_notes: OS_CountSemCreate creates it only when the initial value argument is above 0
+        removed_by: [OS_CountSemTake, OS_CountSemTimedWait, OS_CountSemDelete]
+        evidence:
+          - "osal/src/os/posix/osapi.c:2803-2811"
+          - "osal/src/os/posix/osapi.c:2675"
+          - "osal/src/os/posix/osapi.c:2857-2883"
+          - "osal/src/os/posix/osapi.c:2936-2964"
+    initial_state:
+      instances: []
+      note: >-
+        OS_API_Init marks every entry of the counting semaphore table free, so no object of the type exists before
+        a create call. Objects of the core services and of the PSP are made later by the same create calls in those
+        modules.
+      evidence:
+        - "osal/src/os/posix/osapi.c:304-310"
+
+  osal_mutex:
+    key: "{name}"
+    key_notes: >-
+      Name of the mutex, given to the create call. Names are compared with strcmp among the used entries of the
+      mutex table only (each object type has its own table, so each type has its own name space). A name that is
+      not shorter than OS_MAX_API_NAME is rejected with OS_ERR_NAME_TOO_LONG.
+    key_evidence:
+      - "osal/src/os/posix/osapi.c:3101-3106"
+      - "osal/src/os/posix/osapi.c:3123-3133"
+      - "osal/src/os/posix/osapi.c:3387-3406"
+      - "osal/src/os/posix/osapi.c:232-236"
+    owner_service: OSAL
+    handle:
+      type: uint32
+      scope: >-
+        one per object; any task that knows the ID can use it. The ID is the index of the object's entry in the
+        mutex table, and a create takes the first free entry
+      from: [OS_MutSemCreate, OS_MutSemGetIdByName]
+      evidence:
+        - "osal/src/os/posix/osapi.c:3110-3121"
+        - "osal/src/os/posix/osapi.c:3213"
+        - "osal/src/os/posix/osapi.c:3392-3399"
+    states: [created, locked]
+    state_ops:
+      created:
+        meaning: a mutex object with this name exists
+        created_by: [OS_MutSemCreate]
+        removed_by: [OS_MutSemDelete, es_app_cleanup]
+        removed_by_notes: >-
+          es_app_cleanup (es.yaml) deletes the mutexes whose creator (the OSAL task that created them) is a task of
+          the removed application
+        evidence:
+          - "osal/src/os/posix/osapi.c:3086-3226"
+          - "osal/src/os/posix/osapi.c:3241-3271"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1316-1343"
+      locked:
+        meaning: a task holds the mutex
+        created_by: [OS_MutSemTake]
+        removed_by: [OS_MutSemGive]
+        evidence:
+          - "osal/src/os/posix/osapi.c:3345"
+          - "osal/src/os/posix/osapi.c:3303"
+    initial_state:
+      instances: []
+      note: >-
+        OS_API_Init marks every entry of the mutex table free, so no object of the type exists before a create
+        call. Objects of the core services and of the PSP are made later by the same create calls in those modules.
+      evidence:
+        - "osal/src/os/posix/osapi.c:311-318"
+
+  osal_task:
+    key: "{name}"
+    key_notes: >-
+      Name of the task, given to the create call. Names are compared with strcmp among the used entries of the
+      task table only (each object type has its own table, so each type has its own name space). A name that is
+      not shorter than OS_MAX_API_NAME is rejected with OS_ERR_NAME_TOO_LONG.
+    key_evidence:
+      - "osal/src/os/posix/osapi.c:502-507"
+      - "osal/src/os/posix/osapi.c:536-545"
+      - "osal/src/os/posix/osapi.c:997-1014"
+      - "osal/src/os/posix/osapi.c:232-236"
+    owner_service: OSAL
+    handle:
+      type: uint32
+      scope: >-
+        one per object; any task that knows the ID can use it. The ID is the index of the object's entry in the
+        task table, and a create takes the first free entry
+      from: [OS_TaskCreate, OS_TaskGetIdByName]
+      evidence:
+        - "osal/src/os/posix/osapi.c:521-534"
+        - "osal/src/os/posix/osapi.c:690"
+        - "osal/src/os/posix/osapi.c:1002-1009"
+    states: [created]
+    state_ops:
+      created:
+        meaning: >-
+          a task object with this name exists; its entry function has been started in a new thread. The object
+          stays when the entry function returns (see osal_task_return)
+        created_by: [OS_TaskCreate, CFE_ES_CreateChildTask, es_core_start, es_startup_entry, es_cmd_start_app, es_app_control]
+        created_by_notes: >-
+          ES (es.yaml) creates the main task of an application under the application name (the name of the core
+          object table row for a core application) and a child task under the name given to CFE_ES_CreateChildTask
+        removed_by: [OS_TaskDelete, osal_task_return, CFE_ES_DeleteChildTask, CFE_ES_ExitChildTask, CFE_ES_ExitApp, es_app_cleanup]
+        removed_by_notes: >-
+          es_app_cleanup (es.yaml) deletes every task of a removed application; CFE_ES_ExitApp removes the task
+          only for a core application with the exit status CFE_ES_CORE_APP_RUNTIME_ERROR (OS_TaskExit)
+        evidence:
+          - "osal/src/os/posix/osapi.c:480-707"
+          - "osal/src/os/posix/osapi.c:719-773"
+          - "osal/src/os/posix/osapi.c:783-805"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:614-620"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_start.c:875-881"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1108-1109"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1267"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:1364"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_api.c:477-490"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1486-1495"
+    initial_state:
+      instances: []
+      note: >-
+        OS_API_Init marks every entry of the task table free, so no object of the type exists before a create
+        call. The main thread of the process that calls OS_API_Init is not an OSAL task. Objects of the core
+        services and of the PSP are made later by the same create calls in those modules.
+      evidence:
+        - "osal/src/os/posix/osapi.c:275-283"
+    non_api_ops:
+      osal_task_return:
+        what: >-
+          the task object is removed when the task calls OS_TaskExit. Unlike v7.0.1, the return of the entry
+          function does not remove it: OS_TaskCreate passes the entry function to pthread_create as the thread
+          function, so on return the thread ends and the entry of the task table stays used, with its name and ID,
+          until OS_TaskDelete or the clean-up of ES removes it
+        actor: the task itself
+        runs_in: the task that ends
+        trigger: a call of OS_TaskExit
+        key: >-
+          the task that ends: OS_TaskExit frees the entry of the ID that OS_TaskGetId returns, which is the ID the
+          task stored with OS_TaskRegister (a task that never called OS_TaskRegister gets ID 0)
+        op: remove
+        removes: [created]
+        evidence:
+          - "osal/src/os/posix/osapi.c:783-805"
+          - "osal/src/os/posix/osapi.c:642-648"
+          - "osal/src/os/posix/osapi.c:906-948"
+          - "osal/src/os/posix/osapi.c:959-972"
+
+  osal_timer:
+    key: "{name}"
+    key_notes: >-
+      Name of the timer, given to the create call. Names are compared with strcmp among the used entries of the
+      timer table only (each object type has its own table, so each type has its own name space). A name longer
+      than OS_MAX_API_NAME is rejected with OS_ERR_NAME_TOO_LONG; a name of exactly OS_MAX_API_NAME characters is
+      accepted and copied with strncpy, which then writes no terminating null.
+    key_evidence:
+      - "osal/src/os/posix/ostimer.c:254-261"
+      - "osal/src/os/posix/ostimer.c:281-292"
+      - "osal/src/os/posix/ostimer.c:311"
+      - "osal/src/os/posix/ostimer.c:480-497"
+      - "osal/src/os/posix/ostimer.c:93"
+    owner_service: OSAL
+    handle:
+      type: uint32
+      scope: >-
+        one per object; any task that knows the ID can use it. The ID is the index of the object's entry in the
+        timer table, and a create takes the first free entry
+      from: [OS_TimerCreate, OS_TimerGetIdByName]
+      evidence:
+        - "osal/src/os/posix/ostimer.c:268-279"
+        - "osal/src/os/posix/ostimer.c:352"
+        - "osal/src/os/posix/ostimer.c:489-496"
+    states: [created, armed]
+    state_ops:
+      created:
+        meaning: >-
+          a timer object with this name exists: a POSIX timer (timer_create on CLOCK_REALTIME) that raises its own
+          real-time signal (SIGRTMAX-1 minus the timer ID) when it expires, with OS_TimerSignalHandler installed for
+          that signal. There is no time base object in OSAL 4.1.1
+        created_by: [OS_TimerCreate]
+        removed_by: [OS_TimerDelete, es_app_cleanup]
+        removed_by_notes: >-
+          es_app_cleanup (es.yaml) deletes the timers whose creator (the OSAL task that created them) is a task of
+          the removed application
+        evidence:
+          - "osal/src/os/posix/ostimer.c:238-355"
+          - "osal/src/os/posix/ostimer.c:57-62"
+          - "osal/src/os/posix/ostimer.c:433-456"
+          - "cfe/fsw/cfe-core/src/es/cfe_es_apps.c:1431-1457"
+      armed:
+        meaning: >-
+          the POSIX timer has a start time, so the signal handler calls the callback when the time expires (and
+          then at each interval)
+        created_by: [OS_TimerSet]
+        removed_by: [OS_TimerDelete, OS_TimerSet]
+        removed_by_notes: OS_TimerSet with a start time of 0 disarms the timer
+        evidence:
+          - "osal/src/os/posix/ostimer.c:397-416"
+          - "osal/src/os/posix/ostimer.c:159-173"
+          - "osal/src/os/posix/ostimer.c:181-195"
+    initial_state:
+      instances: []
+      note: >-
+        OS_API_Init calls OS_TimerAPIInit, which marks every entry of the timer table free, so no object of the
+        type exists before a create call.
+      evidence:
+        - "osal/src/os/posix/osapi.c:331-338"
+        - "osal/src/os/posix/ostimer.c:104-120"
+
+apis:
+  OS_QueueCreate:
+    resource: osal_queue
+    op: create
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+      - {index: 2, role: val, what: depth}
+      - {index: 3, role: val, what: data_size}
+      - {index: 4, role: val, what: flags}
+    pre: []
+    pre_absent: [created]
+    on_present:
+      created:
+        - {when: "a queue with the same name exists", returns: OS_ERR_NAME_TAKEN, out: {0: not written}}
+      evidence:
+        - "osal/src/os/posix/osapi.c:1578-1588"
+    post: [created]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: >-
+      The posix message queue implementation is compiled (OSAL_SOCKET_QUEUE is not defined in the configuration of
+      the build). The depth and data size become the attributes of the message queue (mq_maxmsg, mq_msgsize); the
+      flags argument is unused.
+    evidence:
+      - "osal/src/os/posix/osapi.c:1536-1664"
+      - "osal/src/os/posix/osapi.c:1519-1521"
+      - "build/cpu1/inc/osconfig.h:131-135"
+
+  OS_QueueDelete:
+    resource: osal_queue
+    op: remove
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: []
+    removes: [created, queued]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the queue table (not below OS_MAX_QUEUES, or the entry of a
+          deleted queue that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/osapi.c:1686-1691"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: the message queue is closed and unlinked, so the messages on it are lost; OS_ERROR when that fails
+    evidence:
+      - "osal/src/os/posix/osapi.c:1678-1733"
+
+  OS_QueueGetIdByName:
+    resource: osal_queue
+    op: query
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+    pre: [created]
+    post: []
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_NAME_NOT_FOUND
+        out: {0: not written}
+        tolerated: false
+        evidence:
+          - "osal/src/os/posix/osapi.c:1952-1964"
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/posix/osapi.c:1935-1966"
+
+  OS_QueuePut:
+    resource: osal_queue
+    op: send
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+      - {index: 1, role: val, what: data, extent_arg: 2}
+      - {index: 2, role: val, what: size}
+      - {index: 3, role: val, what: flags}
+    pre: [created]
+    post: [queued]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the queue table (not below OS_MAX_QUEUES, or the entry of a
+          deleted queue that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/osapi.c:1886-1889"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: >-
+      does not wait: returns OS_QUEUE_FULL when the queue holds its depth of messages. There is no size check of
+      its own: a size above the data size given at creation makes mq_send fail, and the call returns OS_ERROR. The
+      flags argument is unused. extent_arg: the bytes read through argument 1 are [0, argument 2) (mq_send at
+      osapi.c:1909)
+    evidence:
+      - "osal/src/os/posix/osapi.c:1879-1916"
+
+  OS_QueueGet:
+    resource: osal_queue
+    op: receive
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+      - {index: 1, role: out, what: data, extent_arg: 2}
+      - {index: 2, role: val, what: size}
+      - {index: 3, role: out, what: size_copied}
+      - {index: 4, role: val, what: timeout}
+    pre: [created, queued]
+    post: []
+    removes: [queued]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the queue table (not below OS_MAX_QUEUES, or the entry of a
+          deleted queue that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/osapi.c:1756-1759"
+      queued:
+        returns: [OS_QUEUE_EMPTY, OS_QUEUE_TIMEOUT]
+        out: {3: "0 with OS_QUEUE_EMPTY; not written with OS_QUEUE_TIMEOUT"}
+        blocks: "with timeout OS_PEND (0) the call waits until a message is put on the queue"
+        tolerated: false
+        notes: >-
+          OS_QUEUE_EMPTY with timeout OS_CHECK (-1); OS_QUEUE_TIMEOUT with any other timeout, after a wait of that
+          many milliseconds
+        evidence:
+          - "osal/src/os/posix/osapi.c:1777-1859"
+          - "osal/src/os/inc/osapi.h:115-119"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: >-
+      A size below the data size given at creation is refused before any wait with OS_QUEUE_INVALID_SIZE (argument
+      3 set to 0). extent_arg: the bytes written through argument 1 are at most [0, argument 2) (mq_receive and
+      mq_timedreceive at osapi.c:1785, 1812, 1842)
+    evidence:
+      - "osal/src/os/posix/osapi.c:1747-1863"
+
+  OS_BinSemCreate:
+    resource: osal_binsem
+    op: create
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+      - {index: 2, role: val, what: initial_value}
+      - {index: 3, role: val, what: options}
+    pre: []
+    pre_absent: [created]
+    on_present:
+      created:
+        - {when: "a binary semaphore with the same name exists", returns: OS_ERR_NAME_TAKEN, out: {0: not written}}
+      evidence:
+        - "osal/src/os/posix/osapi.c:2070-2079"
+    post: [created]
+    post_if:
+      - state: given
+        when: "argument 2 (initial value) is not 0; a value above 1 is used as 1"
+        evidence:
+          - "osal/src/os/posix/osapi.c:2081-2091"
+          - "osal/src/os/posix/osapi.c:2126-2127"
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: the options argument is unused
+    evidence:
+      - "osal/src/os/posix/osapi.c:2028-2171"
+
+  OS_BinSemDelete:
+    resource: osal_binsem
+    op: remove
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: []
+    removes: [created, given]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the binary semaphore table (not below
+          OS_MAX_BIN_SEMAPHORES, or the entry of a deleted semaphore that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/osapi.c:2191-2195"
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/posix/osapi.c:2186-2214"
+
+  OS_BinSemGetIdByName:
+    resource: osal_binsem
+    op: query
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+    pre: [created]
+    post: []
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_NAME_NOT_FOUND
+        out: {0: not written}
+        tolerated: false
+        evidence:
+          - "osal/src/os/posix/osapi.c:2502-2515"
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/posix/osapi.c:2483-2517"
+
+  OS_BinSemGive:
+    resource: osal_binsem
+    op: send
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: [given]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the binary semaphore table (not below
+          OS_MAX_BIN_SEMAPHORES, or the entry of a deleted semaphore that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/osapi.c:2239-2243"
+    unmet_pre_tolerated: false
+    side_effects:
+      - kind: wake_waiter
+        what: adds 1 to the value when it is below 1 and wakes one task that waits in OS_BinSemTake or OS_BinSemTimedWait
+        evidence:
+          - "osal/src/os/posix/osapi.c:2255-2259"
+    notes: >-
+      The value is 0 or 1 except after an OS_BinSemFlush that released more than one task, which leaves it below
+      0; a give then adds 1 without making `given` hold until the value reaches 1 again.
+    evidence:
+      - "osal/src/os/posix/osapi.c:2233-2263"
+
+  OS_BinSemTake:
+    resource: osal_binsem
+    op: receive
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created, given]
+    post: []
+    removes: [given]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the binary semaphore table (not below
+          OS_MAX_BIN_SEMAPHORES, or the entry of a deleted semaphore that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/osapi.c:2338-2342"
+      given:
+        blocks: "the call waits without a time limit until OS_BinSemGive or OS_BinSemFlush is called for the semaphore"
+        tolerated: false
+        evidence:
+          - "osal/src/os/posix/osapi.c:2351-2377"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: >-
+      takes 1 from the value whenever the call returns OS_SUCCESS, also when an OS_BinSemFlush released it (see
+      OS_BinSemFlush)
+    evidence:
+      - "osal/src/os/posix/osapi.c:2331-2389"
+
+  OS_BinSemTimedWait:
+    resource: osal_binsem
+    op: receive
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+      - {index: 1, role: val, what: timeout_msecs}
+    pre: [created, given]
+    post: []
+    removes: [given]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the binary semaphore table (not below
+          OS_MAX_BIN_SEMAPHORES, or the entry of a deleted semaphore that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/osapi.c:2414-2417"
+      given:
+        returns: OS_SEM_TIMEOUT
+        blocks: "the call waits up to argument 1 milliseconds for OS_BinSemGive or OS_BinSemFlush"
+        tolerated: false
+        evidence:
+          - "osal/src/os/posix/osapi.c:2431-2459"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: >-
+      takes 1 from the value whenever the call returns OS_SUCCESS, also when an OS_BinSemFlush released it (see
+      OS_BinSemFlush)
+    evidence:
+      - "osal/src/os/posix/osapi.c:2406-2470"
+
+  OS_BinSemFlush:
+    resource: osal_binsem
+    op: control
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: []
+    post_if:
+      - state: given
+        when: >-
+          no task waits on the semaphore at the call: the call sets the value to 1 and no released task takes it.
+          With k waiting tasks the value ends at 1 - k
+        evidence:
+          - "osal/src/os/posix/osapi.c:2298-2306"
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the binary semaphore table (not below
+          OS_MAX_BIN_SEMAPHORES, or the entry of a deleted semaphore that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/osapi.c:2285-2289"
+    unmet_pre_tolerated: false
+    side_effects:
+      - kind: wake_waiters
+        what: >-
+          every task that waits in OS_BinSemTake or OS_BinSemTimedWait for this semaphore returns OS_SUCCESS. The
+          call also sets the value to 1, and each released task takes 1 from it when it returns: with one waiting
+          task the value is 0 again; with more, it is below 0 and later takes wait until gives raise it to 1
+        evidence:
+          - "osal/src/os/posix/osapi.c:2298-2306"
+          - "osal/src/os/posix/osapi.c:2363-2371"
+          - "osal/src/os/posix/osapi.c:2443-2449"
+    notes: OS_SEM_FAILURE when the broadcast fails; the value is then not changed
+    evidence:
+      - "osal/src/os/posix/osapi.c:2278-2315"
+
+  OS_CountSemCreate:
+    resource: osal_countsem
+    op: create
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+      - {index: 2, role: val, what: initial_value}
+      - {index: 3, role: val, what: options}
+    pre: []
+    pre_absent: [created]
+    on_present:
+      created:
+        - {when: "a counting semaphore with the same name exists", returns: OS_ERR_NAME_TAKEN, out: {0: not written}}
+      evidence:
+        - "osal/src/os/posix/osapi.c:2630-2639"
+    post: [created]
+    post_if:
+      - state: given
+        when: "argument 2 (initial value) is above 0"
+        evidence:
+          - "osal/src/os/posix/osapi.c:2675"
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: an initial value above SEM_VALUE_MAX is refused with OS_INVALID_SEM_VALUE; the options argument is unused
+    evidence:
+      - "osal/src/os/posix/osapi.c:2576-2719"
+
+  OS_CountSemDelete:
+    resource: osal_countsem
+    op: remove
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: []
+    removes: [created, given]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the counting semaphore table (not below
+          OS_MAX_COUNT_SEMAPHORES, or the entry of a deleted semaphore that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/osapi.c:2739-2743"
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/posix/osapi.c:2734-2762"
+
+  OS_CountSemGetIdByName:
+    resource: osal_countsem
+    op: query
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+    pre: [created]
+    post: []
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_NAME_NOT_FOUND
+        out: {0: not written}
+        tolerated: false
+        evidence:
+          - "osal/src/os/posix/osapi.c:3002-3015"
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/posix/osapi.c:2984-3017"
+
+  OS_CountSemGive:
+    resource: osal_countsem
+    op: send
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: [given]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the counting semaphore table (not below
+          OS_MAX_COUNT_SEMAPHORES, or the entry of a deleted semaphore that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/osapi.c:2786-2790"
+    unmet_pre_tolerated: false
+    side_effects:
+      - kind: wake_waiter
+        what: when the count was 0 or below, wakes one task that waits in OS_CountSemTake or OS_CountSemTimedWait
+        evidence:
+          - "osal/src/os/posix/osapi.c:2799-2807"
+    notes: adds 1 to the count (the count stays at SEM_VALUE_MAX when it is there)
+    evidence:
+      - "osal/src/os/posix/osapi.c:2780-2817"
+
+  OS_CountSemTake:
+    resource: osal_countsem
+    op: receive
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created, given]
+    post: []
+    removes: [given]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the counting semaphore table (not below
+          OS_MAX_COUNT_SEMAPHORES, or the entry of a deleted semaphore that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/osapi.c:2840-2844"
+      given:
+        blocks: "the call waits without a time limit until OS_CountSemGive is called for the semaphore"
+        tolerated: false
+        evidence:
+          - "osal/src/os/posix/osapi.c:2853-2878"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: takes 1 from the count; `given` is removed only when the count reaches 0
+    evidence:
+      - "osal/src/os/posix/osapi.c:2833-2890"
+
+  OS_CountSemTimedWait:
+    resource: osal_countsem
+    op: receive
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+      - {index: 1, role: val, what: timeout_msecs}
+    pre: [created, given]
+    post: []
+    removes: [given]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the counting semaphore table (not below
+          OS_MAX_COUNT_SEMAPHORES, or the entry of a deleted semaphore that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/osapi.c:2915-2918"
+      given:
+        returns: OS_SEM_TIMEOUT
+        blocks: "the call waits up to argument 1 milliseconds for OS_CountSemGive"
+        tolerated: false
+        evidence:
+          - "osal/src/os/posix/osapi.c:2932-2959"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: takes 1 from the count; `given` is removed only when the count reaches 0
+    evidence:
+      - "osal/src/os/posix/osapi.c:2907-2970"
+
+  OS_MutSemCreate:
+    resource: osal_mutex
+    op: create
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+      - {index: 2, role: val, what: options}
+    pre: []
+    pre_absent: [created]
+    on_present:
+      created:
+        - {when: "a mutex with the same name exists", returns: OS_ERR_NAME_TAKEN, out: {0: not written}}
+      evidence:
+        - "osal/src/os/posix/osapi.c:3123-3133"
+    post: [created]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: the mutex is created unlocked, recursive and with priority inheritance; the options argument is unused
+    evidence:
+      - "osal/src/os/posix/osapi.c:3086-3226"
+
+  OS_MutSemDelete:
+    resource: osal_mutex
+    op: remove
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: []
+    removes: [created, locked]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the mutex table (not below OS_MAX_MUTEXES, or the entry of
+          a deleted mutex that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/osapi.c:3247-3251"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: >-
+      the object is removed only after pthread_mutex_destroy succeeds; when it fails (the C library may refuse to
+      destroy a locked mutex) the call returns OS_SEM_FAILURE and the object stays
+    evidence:
+      - "osal/src/os/posix/osapi.c:3241-3271"
+
+  OS_MutSemGetIdByName:
+    resource: osal_mutex
+    op: query
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+    pre: [created]
+    post: []
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_NAME_NOT_FOUND
+        out: {0: not written}
+        tolerated: false
+        evidence:
+          - "osal/src/os/posix/osapi.c:3392-3406"
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/posix/osapi.c:3375-3408"
+
+  OS_MutSemTake:
+    resource: osal_mutex
+    op: acquire
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    pre_absent: [locked]
+    on_present:
+      locked:
+        - {when: "another task holds the mutex", blocks: "the call waits without a time limit until that task calls OS_MutSemGive"}
+      evidence:
+        - "osal/src/os/posix/osapi.c:3341-3360"
+        - "osal/src/os/posix/osapi.c:3174-3189"
+    post: [locked]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the mutex table (not below OS_MAX_MUTEXES, or the entry of
+          a deleted mutex that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/osapi.c:3333-3339"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: the mutex is recursive, so the task that holds it can take it again without waiting
+    evidence:
+      - "osal/src/os/posix/osapi.c:3329-3362"
+
+  OS_MutSemGive:
+    resource: osal_mutex
+    op: control
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: []
+    removes: [locked]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the mutex table (not below OS_MAX_MUTEXES, or the entry of
+          a deleted mutex that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/osapi.c:3293-3298"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: >-
+      releases the mutex (one level of a nested take: the mutex is free when the holder has given it as many times
+      as it took it). pthread_mutex_unlock refuses a recursive mutex that the caller does not hold, and the call
+      then returns OS_SEM_FAILURE
+    evidence:
+      - "osal/src/os/posix/osapi.c:3289-3313"
+      - "osal/src/os/posix/osapi.c:3174-3189"
+
+  OS_TaskCreate:
+    resource: osal_task
+    op: create
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+      - index: 2
+        role: fn
+        what: entry_function
+        runs_in: new task
+        runs_in_detail: >-
+          entry function of the created task; pthread_create runs it directly as the function of the new thread.
+          When it returns, the thread ends and the task object stays
+        evidence:
+          - "osal/src/os/posix/osapi.c:642-658"
+      - {index: 3, role: val, what: stack_pointer}
+      - {index: 4, role: val, what: stack_size}
+      - {index: 5, role: val, what: priority}
+      - {index: 6, role: val, what: flags}
+    pre: []
+    pre_absent: [created]
+    on_present:
+      created:
+        - {when: "a task with the same name exists", returns: OS_ERR_NAME_TAKEN, out: {0: not written}}
+      evidence:
+        - "osal/src/os/posix/osapi.c:536-545"
+    post: [created]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: >-
+      the entry of the table is taken before the thread is created, and the name is written into it after
+      pthread_create returns
+    evidence:
+      - "osal/src/os/posix/osapi.c:480-707"
+
+  OS_TaskDelete:
+    resource: osal_task
+    op: remove
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: []
+    removes: [created]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the task table (not below OS_MAX_TASKS, or the entry of a
+          deleted task that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/osapi.c:726-732"
+    unmet_pre_tolerated: false
+    side_effects:
+      - kind: callback
+        fn: the delete handler that the deleted task installed with OS_TaskInstallDeleteHandler
+        runs_in: caller task
+        when: >-
+          a handler is installed for the task; it is called before the thread is cancelled, so also when the
+          cancel then fails (OS_ERROR)
+        evidence:
+          - "osal/src/os/posix/osapi.c:734-753"
+    notes: >-
+      the thread is cancelled with pthread_cancel (it ends at its next cancellation point) and the entry of the
+      table is freed at once
+    evidence:
+      - "osal/src/os/posix/osapi.c:719-773"
+
+  OS_TaskGetIdByName:
+    resource: osal_task
+    op: query
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+    pre: [created]
+    post: []
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_NAME_NOT_FOUND
+        out: {0: not written}
+        tolerated: false
+        evidence:
+          - "osal/src/os/posix/osapi.c:1002-1014"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: the name of a task whose entry function has returned is still found (the object stays)
+    evidence:
+      - "osal/src/os/posix/osapi.c:985-1016"
+
+  OS_TimerCreate:
+    resource: osal_timer
+    op: create
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+      - {index: 2, role: out, what: clock_accuracy}
+      - index: 3
+        role: fn
+        what: callback
+        runs_in: timer context
+        runs_in_detail: >-
+          called with the timer ID by OS_TimerSignalHandler, the handler of the real-time signal that the POSIX
+          timer of this object raises when it expires; never in a time base thread or in the task that created the
+          timer. The kernel delivers the signal to a thread of the process that does not block it. With the pc-linux
+          PSP every OSAL task blocks all signals but SIGINT (the main thread sets that mask before CFE_ES_Main, and
+          every thread created after it inherits it); the main thread unblocks them after CFE_ES_Main returns and
+          then only sleeps in a loop. So the callback runs as a signal handler in the main thread of the process,
+          outside every OSAL task, interrupting its sleep. It is not called before OS_TimerSet has armed the timer
+        evidence:
+          - "osal/src/os/posix/ostimer.c:159-173"
+          - "osal/src/os/posix/ostimer.c:315-342"
+          - "psp/fsw/pc-linux/src/cfe_psp_start.c:341-349"
+          - "psp/fsw/pc-linux/src/cfe_psp_start.c:363-373"
+          - "psp/fsw/pc-linux/src/cfe_psp_start.c:385-397"
+    pre: []
+    pre_absent: [created]
+    on_present:
+      created:
+        - {when: "a timer with the same name exists", returns: OS_ERR_NAME_TAKEN, out: {0: not written, 2: not written}}
+      evidence:
+        - "osal/src/os/posix/ostimer.c:281-292"
+    post: [created]
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: >-
+      a null callback is refused with OS_TIMER_ERR_INVALID_ARGS, and a failing timer_create gives
+      OS_TIMER_ERR_UNAVAILABLE. No time base is created (OSAL 4.1.1 has none); the timer is not armed
+    evidence:
+      - "osal/src/os/posix/ostimer.c:238-355"
+
+  OS_TimerSet:
+    resource: osal_timer
+    op: control
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+      - {index: 1, role: val, what: start_time_usec}
+      - {index: 2, role: val, what: interval_time_usec}
+    pre: [created]
+    post: []
+    post_if:
+      - state: armed
+        when: >-
+          argument 1 (start time) is not 0. A start time of 0 disarms the timer (timer_settime with a zero value),
+          whatever the interval, so `armed` no longer holds
+        evidence:
+          - "osal/src/os/posix/ostimer.c:397-412"
+          - "osal/src/os/posix/ostimer.c:181-195"
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the timer table (not below OS_MAX_TIMERS, or the entry of a
+          deleted timer that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/ostimer.c:373-379"
+    unmet_pre_tolerated: false
+    side_effects:
+      - kind: callback
+        fn: {from_api: [OS_TimerCreate], arg: 3}
+        runs_in: timer context
+        deferred: true
+        when: >-
+          not at the call. When the start time has passed the POSIX timer raises its signal and the signal handler
+          calls the callback, then again at each interval; with an interval of 0 it is called once, with a start
+          time of 0 never
+        evidence:
+          - "osal/src/os/posix/ostimer.c:159-173"
+          - "osal/src/os/posix/ostimer.c:397-412"
+    header_diff: >-
+      the prototype names the arguments start_msec and interval_msec; the implementation takes microseconds
+      (converted by OS_UsecToTimespec)
+    notes: >-
+      times above 0 and below the clock accuracy are raised to it; OS_TIMER_ERR_INTERNAL when timer_settime fails.
+      Two times of 0 are not refused
+    evidence:
+      - "osal/src/os/posix/ostimer.c:368-419"
+      - "osal/src/os/inc/osapi-os-timer.h:62"
+
+  OS_TimerDelete:
+    resource: osal_timer
+    op: remove
+    args:
+      - {index: 0, role: key, what: id, via: handle}
+    pre: [created]
+    post: []
+    removes: [created, armed]
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_INVALID_ID
+        tolerated: false
+        notes: >-
+          an ID that is not the index of a used entry of the timer table (not below OS_MAX_TIMERS, or the entry of a
+          deleted timer that no later create has taken)
+        evidence:
+          - "osal/src/os/posix/ostimer.c:437-443"
+    unmet_pre_tolerated: false
+    side_effects: []
+    notes: >-
+      deletes the POSIX timer and frees the entry of the table, also when timer_delete fails (the call then returns
+      OS_TIMER_ERR_INTERNAL). The signal handler stays installed and ignores a signal for a free entry
+    evidence:
+      - "osal/src/os/posix/ostimer.c:433-456"
+      - "osal/src/os/posix/ostimer.c:159-173"
+
+  OS_TimerGetIdByName:
+    resource: osal_timer
+    op: query
+    args:
+      - {index: 0, role: out, what: id}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+    pre: [created]
+    post: []
+    removes: []
+    success: [OS_SUCCESS]
+    on_unmet_pre:
+      created:
+        returns: OS_ERR_NAME_NOT_FOUND
+        out: {0: not written}
+        tolerated: false
+        evidence:
+          - "osal/src/os/posix/ostimer.c:489-503"
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "osal/src/os/posix/ostimer.c:471-505"
+
+# Message and log printing functions (docs/design.md section 5, member extent): `format` is the index of the format
+# argument; the arguments after it are only formatted into text. In v7.0.1 the index was read from the OS_PRINTF
+# attribute of the prototype. The OSAL 4.1.1 prototype of OS_printf has no such attribute (osapi-os-core.h:270; no
+# header of OSAL 4.1.1 or cFE 6.4.1 defines OS_PRINTF), so here it is the parameter that the implementation passes
+# to vsnprintf as the format, and the compiler does not check the arguments against the format. check_model.py
+# looks for the attribute and reports this entry.
+print_functions:
+  OS_printf:
+    format: 0
+    notes: >-
+      The variable arguments are formatted with vsnprintf into a local buffer (msg_buffer, OS_BUFFER_SIZE bytes),
+      which is written to the console with printf, only while output is enabled (OS_printf_disable turns it off).
+      No argument value is stored or compared. vsnprintf follows an argument as a pointer only for %s (reads) and
+      %n (writes); an argument formatted by an integer conversion is only formatted (the extractor checks the
+      conversion at each call).
+    evidence:
+      - "osal/src/os/inc/osapi-os-core.h:270"
+      - "osal/src/os/posix/osapi.c:3838-3854"
+
+codes:
+  OS_ERR_NAME_TOO_LONG: {value: -13, evidence: ["osal/src/os/inc/osapi.h:100"]}
+  OS_ERR_NAME_TAKEN: {value: -15, evidence: ["osal/src/os/inc/osapi.h:102"]}
+  OS_SUCCESS: {value: 0, evidence: ["osal/src/os/inc/osapi.h:87"]}
+  OS_ERR_INVALID_ID: {value: -16, evidence: ["osal/src/os/inc/osapi.h:103"]}
+  OS_ERROR: {value: -1, evidence: ["osal/src/os/inc/osapi.h:88"]}
+  OS_ERR_NAME_NOT_FOUND: {value: -17, evidence: ["osal/src/os/inc/osapi.h:104"]}
+  OS_QUEUE_FULL: {value: -9, evidence: ["osal/src/os/inc/osapi.h:96"]}
+  OS_QUEUE_EMPTY: {value: -8, evidence: ["osal/src/os/inc/osapi.h:95"]}
+  OS_QUEUE_TIMEOUT: {value: -10, evidence: ["osal/src/os/inc/osapi.h:97"]}
+  OS_PEND: {value: 0, evidence: ["osal/src/os/inc/osapi.h:118"]}
+  OS_CHECK: {value: -1, evidence: ["osal/src/os/inc/osapi.h:119"]}
+  OS_QUEUE_INVALID_SIZE: {value: -11, evidence: ["osal/src/os/inc/osapi.h:98"]}
+  OS_SEM_TIMEOUT: {value: -7, evidence: ["osal/src/os/inc/osapi.h:94"]}
+  OS_SEM_FAILURE: {value: -6, evidence: ["osal/src/os/inc/osapi.h:93"]}
+  OS_INVALID_SEM_VALUE: {value: -20, evidence: ["osal/src/os/inc/osapi.h:107"]}
+  OS_TIMER_ERR_INVALID_ARGS: {value: -29, evidence: ["osal/src/os/inc/osapi.h:110"]}
+  OS_TIMER_ERR_UNAVAILABLE: {value: -31, evidence: ["osal/src/os/inc/osapi.h:112"]}
+  OS_TIMER_ERR_INTERNAL: {value: -32, evidence: ["osal/src/os/inc/osapi.h:113"]}

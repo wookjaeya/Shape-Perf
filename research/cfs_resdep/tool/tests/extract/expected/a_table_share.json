@@ -1,0 +1,12 @@
+{
+ "fixture": "a_table_share.c",
+ "module": "app_b",
+ "checks": [
+  {"note": "Share by the full literal name",
+   "section": "api_calls", "where": {"api": "CFE_TBL_Share"},
+   "match": {"id": "app_b#1", "caller": "APP_B_Init",
+             "args": [{"index": 0, "role": "out", "value": {"k": "addr", "loc": {"base": "local:APP_B_Init:Handle", "path": []}}},
+                      {"index": 1, "role": "key", "value": {"k": "str", "v": "APP_A.Config"}}],
+             "result": {"used": true, "returned": true}, "guards": [], "in_loop": false}}
+ ]
+}

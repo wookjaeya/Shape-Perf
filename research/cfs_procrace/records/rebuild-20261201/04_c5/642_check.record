@@ -1,0 +1,20 @@
+# derive_c5.sh check 2 2026-12-01T05:21:20Z
+objects: ref 66, instr 66, differing: 66 (D5: the debug information records the compile options); after objcopy --strip-debug: 10
+units with sites (binding files): 6
+differs without debug information (instrumented unit): ./cfe/es/cfe_es_api.o
+differs without debug information (instrumented unit): ./cfe/es/cfe_es_apps.o
+differs without debug information (the subsystem's ld -r object, which holds an instrumented unit): ./cfe/es/es.o
+differs without debug information (instrumented unit): ./cfe/evs/cfe_evs_utils.o
+differs without debug information (the subsystem's ld -r object, which holds an instrumented unit): ./cfe/evs/evs.o
+differs without debug information (the subsystem's ld -r object, which holds an instrumented unit): ./cfe/osal/osal.o
+differs without debug information (instrumented unit): ./cfe/osal/osapi.o
+differs without debug information (instrumented unit): ./cfe/sb/cfe_sb_api.o
+differs without debug information (the subsystem's ld -r object, which holds an instrumented unit): ./cfe/sb/sb.o
+differs without debug information (instrumented unit): ./sample_app/sample_app.o
+binds_instr.kzs: 31 bindings (     31 bound)
+manifest sites 31, bindings 31, sites without a binding: 
+bindings whose vals mask is not the declared slots: 
+hook calls: 32 (      1 core-linux.bin kz_rt_ctl;     29 core-linux.bin kz_rt_obs;      1 core-linux.bin kz_rt_obs_str;      1 sample_app.so kz_rt_obs)
+hookcheck rc=0 summary: ok=31
+runtime symbols in core-linux.bin (dynamic, defined): 28
+hook symbols sample_app.so needs: kz_rt_module kz_rt_obs

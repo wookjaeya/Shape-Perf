@@ -1,0 +1,5 @@
+suite	executed	skipped	result	detail
+extract	28	1	ok	
+resdep	200	0	ok	
+baselines	23	0	ok	
+facts_format	1	0	ok	facts files checked: 77

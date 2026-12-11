@@ -1,0 +1,52 @@
+# API semantic model: the C library functions that the extractor takes from the model for PI decision G3
+# (docs/design.md section 5, member extent): formatting into a buffer and reading a string only. These are
+# functions of the C library, not of the release tree: their statements cite the C standard (`standard`, section
+# numbers of ISO/IEC 9899:2011) instead of lines of the release tree. Target: cFE 6.4.1 OSS release with OSAL 4.1.1.
+#
+# Ported from model/cfs-v7.0.1/libc.yaml by the porting rule of model/cfe-6.4.1.
+#   Ported unchanged in meaning: format_functions snprintf, read_only_functions strlen (the C standard does not
+#     depend on the version of cFE or OSAL).
+#   Ported under another name: none. Dropped: none. Added: none. Behaviour differences: none.
+#
+# The list is minimal: snprintf and strlen are the entries the CS chain needed (docs/design.md 5), not a complete
+# list of such functions. A function that is not listed is not taken as only formatting or only reading, so a
+# shorter list refuses more and stays sound (model/README.md, "목록의 선택 기준").
+#
+# This file does not list every C library function the extractor relies on. The reach summaries know 15 more,
+# written in tool/extract/src/symbols.cpp (design.md 3.12):
+#   kLibSizes (destination, source and length arguments): memcpy (C11 7.24.2.1), memmove (C11 7.24.2.2),
+#     strncpy (C11 7.24.2.4), memcmp (C11 7.24.4.1), strncmp (C11 7.24.4.4), memset (C11 7.24.6.1),
+#     strnlen (POSIX.1-2008), bzero (a legacy BSD function that glibc provides; removed from POSIX.1-2008)
+#   kLibInto (functions that return NULL or a pointer into their first argument): memchr (C11 7.24.5.1),
+#     strchr (C11 7.24.5.2), strpbrk (C11 7.24.5.4), strrchr (C11 7.24.5.5), strstr (C11 7.24.5.7),
+#     memrchr and strchrnul (GNU extensions in glibc)
+# The extractor's own list of C library functions that write or read their arguments (kLibFns,
+# tool/extract/src/index.cpp) is older than this file and is not part of the model either.
+#
+# Format: docs/design.md section 3.6. Sections of this file:
+#   meta.source_tree_sha256_list  sha256 of the sorted sha256 list of the files of the release tree that the other
+#                               files of this directory refer to (this file cites no line of it)
+#   format_functions.<f>        functions that write the text formatted from a format and its arguments into a
+#                               buffer: destination (index of the buffer argument), size (index of its length),
+#                               format (index of the format argument); the arguments after the format are only
+#                               formatted, an integer conversion formats an argument's value only
+#   read_only_functions.<f>     functions that only read the strings given as `args` (they write nothing and
+#                               keep nothing)
+meta: {bundle: "cFE-6.4.1-OSS-release", cfe: "6.4.1 OSS release", osal: "4.1.1", source_tree_sha256_list: 12c731bce1ab58f97fbf78b85684ef0d636b7e57671cca551c24d276569dc435}
+
+format_functions:
+  snprintf:
+    destination: 0
+    size: 1
+    format: 2
+    notes: >-
+      Writes at most size bytes of the text formatted from the format and the arguments after it into the
+      destination (C11 7.21.6.5); the conversions read the arguments as fprintf does (C11 7.21.6.1): %s reads
+      through its argument, %n writes through it, an integer conversion formats the value only.
+    standard: ["C11 7.21.6.5", "C11 7.21.6.1"]
+
+read_only_functions:
+  strlen:
+    args: [0]
+    notes: Returns the number of characters before the terminating null character; reads the string only.
+    standard: ["C11 7.24.6.3"]

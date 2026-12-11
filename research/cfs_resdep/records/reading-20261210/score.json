@@ -1,0 +1,254 @@
+{
+ "decided_units": 99,
+ "overall": {
+  "population_total": 777,
+  "population_weighted": 777,
+  "weighted_lower": 0.9457,
+  "weighted_precision": 0.9457,
+  "weighted_upper": 0.9457
+ },
+ "strata": {
+  "app-app/sb_route": {
+   "dependency": 6,
+   "lower": 1.0,
+   "no_dependency": 0,
+   "not_read": 0,
+   "population": 84,
+   "precision": 1.0,
+   "read": 6,
+   "undecided": 0,
+   "upper": 1.0,
+   "wilson95": [
+    0.6097,
+    1.0
+   ]
+  },
+  "app-app/side_transmit": {
+   "dependency": 6,
+   "lower": 1.0,
+   "no_dependency": 0,
+   "not_read": 0,
+   "population": 166,
+   "precision": 1.0,
+   "read": 6,
+   "undecided": 0,
+   "upper": 1.0,
+   "wilson95": [
+    0.6097,
+    1.0
+   ]
+  },
+  "core-app/es_app": {
+   "dependency": 1,
+   "lower": 0.1667,
+   "no_dependency": 5,
+   "not_read": 0,
+   "population": 20,
+   "precision": 0.1667,
+   "read": 6,
+   "undecided": 0,
+   "upper": 0.1667,
+   "wilson95": [
+    0.0301,
+    0.5635
+   ]
+  },
+  "core-app/es_core_start": {
+   "dependency": 6,
+   "lower": 1.0,
+   "no_dependency": 0,
+   "not_read": 0,
+   "population": 45,
+   "precision": 1.0,
+   "read": 6,
+   "undecided": 0,
+   "upper": 1.0,
+   "wilson95": [
+    0.6097,
+    1.0
+   ]
+  },
+  "core-app/es_main_start": {
+   "dependency": 4,
+   "lower": 0.6667,
+   "no_dependency": 2,
+   "not_read": 0,
+   "population": 25,
+   "precision": 0.6667,
+   "read": 6,
+   "undecided": 0,
+   "upper": 0.6667,
+   "wilson95": [
+    0.3,
+    0.9032
+   ]
+  },
+  "core-app/sb_cmd_enable_sub_reporting": {
+   "dependency": 6,
+   "lower": 1.0,
+   "no_dependency": 0,
+   "not_read": 0,
+   "population": 45,
+   "precision": 1.0,
+   "read": 6,
+   "undecided": 0,
+   "upper": 1.0,
+   "wilson95": [
+    0.6097,
+    1.0
+   ]
+  },
+  "core-app/sb_route": {
+   "dependency": 6,
+   "lower": 1.0,
+   "no_dependency": 0,
+   "not_read": 0,
+   "population": 70,
+   "precision": 1.0,
+   "read": 6,
+   "undecided": 0,
+   "upper": 1.0,
+   "wilson95": [
+    0.6097,
+    1.0
+   ]
+  },
+  "core-app/sb_task_init": {
+   "dependency": 6,
+   "lower": 1.0,
+   "no_dependency": 0,
+   "not_read": 0,
+   "population": 146,
+   "precision": 1.0,
+   "read": 6,
+   "undecided": 0,
+   "upper": 1.0,
+   "wilson95": [
+    0.6097,
+    1.0
+   ]
+  },
+  "core-app/side_transmit": {
+   "dependency": 6,
+   "lower": 1.0,
+   "no_dependency": 0,
+   "not_read": 0,
+   "population": 20,
+   "precision": 1.0,
+   "read": 6,
+   "undecided": 0,
+   "upper": 1.0,
+   "wilson95": [
+    0.6097,
+    1.0
+   ]
+  },
+  "core-app/tbl_task_init": {
+   "dependency": 5,
+   "lower": 0.8333,
+   "no_dependency": 1,
+   "not_read": 0,
+   "population": 91,
+   "precision": 0.8333,
+   "read": 6,
+   "undecided": 0,
+   "upper": 0.8333,
+   "wilson95": [
+    0.4365,
+    0.9699
+   ]
+  },
+  "core-core/es_core_start": {
+   "dependency": 10,
+   "lower": 1.0,
+   "no_dependency": 0,
+   "not_read": 0,
+   "population": 10,
+   "precision": 1.0,
+   "read": 10,
+   "undecided": 0,
+   "upper": 1.0,
+   "wilson95": [
+    0.7225,
+    1.0
+   ]
+  },
+  "core-core/es_main_start": {
+   "dependency": 8,
+   "lower": 1.0,
+   "no_dependency": 0,
+   "not_read": 0,
+   "population": 8,
+   "precision": 1.0,
+   "read": 8,
+   "undecided": 0,
+   "upper": 1.0,
+   "wilson95": [
+    0.6756,
+    1.0
+   ]
+  },
+  "core-core/sb_cmd_enable_sub_reporting": {
+   "dependency": 9,
+   "lower": 1.0,
+   "no_dependency": 0,
+   "not_read": 0,
+   "population": 9,
+   "precision": 1.0,
+   "read": 9,
+   "undecided": 0,
+   "upper": 1.0,
+   "wilson95": [
+    0.7008,
+    1.0
+   ]
+  },
+  "core-core/sb_task_init": {
+   "dependency": 6,
+   "lower": 1.0,
+   "no_dependency": 0,
+   "not_read": 0,
+   "population": 32,
+   "precision": 1.0,
+   "read": 6,
+   "undecided": 0,
+   "upper": 1.0,
+   "wilson95": [
+    0.6097,
+    1.0
+   ]
+  },
+  "other/osal_mutex": {
+   "dependency": 0,
+   "lower": 0.0,
+   "no_dependency": 2,
+   "not_read": 0,
+   "population": 2,
+   "precision": 0.0,
+   "read": 2,
+   "undecided": 0,
+   "upper": 0.0,
+   "wilson95": [
+    0.0,
+    0.6576
+   ]
+  },
+  "other/osal_timebase": {
+   "dependency": 4,
+   "lower": 1.0,
+   "no_dependency": 0,
+   "not_read": 0,
+   "population": 4,
+   "precision": 1.0,
+   "read": 4,
+   "undecided": 0,
+   "upper": 1.0,
+   "wilson95": [
+    0.5101,
+    1.0
+   ]
+  }
+ },
+ "strata_not_read": [],
+ "undecided_units": 0
+}

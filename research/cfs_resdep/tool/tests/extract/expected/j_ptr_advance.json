@@ -1,0 +1,200 @@
+{
+ "fixture": "j_ptr_advance.c",
+ "module": "j",
+ "checks": [
+  {
+   "note": "the message ID is read from every row of the table: Config[*].MessageID",
+   "section": "api_calls",
+   "where": {
+    "api": "CFE_MSG_Init"
+   },
+   "match": {
+    "in_loop": true,
+    "args": {
+     "$contains": [
+      {
+       "index": 0,
+       "value": {
+        "k": "addr",
+        "loc": {
+         "base": "@G",
+         "path": [
+          {
+           "field": 0
+          },
+          {
+           "index": "*"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "index": 1,
+       "value": {
+        "k": "load",
+        "loc": {
+         "base": {
+          "k": "load",
+          "loc": {
+           "base": "local:Init:TableAddr",
+           "path": []
+          },
+          "from": {
+           "$contains": [
+            {
+             "api_out": "j#1",
+             "arg": 0
+            }
+           ]
+          }
+         },
+         "path": [
+          {
+           "field": 1
+          },
+          {
+           "index": "*"
+          }
+         ]
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "note": "the buffer that is sent is one of the same array elements",
+   "section": "api_calls",
+   "where": {
+    "api": "CFE_SB_TransmitMsg"
+   },
+   "match": {
+    "args": {
+     "$contains": [
+      {
+       "index": 0,
+       "value": {
+        "k": "addr",
+        "loc": {
+         "base": "@G",
+         "path": [
+          {
+           "field": 0
+          },
+          {
+           "index": "*"
+          }
+         ]
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "note": "the two pointers advance together: both steps carry the same loop counter, and so does the guard",
+   "section": "api_calls",
+   "where": {
+    "api": "CFE_MSG_Init"
+   },
+   "match": {
+    "args": {
+     "$contains": [
+      {
+       "index": 0,
+       "value": {
+        "loc": {
+         "path": [
+          {
+           "field": 0
+          },
+          {
+           "index": "*",
+           "var": "Init:iv1:0:1",
+           "n": 8
+          }
+         ]
+        }
+       }
+      },
+      {
+       "index": 1,
+       "value": {
+        "loc": {
+         "path": [
+          {
+           "field": 1
+          },
+          {
+           "index": "*",
+           "var": "Init:iv1:0:1",
+           "n": 8
+          }
+         ]
+        }
+       }
+      }
+     ]
+    },
+    "guards": {
+     "$contains": [
+      {
+       "lhs": {
+        "k": "load",
+        "loc": {
+         "path": [
+          {
+           "field": 1
+          },
+          {
+           "index": "*",
+           "var": "Init:iv1:0:1"
+          },
+          {
+           "field": 1
+          }
+         ]
+        }
+       },
+       "op": "ne",
+       "taken": true,
+       "bits": 32
+      }
+     ]
+    }
+   }
+  },
+  {
+   "note": "an index that is a parameter is an index variable too",
+   "section": "api_calls",
+   "where": {
+    "api": "CFE_SB_TransmitMsg"
+   },
+   "match": {
+    "args": {
+     "$contains": [
+      {
+       "index": 0,
+       "value": {
+        "loc": {
+         "path": [
+          {
+           "field": 0
+          },
+          {
+           "index": "*",
+           "var": "Send:arg0:s"
+          }
+         ]
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

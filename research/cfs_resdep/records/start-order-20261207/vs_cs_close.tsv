@@ -1,0 +1,7 @@
+target	tool	events	relations	rd	assoc	required_candidate	unknown	same_actor	unprovided	always_after	always_before	may_run_before	order_unknown	ordered_by_start_up	levels_changed_vs_cs_close	relations_added	relations_removed
+dev	cs-close	1706	1733	826	781	0	126	854	90	0	0	0	0	0	-	-	-
+dev	this	1709	1742	835	781	0	126	855	84	583	16	236	0	583	0	9	0
+c1-pre	cs-close	714	465	267	118	2	78	209	61	0	0	0	0	0	-	-	-
+c1-pre	this	717	469	271	118	2	78	210	60	175	8	90	0	175	0	4	0
+c1-post	cs-close	714	465	269	118	0	78	209	61	0	0	0	0	0	-	-	-
+c1-post	this	717	469	273	118	0	78	210	60	175	8	90	0	175	0	4	0

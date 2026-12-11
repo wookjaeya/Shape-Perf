@@ -1,0 +1,4175 @@
+{
+ "apis_sha256": "09dd3c4723fe735bc87164ecba443582afe5659090770eec3c6d77fb51d106b9",
+ "crossbuild": {
+  "V0": {
+   "events": {
+    "a": 759,
+    "b": 759,
+    "different": 2,
+    "events_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "line_moved": 10,
+    "matched": 759,
+    "only_a": 0,
+    "only_b": 0,
+    "same": 757
+   },
+   "relations": {
+    "a": 504,
+    "b": 504,
+    "different": 2,
+    "matched": 504,
+    "only_a": 0,
+    "only_b": 0,
+    "rows_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "same": 502
+   },
+   "unprovided": {
+    "a": 87,
+    "b": 87,
+    "different": 0,
+    "matched": 87,
+    "only_a": 0,
+    "only_b": 0,
+    "rows_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "same": 87
+   }
+  },
+  "V1": {
+   "events": {
+    "a": 757,
+    "b": 757,
+    "different": 1,
+    "events_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "line_moved": 9,
+    "matched": 757,
+    "only_a": 0,
+    "only_b": 0,
+    "same": 756
+   },
+   "relations": {
+    "a": 497,
+    "b": 497,
+    "different": 1,
+    "matched": 497,
+    "only_a": 0,
+    "only_b": 0,
+    "rows_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "same": 496
+   },
+   "unprovided": {
+    "a": 87,
+    "b": 87,
+    "different": 0,
+    "matched": 87,
+    "only_a": 0,
+    "only_b": 0,
+    "rows_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "same": 87
+   }
+  },
+  "V2": {
+   "events": {
+    "a": 757,
+    "b": 757,
+    "different": 1,
+    "events_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "line_moved": 9,
+    "matched": 757,
+    "only_a": 0,
+    "only_b": 0,
+    "same": 756
+   },
+   "relations": {
+    "a": 493,
+    "b": 493,
+    "different": 0,
+    "matched": 493,
+    "only_a": 0,
+    "only_b": 0,
+    "rows_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "same": 493
+   },
+   "unprovided": {
+    "a": 87,
+    "b": 87,
+    "different": 0,
+    "matched": 87,
+    "only_a": 0,
+    "only_b": 0,
+    "rows_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "same": 87
+   }
+  },
+  "V3": {
+   "events": {
+    "a": 759,
+    "b": 759,
+    "different": 2,
+    "events_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "line_moved": 10,
+    "matched": 759,
+    "only_a": 0,
+    "only_b": 0,
+    "same": 757
+   },
+   "relations": {
+    "a": 497,
+    "b": 497,
+    "different": 1,
+    "matched": 497,
+    "only_a": 0,
+    "only_b": 0,
+    "rows_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "same": 496
+   },
+   "unprovided": {
+    "a": 90,
+    "b": 90,
+    "different": 0,
+    "matched": 90,
+    "only_a": 0,
+    "only_b": 0,
+    "rows_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "same": 90
+   }
+  },
+  "V4a": {
+   "events": {
+    "a": 745,
+    "b": 745,
+    "different": 2,
+    "events_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "line_moved": 10,
+    "matched": 745,
+    "only_a": 0,
+    "only_b": 0,
+    "same": 743
+   },
+   "relations": {
+    "a": 431,
+    "b": 431,
+    "different": 0,
+    "matched": 431,
+    "only_a": 0,
+    "only_b": 0,
+    "rows_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "same": 431
+   },
+   "unprovided": {
+    "a": 121,
+    "b": 121,
+    "different": 0,
+    "matched": 121,
+    "only_a": 0,
+    "only_b": 0,
+    "rows_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "same": 121
+   }
+  },
+  "V4b": {
+   "events": {
+    "a": 652,
+    "b": 652,
+    "different": 2,
+    "events_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "line_moved": 10,
+    "matched": 652,
+    "only_a": 0,
+    "only_b": 0,
+    "same": 650
+   },
+   "relations": {
+    "a": 422,
+    "b": 422,
+    "different": 0,
+    "matched": 422,
+    "only_a": 0,
+    "only_b": 0,
+    "rows_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "same": 422
+   },
+   "unprovided": {
+    "a": 88,
+    "b": 88,
+    "different": 0,
+    "matched": 88,
+    "only_a": 0,
+    "only_b": 0,
+    "rows_with_a_match_key_used_twice": {
+     "a": 0,
+     "b": 0
+    },
+    "same": 88
+   }
+  }
+ },
+ "focus": {
+  "consumer_actor": "CF",
+  "provider_actor": "BP",
+  "resource_type": "osal_countsem"
+ },
+ "main": "c1-bpxfer-pre-1df262a-tx",
+ "model": "model/cfs-v7.0.1",
+ "model_entries_compared": {
+  "apis": [
+   "CFE_TBL_GetAddress",
+   "CFE_TBL_Load",
+   "CFE_TBL_Manage",
+   "CFE_TBL_Register",
+   "CFE_TBL_ReleaseAddress",
+   "OS_CountSemCreate",
+   "OS_CountSemGetIdByName",
+   "OS_CountSemGive",
+   "OS_CountSemTake",
+   "OS_CountSemTimedWait"
+  ],
+  "non_api_ops": [
+   "es_core_start",
+   "es_startup_entry",
+   "es_startup_lib_entry"
+  ]
+ },
+ "model_label_of_other_types": "not compared",
+ "model_label_rule": "an event has the label of its resource type when the entry of its API or model operation was compared, else 'not compared'; a relation has the label of its two sides, and 'not compared' when a side is not compared",
+ "model_labels": {
+  "es_app": {
+   "compared": true,
+   "label": "read, differs",
+   "note": "core services are declared in another form (analysis_params.core_object_table)"
+  },
+  "es_lib": {
+   "compared": true,
+   "label": "same",
+   "note": "evidence lines of the type identical or moved (8: 1/7/0/0/0); es_startup_lib_entry has one range that differs in text (3: 0/2/0/1/0), read by one reader as the same meaning; the APIs of the type (CFE_ES_GetLibIDByName, CFE_ES_GetModuleInfo) were not compared"
+  },
+  "osal_countsem": {
+   "compared": true,
+   "label": "same",
+   "note": "prototype and definition of the five APIs identical; of the evidence ranges, 2 of the type and 1 of OS_CountSemCreate differ in text and were read by one reader as the same meaning; OS_CountSemDelete was not compared"
+  },
+  "table": {
+   "compared": true,
+   "label": "read, differs",
+   "note": "definitions differ; read by one reader; the out argument of CFE_TBL_GetAddress for a table never loaded differs"
+  }
+ },
+ "pair": "c1-bpxfer-post-1df262a-tx",
+ "runs": {
+  "c1-bpxfer-post-1df262a-tx/V0": {
+   "bound_hits": {
+    "max_alts": 0,
+    "max_depth": 0
+   },
+   "by_model_label": {
+    "not compared": {
+     "events": 713,
+     "relations": 490,
+     "relations_with_a_check_on_an_operation_not_compared": 86
+    },
+    "read, differs": {
+     "events": 32,
+     "relations": 0,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    },
+    "same": {
+     "events": 14,
+     "relations": 14,
+     "relations_with_a_check_on_an_operation_not_compared": 4
+    }
+   },
+   "by_resource_type": {
+    "cds": {
+     "entries_not_compared": null,
+     "events": 10,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 8
+     }
+    },
+    "es_app": {
+     "entries_not_compared": [
+      "CFE_ES_DeleteApp",
+      "CFE_ES_ExitApp",
+      "CFE_ES_GetAppID",
+      "CFE_ES_GetAppIDByName",
+      "CFE_ES_GetAppInfo",
+      "CFE_ES_GetModuleInfo",
+      "CFE_ES_ReloadApp",
+      "CFE_ES_RestartApp",
+      "CFE_ES_RunLoop",
+      "CFE_ES_WaitForSystemState",
+      "es_main_start"
+     ],
+     "events": 90,
+     "events_of_compared_entries": 10,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "association": 45,
+      "resource_dependency": 19,
+      "unknown": 34
+     }
+    },
+    "es_lib": {
+     "entries_not_compared": [
+      "CFE_ES_GetLibIDByName",
+      "CFE_ES_GetModuleInfo"
+     ],
+     "events": 4,
+     "events_of_compared_entries": 1,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "es_system_state": {
+     "entries_not_compared": null,
+     "events": 9,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 10,
+      "resource_dependency": 4
+     }
+    },
+    "osal_binsem": {
+     "entries_not_compared": null,
+     "events": 12,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "osal_countsem": {
+     "entries_not_compared": [
+      "OS_CountSemDelete"
+     ],
+     "events": 15,
+     "events_of_compared_entries": 13,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "association": 6,
+      "resource_dependency": 8,
+      "unknown": 2
+     }
+    },
+    "osal_mutex": {
+     "entries_not_compared": null,
+     "events": 56,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "unknown": 11
+     }
+    },
+    "osal_queue": {
+     "entries_not_compared": null,
+     "events": 33,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "osal_task": {
+     "entries_not_compared": null,
+     "events": 35,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 5
+     }
+    },
+    "osal_timebase": {
+     "entries_not_compared": null,
+     "events": 11,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "resource_dependency": 4,
+      "unknown": 3
+     }
+    },
+    "osal_timer": {
+     "entries_not_compared": null,
+     "events": 6,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "sb_pipe": {
+     "entries_not_compared": null,
+     "events": 75,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {}
+    },
+    "sb_route": {
+     "entries_not_compared": null,
+     "events": 242,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 75,
+      "resource_dependency": 46,
+      "unknown": 3
+     }
+    },
+    "sb_service": {
+     "entries_not_compared": null,
+     "events": 119,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 179
+     }
+    },
+    "table": {
+     "entries_not_compared": [
+      "CFE_TBL_GetInfo",
+      "CFE_TBL_GetStatus",
+      "CFE_TBL_Update",
+      "CFE_TBL_Validate"
+     ],
+     "events": 28,
+     "events_of_compared_entries": 22,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "tbl_service": {
+     "entries_not_compared": null,
+     "events": 14,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 22
+     }
+    }
+   },
+   "configuration": {
+    "apps": 5,
+    "context_problems": [],
+    "core_object_table": {
+     "core_services": [
+      "CFE_ES",
+      "CFE_EVS",
+      "CFE_SB",
+      "CFE_TBL",
+      "CFE_TIME"
+     ],
+     "core_task_types": [
+      1,
+      2
+     ],
+     "global": "CFE_ES_ObjectTable",
+     "module": "es",
+     "rows": 30,
+     "rows_by_object_type": {
+      "0": 18,
+      "1": 5,
+      "4": 7
+     }
+    },
+    "core_services": 5,
+    "libraries": 1,
+    "not_analysed": [
+     {
+      "entry": "NULL",
+      "file": "tinycbor",
+      "line": 1,
+      "module": "tinycbor",
+      "name": "TC_LIB",
+      "reason": "prebuilt: no unit in the compile database",
+      "type": "CFE_LIB"
+     }
+    ],
+    "problems": [
+     {
+      "global": "CFE_PSP_BASE_MODULE_LIST",
+      "list": "CFE_PSP_MODULE_LIST",
+      "rows": 3,
+      "what": "platform start-up: a second list is dispatched and is not empty: its modules are not taken as platform entries"
+     }
+    ]
+   },
+   "consumer_loop_readings": {
+    "a_loop_does_not_index_the_key": {
+     "resource_dependency": 23,
+     "resource_dependency (consumer_retries)": 71
+    }
+   },
+   "events": 759,
+   "events_by_status": {
+    "off": 0,
+    "on": 22,
+    "some": 1,
+    "undecided": 12,
+    "ungated": 724
+   },
+   "extractor_bound_hits": {
+    "api_args_cut.guard_depth": 0,
+    "api_args_cut.max_alts": 1,
+    "api_args_cut.max_depth": 6,
+    "api_args_cut.max_nodes": 1,
+    "guard_depth": 133,
+    "max_alts": 4,
+    "max_depth": 96,
+    "max_nodes": 15
+   },
+   "relations": 504,
+   "relations_by_level": {
+    "association": 144,
+    "resource_dependency": 282,
+    "unknown": 78
+   },
+   "relations_by_status": {
+    "on": 47,
+    "some": 2,
+    "undecided": 11,
+    "ungated": 444
+   },
+   "rows_without_key": 0,
+   "same_actor_rows": 211,
+   "seconds": {
+    "infer": 0.46,
+    "report": 0.11,
+    "resolve": 1.35
+   },
+   "unprovided": 87,
+   "unprovided_by_consumer_actor": {
+    "consumer_with_actor": {
+     "by_kind": {
+      "no_provider": 49,
+      "providers_without_actor": 26
+     },
+     "rows": 75
+    },
+    "consumer_without_actor": {
+     "by_kind": {
+      "no_provider": 2,
+      "providers_without_actor": 10
+     },
+     "rows": 12
+    }
+   },
+   "unprovided_by_kind": {
+    "no_provider": 51,
+    "providers_without_actor": 36
+   },
+   "unresolved_by_reason": {
+    "bound hit": 0,
+    "empty key": 3,
+    "external input": 2,
+    "no execution context": 19,
+    "parameter with unknown callers": 20,
+    "run-time value": 24,
+    "unsupported pattern": 33
+   },
+   "unresolved_keys": 101,
+   "variant_kind": "as built",
+   "what": "the mission table, the startup script and the module set as built"
+  },
+  "c1-bpxfer-post-1df262a-tx/V1": {
+   "bound_hits": {
+    "max_alts": 0,
+    "max_depth": 0
+   },
+   "by_model_label": {
+    "not compared": {
+     "events": 713,
+     "relations": 490,
+     "relations_with_a_check_on_an_operation_not_compared": 86
+    },
+    "read, differs": {
+     "events": 32,
+     "relations": 0,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    },
+    "same": {
+     "events": 12,
+     "relations": 7,
+     "relations_with_a_check_on_an_operation_not_compared": 2
+    }
+   },
+   "by_resource_type": {
+    "cds": {
+     "entries_not_compared": null,
+     "events": 10,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 8
+     }
+    },
+    "es_app": {
+     "entries_not_compared": [
+      "CFE_ES_DeleteApp",
+      "CFE_ES_ExitApp",
+      "CFE_ES_GetAppID",
+      "CFE_ES_GetAppIDByName",
+      "CFE_ES_GetAppInfo",
+      "CFE_ES_GetModuleInfo",
+      "CFE_ES_ReloadApp",
+      "CFE_ES_RestartApp",
+      "CFE_ES_RunLoop",
+      "CFE_ES_WaitForSystemState",
+      "es_main_start"
+     ],
+     "events": 90,
+     "events_of_compared_entries": 10,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "association": 45,
+      "resource_dependency": 19,
+      "unknown": 34
+     }
+    },
+    "es_lib": {
+     "entries_not_compared": [
+      "CFE_ES_GetLibIDByName",
+      "CFE_ES_GetModuleInfo"
+     ],
+     "events": 4,
+     "events_of_compared_entries": 1,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "es_system_state": {
+     "entries_not_compared": null,
+     "events": 9,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 10,
+      "resource_dependency": 4
+     }
+    },
+    "osal_binsem": {
+     "entries_not_compared": null,
+     "events": 12,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "osal_countsem": {
+     "entries_not_compared": [
+      "OS_CountSemDelete"
+     ],
+     "events": 13,
+     "events_of_compared_entries": 11,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "association": 3,
+      "resource_dependency": 4,
+      "unknown": 2
+     }
+    },
+    "osal_mutex": {
+     "entries_not_compared": null,
+     "events": 56,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "unknown": 11
+     }
+    },
+    "osal_queue": {
+     "entries_not_compared": null,
+     "events": 33,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "osal_task": {
+     "entries_not_compared": null,
+     "events": 35,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 5
+     }
+    },
+    "osal_timebase": {
+     "entries_not_compared": null,
+     "events": 11,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "resource_dependency": 4,
+      "unknown": 3
+     }
+    },
+    "osal_timer": {
+     "entries_not_compared": null,
+     "events": 6,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "sb_pipe": {
+     "entries_not_compared": null,
+     "events": 75,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {}
+    },
+    "sb_route": {
+     "entries_not_compared": null,
+     "events": 242,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 75,
+      "resource_dependency": 46,
+      "unknown": 3
+     }
+    },
+    "sb_service": {
+     "entries_not_compared": null,
+     "events": 119,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 179
+     }
+    },
+    "table": {
+     "entries_not_compared": [
+      "CFE_TBL_GetInfo",
+      "CFE_TBL_GetStatus",
+      "CFE_TBL_Update",
+      "CFE_TBL_Validate"
+     ],
+     "events": 28,
+     "events_of_compared_entries": 22,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "tbl_service": {
+     "entries_not_compared": null,
+     "events": 14,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 22
+     }
+    }
+   },
+   "configuration": {
+    "apps": 5,
+    "context_problems": [],
+    "core_object_table": {
+     "core_services": [
+      "CFE_ES",
+      "CFE_EVS",
+      "CFE_SB",
+      "CFE_TBL",
+      "CFE_TIME"
+     ],
+     "core_task_types": [
+      1,
+      2
+     ],
+     "global": "CFE_ES_ObjectTable",
+     "module": "es",
+     "rows": 30,
+     "rows_by_object_type": {
+      "0": 18,
+      "1": 5,
+      "4": 7
+     }
+    },
+    "core_services": 5,
+    "libraries": 1,
+    "not_analysed": [
+     {
+      "entry": "NULL",
+      "file": "tinycbor",
+      "line": 1,
+      "module": "tinycbor",
+      "name": "TC_LIB",
+      "reason": "prebuilt: no unit in the compile database",
+      "type": "CFE_LIB"
+     }
+    ],
+    "problems": [
+     {
+      "global": "CFE_PSP_BASE_MODULE_LIST",
+      "list": "CFE_PSP_MODULE_LIST",
+      "rows": 3,
+      "what": "platform start-up: a second list is dispatched and is not empty: its modules are not taken as platform entries"
+     }
+    ]
+   },
+   "consumer_loop_readings": {
+    "a_loop_does_not_index_the_key": {
+     "resource_dependency": 23,
+     "resource_dependency (consumer_retries)": 70
+    }
+   },
+   "events": 757,
+   "events_by_status": {
+    "off": 0,
+    "on": 21,
+    "some": 1,
+    "undecided": 12,
+    "ungated": 723
+   },
+   "extractor_bound_hits": {
+    "api_args_cut.guard_depth": 0,
+    "api_args_cut.max_alts": 1,
+    "api_args_cut.max_depth": 6,
+    "api_args_cut.max_nodes": 1,
+    "guard_depth": 133,
+    "max_alts": 4,
+    "max_depth": 96,
+    "max_nodes": 15
+   },
+   "relations": 497,
+   "relations_by_level": {
+    "association": 141,
+    "resource_dependency": 278,
+    "unknown": 78
+   },
+   "relations_by_status": {
+    "on": 45,
+    "some": 2,
+    "undecided": 10,
+    "ungated": 440
+   },
+   "rows_without_key": 2,
+   "same_actor_rows": 211,
+   "seconds": {
+    "infer": 0.6,
+    "report": 0.09,
+    "resolve": 1.2
+   },
+   "unprovided": 87,
+   "unprovided_by_consumer_actor": {
+    "consumer_with_actor": {
+     "by_kind": {
+      "no_provider": 49,
+      "providers_without_actor": 26
+     },
+     "rows": 75
+    },
+    "consumer_without_actor": {
+     "by_kind": {
+      "no_provider": 2,
+      "providers_without_actor": 10
+     },
+     "rows": 12
+    }
+   },
+   "unprovided_by_kind": {
+    "no_provider": 51,
+    "providers_without_actor": 36
+   },
+   "unresolved_by_reason": {
+    "bound hit": 0,
+    "empty key": 3,
+    "external input": 2,
+    "no execution context": 19,
+    "parameter with unknown callers": 20,
+    "run-time value": 24,
+    "unsupported pattern": 33
+   },
+   "unresolved_keys": 101,
+   "variant_kind": "control",
+   "what": "control - the semaphore name of ONE channel (channel 0) emptied; channel 1 keeps BP1_tsem"
+  },
+  "c1-bpxfer-post-1df262a-tx/V2": {
+   "bound_hits": {
+    "max_alts": 0,
+    "max_depth": 0
+   },
+   "by_model_label": {
+    "not compared": {
+     "events": 713,
+     "relations": 490,
+     "relations_with_a_check_on_an_operation_not_compared": 86
+    },
+    "read, differs": {
+     "events": 32,
+     "relations": 0,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    },
+    "same": {
+     "events": 12,
+     "relations": 3,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    }
+   },
+   "by_resource_type": {
+    "cds": {
+     "entries_not_compared": null,
+     "events": 10,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 8
+     }
+    },
+    "es_app": {
+     "entries_not_compared": [
+      "CFE_ES_DeleteApp",
+      "CFE_ES_ExitApp",
+      "CFE_ES_GetAppID",
+      "CFE_ES_GetAppIDByName",
+      "CFE_ES_GetAppInfo",
+      "CFE_ES_GetModuleInfo",
+      "CFE_ES_ReloadApp",
+      "CFE_ES_RestartApp",
+      "CFE_ES_RunLoop",
+      "CFE_ES_WaitForSystemState",
+      "es_main_start"
+     ],
+     "events": 90,
+     "events_of_compared_entries": 10,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "association": 45,
+      "resource_dependency": 19,
+      "unknown": 34
+     }
+    },
+    "es_lib": {
+     "entries_not_compared": [
+      "CFE_ES_GetLibIDByName",
+      "CFE_ES_GetModuleInfo"
+     ],
+     "events": 4,
+     "events_of_compared_entries": 1,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "es_system_state": {
+     "entries_not_compared": null,
+     "events": 9,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 10,
+      "resource_dependency": 4
+     }
+    },
+    "osal_binsem": {
+     "entries_not_compared": null,
+     "events": 12,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "osal_countsem": {
+     "entries_not_compared": [
+      "OS_CountSemDelete"
+     ],
+     "events": 13,
+     "events_of_compared_entries": 11,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 5
+     }
+    },
+    "osal_mutex": {
+     "entries_not_compared": null,
+     "events": 56,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "unknown": 11
+     }
+    },
+    "osal_queue": {
+     "entries_not_compared": null,
+     "events": 33,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "osal_task": {
+     "entries_not_compared": null,
+     "events": 35,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 5
+     }
+    },
+    "osal_timebase": {
+     "entries_not_compared": null,
+     "events": 11,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "resource_dependency": 4,
+      "unknown": 3
+     }
+    },
+    "osal_timer": {
+     "entries_not_compared": null,
+     "events": 6,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "sb_pipe": {
+     "entries_not_compared": null,
+     "events": 75,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {}
+    },
+    "sb_route": {
+     "entries_not_compared": null,
+     "events": 242,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 75,
+      "resource_dependency": 46,
+      "unknown": 3
+     }
+    },
+    "sb_service": {
+     "entries_not_compared": null,
+     "events": 119,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 179
+     }
+    },
+    "table": {
+     "entries_not_compared": [
+      "CFE_TBL_GetInfo",
+      "CFE_TBL_GetStatus",
+      "CFE_TBL_Update",
+      "CFE_TBL_Validate"
+     ],
+     "events": 28,
+     "events_of_compared_entries": 22,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "tbl_service": {
+     "entries_not_compared": null,
+     "events": 14,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 22
+     }
+    }
+   },
+   "configuration": {
+    "apps": 5,
+    "context_problems": [],
+    "core_object_table": {
+     "core_services": [
+      "CFE_ES",
+      "CFE_EVS",
+      "CFE_SB",
+      "CFE_TBL",
+      "CFE_TIME"
+     ],
+     "core_task_types": [
+      1,
+      2
+     ],
+     "global": "CFE_ES_ObjectTable",
+     "module": "es",
+     "rows": 30,
+     "rows_by_object_type": {
+      "0": 18,
+      "1": 5,
+      "4": 7
+     }
+    },
+    "core_services": 5,
+    "libraries": 1,
+    "not_analysed": [
+     {
+      "entry": "NULL",
+      "file": "tinycbor",
+      "line": 1,
+      "module": "tinycbor",
+      "name": "TC_LIB",
+      "reason": "prebuilt: no unit in the compile database",
+      "type": "CFE_LIB"
+     }
+    ],
+    "problems": [
+     {
+      "global": "CFE_PSP_BASE_MODULE_LIST",
+      "list": "CFE_PSP_MODULE_LIST",
+      "rows": 3,
+      "what": "platform start-up: a second list is dispatched and is not empty: its modules are not taken as platform entries"
+     }
+    ]
+   },
+   "consumer_loop_readings": {
+    "a_loop_does_not_index_the_key": {
+     "resource_dependency": 23,
+     "resource_dependency (consumer_retries)": 69
+    }
+   },
+   "events": 757,
+   "events_by_status": {
+    "off": 2,
+    "on": 20,
+    "some": 1,
+    "undecided": 12,
+    "ungated": 722
+   },
+   "extractor_bound_hits": {
+    "api_args_cut.guard_depth": 0,
+    "api_args_cut.max_alts": 1,
+    "api_args_cut.max_depth": 6,
+    "api_args_cut.max_nodes": 1,
+    "guard_depth": 133,
+    "max_alts": 4,
+    "max_depth": 96,
+    "max_nodes": 15
+   },
+   "relations": 493,
+   "relations_by_level": {
+    "association": 138,
+    "resource_dependency": 274,
+    "unknown": 81
+   },
+   "relations_by_status": {
+    "off": 3,
+    "on": 43,
+    "some": 2,
+    "undecided": 9,
+    "ungated": 436
+   },
+   "rows_without_key": 4,
+   "same_actor_rows": 211,
+   "seconds": {
+    "infer": 0.46,
+    "report": 0.11,
+    "resolve": 1.11
+   },
+   "unprovided": 87,
+   "unprovided_by_consumer_actor": {
+    "consumer_with_actor": {
+     "by_kind": {
+      "no_provider": 49,
+      "providers_without_actor": 26
+     },
+     "rows": 75
+    },
+    "consumer_without_actor": {
+     "by_kind": {
+      "no_provider": 2,
+      "providers_without_actor": 10
+     },
+     "rows": 12
+    }
+   },
+   "unprovided_by_kind": {
+    "no_provider": 51,
+    "providers_without_actor": 36
+   },
+   "unresolved_by_reason": {
+    "bound hit": 0,
+    "empty key": 5,
+    "external input": 2,
+    "no execution context": 19,
+    "parameter with unknown callers": 20,
+    "run-time value": 24,
+    "unsupported pattern": 33
+   },
+   "unresolved_keys": 103,
+   "variant_kind": "control",
+   "what": "control - the semaphore names of both channels emptied"
+  },
+  "c1-bpxfer-post-1df262a-tx/V3": {
+   "bound_hits": {
+    "max_alts": 0,
+    "max_depth": 0
+   },
+   "by_model_label": {
+    "not compared": {
+     "events": 713,
+     "relations": 490,
+     "relations_with_a_check_on_an_operation_not_compared": 86
+    },
+    "read, differs": {
+     "events": 32,
+     "relations": 0,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    },
+    "same": {
+     "events": 14,
+     "relations": 7,
+     "relations_with_a_check_on_an_operation_not_compared": 2
+    }
+   },
+   "by_resource_type": {
+    "cds": {
+     "entries_not_compared": null,
+     "events": 10,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 8
+     }
+    },
+    "es_app": {
+     "entries_not_compared": [
+      "CFE_ES_DeleteApp",
+      "CFE_ES_ExitApp",
+      "CFE_ES_GetAppID",
+      "CFE_ES_GetAppIDByName",
+      "CFE_ES_GetAppInfo",
+      "CFE_ES_GetModuleInfo",
+      "CFE_ES_ReloadApp",
+      "CFE_ES_RestartApp",
+      "CFE_ES_RunLoop",
+      "CFE_ES_WaitForSystemState",
+      "es_main_start"
+     ],
+     "events": 90,
+     "events_of_compared_entries": 10,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "association": 45,
+      "resource_dependency": 19,
+      "unknown": 34
+     }
+    },
+    "es_lib": {
+     "entries_not_compared": [
+      "CFE_ES_GetLibIDByName",
+      "CFE_ES_GetModuleInfo"
+     ],
+     "events": 4,
+     "events_of_compared_entries": 1,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "es_system_state": {
+     "entries_not_compared": null,
+     "events": 9,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 10,
+      "resource_dependency": 4
+     }
+    },
+    "osal_binsem": {
+     "entries_not_compared": null,
+     "events": 12,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "osal_countsem": {
+     "entries_not_compared": [
+      "OS_CountSemDelete"
+     ],
+     "events": 15,
+     "events_of_compared_entries": 13,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "association": 3,
+      "resource_dependency": 4,
+      "unknown": 2
+     }
+    },
+    "osal_mutex": {
+     "entries_not_compared": null,
+     "events": 56,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "unknown": 11
+     }
+    },
+    "osal_queue": {
+     "entries_not_compared": null,
+     "events": 33,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "osal_task": {
+     "entries_not_compared": null,
+     "events": 35,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 5
+     }
+    },
+    "osal_timebase": {
+     "entries_not_compared": null,
+     "events": 11,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "resource_dependency": 4,
+      "unknown": 3
+     }
+    },
+    "osal_timer": {
+     "entries_not_compared": null,
+     "events": 6,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "sb_pipe": {
+     "entries_not_compared": null,
+     "events": 75,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {}
+    },
+    "sb_route": {
+     "entries_not_compared": null,
+     "events": 242,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 75,
+      "resource_dependency": 46,
+      "unknown": 3
+     }
+    },
+    "sb_service": {
+     "entries_not_compared": null,
+     "events": 119,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 179
+     }
+    },
+    "table": {
+     "entries_not_compared": [
+      "CFE_TBL_GetInfo",
+      "CFE_TBL_GetStatus",
+      "CFE_TBL_Update",
+      "CFE_TBL_Validate"
+     ],
+     "events": 28,
+     "events_of_compared_entries": 22,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "tbl_service": {
+     "entries_not_compared": null,
+     "events": 14,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 22
+     }
+    }
+   },
+   "configuration": {
+    "apps": 5,
+    "context_problems": [],
+    "core_object_table": {
+     "core_services": [
+      "CFE_ES",
+      "CFE_EVS",
+      "CFE_SB",
+      "CFE_TBL",
+      "CFE_TIME"
+     ],
+     "core_task_types": [
+      1,
+      2
+     ],
+     "global": "CFE_ES_ObjectTable",
+     "module": "es",
+     "rows": 30,
+     "rows_by_object_type": {
+      "0": 18,
+      "1": 5,
+      "4": 7
+     }
+    },
+    "core_services": 5,
+    "libraries": 1,
+    "not_analysed": [
+     {
+      "entry": "NULL",
+      "file": "tinycbor",
+      "line": 1,
+      "module": "tinycbor",
+      "name": "TC_LIB",
+      "reason": "prebuilt: no unit in the compile database",
+      "type": "CFE_LIB"
+     }
+    ],
+    "problems": [
+     {
+      "global": "CFE_PSP_BASE_MODULE_LIST",
+      "list": "CFE_PSP_MODULE_LIST",
+      "rows": 3,
+      "what": "platform start-up: a second list is dispatched and is not empty: its modules are not taken as platform entries"
+     }
+    ]
+   },
+   "consumer_loop_readings": {
+    "a_loop_does_not_index_the_key": {
+     "resource_dependency": 23,
+     "resource_dependency (consumer_retries)": 70
+    }
+   },
+   "events": 759,
+   "events_by_status": {
+    "off": 0,
+    "on": 22,
+    "some": 1,
+    "undecided": 12,
+    "ungated": 724
+   },
+   "extractor_bound_hits": {
+    "api_args_cut.guard_depth": 0,
+    "api_args_cut.max_alts": 1,
+    "api_args_cut.max_depth": 6,
+    "api_args_cut.max_nodes": 1,
+    "guard_depth": 133,
+    "max_alts": 4,
+    "max_depth": 96,
+    "max_nodes": 15
+   },
+   "relations": 497,
+   "relations_by_level": {
+    "association": 141,
+    "resource_dependency": 278,
+    "unknown": 78
+   },
+   "relations_by_status": {
+    "on": 45,
+    "some": 2,
+    "undecided": 10,
+    "ungated": 440
+   },
+   "rows_without_key": 0,
+   "same_actor_rows": 211,
+   "seconds": {
+    "infer": 0.5,
+    "report": 0.11,
+    "resolve": 1.23
+   },
+   "unprovided": 90,
+   "unprovided_by_consumer_actor": {
+    "consumer_with_actor": {
+     "by_kind": {
+      "no_provider": 52,
+      "providers_without_actor": 26
+     },
+     "rows": 78
+    },
+    "consumer_without_actor": {
+     "by_kind": {
+      "no_provider": 2,
+      "providers_without_actor": 10
+     },
+     "rows": 12
+    }
+   },
+   "unprovided_by_kind": {
+    "no_provider": 54,
+    "providers_without_actor": 36
+   },
+   "unresolved_by_reason": {
+    "bound hit": 0,
+    "empty key": 3,
+    "external input": 2,
+    "no execution context": 19,
+    "parameter with unknown callers": 20,
+    "run-time value": 24,
+    "unsupported pattern": 33
+   },
+   "unresolved_keys": 101,
+   "variant_kind": "control",
+   "what": "control - the semaphore name of channel 0 changed to the control string no_provider_name; channel 1 keeps BP1_tsem"
+  },
+  "c1-bpxfer-post-1df262a-tx/V4a": {
+   "bound_hits": {
+    "max_alts": 0,
+    "max_depth": 0
+   },
+   "by_model_label": {
+    "not compared": {
+     "events": 700,
+     "relations": 427,
+     "relations_with_a_check_on_an_operation_not_compared": 74
+    },
+    "read, differs": {
+     "events": 31,
+     "relations": 4,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    },
+    "same": {
+     "events": 14,
+     "relations": 0,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    }
+   },
+   "by_resource_type": {
+    "cds": {
+     "entries_not_compared": null,
+     "events": 10,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 8
+     }
+    },
+    "es_app": {
+     "entries_not_compared": [
+      "CFE_ES_DeleteApp",
+      "CFE_ES_ExitApp",
+      "CFE_ES_GetAppID",
+      "CFE_ES_GetAppIDByName",
+      "CFE_ES_GetAppInfo",
+      "CFE_ES_GetModuleInfo",
+      "CFE_ES_ReloadApp",
+      "CFE_ES_RestartApp",
+      "CFE_ES_RunLoop",
+      "CFE_ES_WaitForSystemState",
+      "es_main_start"
+     ],
+     "events": 88,
+     "events_of_compared_entries": 9,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "association": 41,
+      "resource_dependency": 17,
+      "unknown": 35
+     }
+    },
+    "es_lib": {
+     "entries_not_compared": [
+      "CFE_ES_GetLibIDByName",
+      "CFE_ES_GetModuleInfo"
+     ],
+     "events": 4,
+     "events_of_compared_entries": 1,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "es_system_state": {
+     "entries_not_compared": null,
+     "events": 9,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 10,
+      "resource_dependency": 4
+     }
+    },
+    "osal_binsem": {
+     "entries_not_compared": null,
+     "events": 12,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "osal_countsem": {
+     "entries_not_compared": [
+      "OS_CountSemDelete"
+     ],
+     "events": 15,
+     "events_of_compared_entries": 13,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "osal_mutex": {
+     "entries_not_compared": null,
+     "events": 56,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "unknown": 11
+     }
+    },
+    "osal_queue": {
+     "entries_not_compared": null,
+     "events": 29,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "osal_task": {
+     "entries_not_compared": null,
+     "events": 34,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 5
+     }
+    },
+    "osal_timebase": {
+     "entries_not_compared": null,
+     "events": 11,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "resource_dependency": 4,
+      "unknown": 3
+     }
+    },
+    "osal_timer": {
+     "entries_not_compared": null,
+     "events": 6,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "sb_pipe": {
+     "entries_not_compared": null,
+     "events": 68,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {}
+    },
+    "sb_route": {
+     "entries_not_compared": null,
+     "events": 242,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 59,
+      "resource_dependency": 40,
+      "unknown": 7
+     }
+    },
+    "sb_service": {
+     "entries_not_compared": null,
+     "events": 119,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 145
+     }
+    },
+    "table": {
+     "entries_not_compared": [
+      "CFE_TBL_GetInfo",
+      "CFE_TBL_GetStatus",
+      "CFE_TBL_Update",
+      "CFE_TBL_Validate"
+     ],
+     "events": 28,
+     "events_of_compared_entries": 22,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "unknown": 6
+     }
+    },
+    "tbl_service": {
+     "entries_not_compared": null,
+     "events": 14,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 16
+     }
+    }
+   },
+   "configuration": {
+    "apps": 4,
+    "context_problems": [],
+    "core_object_table": {
+     "core_services": [
+      "CFE_ES",
+      "CFE_EVS",
+      "CFE_SB",
+      "CFE_TBL",
+      "CFE_TIME"
+     ],
+     "core_task_types": [
+      1,
+      2
+     ],
+     "global": "CFE_ES_ObjectTable",
+     "module": "es",
+     "rows": 30,
+     "rows_by_object_type": {
+      "0": 18,
+      "1": 5,
+      "4": 7
+     }
+    },
+    "core_services": 5,
+    "libraries": 1,
+    "not_analysed": [
+     {
+      "entry": "NULL",
+      "file": "tinycbor",
+      "line": 1,
+      "module": "tinycbor",
+      "name": "TC_LIB",
+      "reason": "prebuilt: no unit in the compile database",
+      "type": "CFE_LIB"
+     }
+    ],
+    "problems": [
+     {
+      "global": "CFE_PSP_BASE_MODULE_LIST",
+      "list": "CFE_PSP_MODULE_LIST",
+      "rows": 3,
+      "what": "platform start-up: a second list is dispatched and is not empty: its modules are not taken as platform entries"
+     }
+    ]
+   },
+   "consumer_loop_readings": {
+    "a_loop_does_not_index_the_key": {
+     "resource_dependency": 20,
+     "resource_dependency (consumer_retries)": 54
+    }
+   },
+   "events": 745,
+   "events_by_status": {
+    "off": 0,
+    "on": 22,
+    "some": 1,
+    "undecided": 10,
+    "ungated": 712
+   },
+   "extractor_bound_hits": {
+    "api_args_cut.guard_depth": 0,
+    "api_args_cut.max_alts": 1,
+    "api_args_cut.max_depth": 6,
+    "api_args_cut.max_nodes": 1,
+    "guard_depth": 133,
+    "max_alts": 4,
+    "max_depth": 96,
+    "max_nodes": 15
+   },
+   "relations": 431,
+   "relations_by_level": {
+    "association": 118,
+    "resource_dependency": 226,
+    "unknown": 87
+   },
+   "relations_by_status": {
+    "on": 39,
+    "some": 2,
+    "undecided": 1,
+    "ungated": 389
+   },
+   "rows_without_key": 0,
+   "same_actor_rows": 171,
+   "seconds": {
+    "infer": 0.49,
+    "report": 0.09,
+    "resolve": 1.29
+   },
+   "unprovided": 121,
+   "unprovided_by_consumer_actor": {
+    "consumer_with_actor": {
+     "by_kind": {
+      "no_provider": 41,
+      "providers_without_actor": 31
+     },
+     "rows": 72
+    },
+    "consumer_without_actor": {
+     "by_kind": {
+      "no_provider": 12,
+      "providers_without_actor": 37
+     },
+     "rows": 49
+    }
+   },
+   "unprovided_by_kind": {
+    "no_provider": 53,
+    "providers_without_actor": 68
+   },
+   "unresolved_by_reason": {
+    "bound hit": 0,
+    "empty key": 3,
+    "external input": 2,
+    "no execution context": 24,
+    "parameter with unknown callers": 20,
+    "run-time value": 24,
+    "unsupported pattern": 45
+   },
+   "unresolved_keys": 118,
+   "variant_kind": "control",
+   "what": "control - provider application absent from the startup script: the entry of application BP removed, module bp still in the module set (its code is analysed but nothing starts it)"
+  },
+  "c1-bpxfer-post-1df262a-tx/V4b": {
+   "bound_hits": {
+    "max_alts": 0,
+    "max_depth": 0
+   },
+   "by_model_label": {
+    "not compared": {
+     "events": 618,
+     "relations": 422,
+     "relations_with_a_check_on_an_operation_not_compared": 74
+    },
+    "read, differs": {
+     "events": 26,
+     "relations": 0,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    },
+    "same": {
+     "events": 8,
+     "relations": 0,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    }
+   },
+   "by_resource_type": {
+    "cds": {
+     "entries_not_compared": null,
+     "events": 9,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 8
+     }
+    },
+    "es_app": {
+     "entries_not_compared": [
+      "CFE_ES_DeleteApp",
+      "CFE_ES_ExitApp",
+      "CFE_ES_GetAppID",
+      "CFE_ES_GetAppIDByName",
+      "CFE_ES_GetAppInfo",
+      "CFE_ES_GetModuleInfo",
+      "CFE_ES_ReloadApp",
+      "CFE_ES_RestartApp",
+      "CFE_ES_RunLoop",
+      "CFE_ES_WaitForSystemState",
+      "es_main_start"
+     ],
+     "events": 85,
+     "events_of_compared_entries": 9,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "association": 41,
+      "resource_dependency": 17,
+      "unknown": 34
+     }
+    },
+    "es_lib": {
+     "entries_not_compared": [
+      "CFE_ES_GetLibIDByName",
+      "CFE_ES_GetModuleInfo"
+     ],
+     "events": 4,
+     "events_of_compared_entries": 1,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "es_system_state": {
+     "entries_not_compared": null,
+     "events": 9,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 10,
+      "resource_dependency": 4
+     }
+    },
+    "osal_binsem": {
+     "entries_not_compared": null,
+     "events": 12,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "osal_countsem": {
+     "entries_not_compared": [
+      "OS_CountSemDelete"
+     ],
+     "events": 9,
+     "events_of_compared_entries": 7,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "osal_mutex": {
+     "entries_not_compared": null,
+     "events": 56,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "unknown": 11
+     }
+    },
+    "osal_queue": {
+     "entries_not_compared": null,
+     "events": 20,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "osal_task": {
+     "entries_not_compared": null,
+     "events": 32,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 5
+     }
+    },
+    "osal_timebase": {
+     "entries_not_compared": null,
+     "events": 11,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "resource_dependency": 4,
+      "unknown": 3
+     }
+    },
+    "osal_timer": {
+     "entries_not_compared": null,
+     "events": 6,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "sb_pipe": {
+     "entries_not_compared": null,
+     "events": 49,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {}
+    },
+    "sb_route": {
+     "entries_not_compared": null,
+     "events": 218,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 59,
+      "resource_dependency": 40,
+      "unknown": 3
+     }
+    },
+    "sb_service": {
+     "entries_not_compared": null,
+     "events": 100,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 145
+     }
+    },
+    "table": {
+     "entries_not_compared": [
+      "CFE_TBL_GetStatus",
+      "CFE_TBL_Update",
+      "CFE_TBL_Validate"
+     ],
+     "events": 21,
+     "events_of_compared_entries": 17,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "tbl_service": {
+     "entries_not_compared": null,
+     "events": 11,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 16
+     }
+    }
+   },
+   "configuration": {
+    "apps": 4,
+    "context_problems": [],
+    "core_object_table": {
+     "core_services": [
+      "CFE_ES",
+      "CFE_EVS",
+      "CFE_SB",
+      "CFE_TBL",
+      "CFE_TIME"
+     ],
+     "core_task_types": [
+      1,
+      2
+     ],
+     "global": "CFE_ES_ObjectTable",
+     "module": "es",
+     "rows": 30,
+     "rows_by_object_type": {
+      "0": 18,
+      "1": 5,
+      "4": 7
+     }
+    },
+    "core_services": 5,
+    "libraries": 1,
+    "not_analysed": [
+     {
+      "entry": "NULL",
+      "file": "tinycbor",
+      "line": 1,
+      "module": "tinycbor",
+      "name": "TC_LIB",
+      "reason": "prebuilt: no unit in the compile database",
+      "type": "CFE_LIB"
+     }
+    ],
+    "problems": [
+     {
+      "detail": "no module named 'bp' in modules.json",
+      "line": 7,
+      "name": "BP",
+      "what": "startup entry without module"
+     },
+     {
+      "global": "CFE_PSP_BASE_MODULE_LIST",
+      "list": "CFE_PSP_MODULE_LIST",
+      "rows": 3,
+      "what": "platform start-up: a second list is dispatched and is not empty: its modules are not taken as platform entries"
+     }
+    ]
+   },
+   "consumer_loop_readings": {
+    "a_loop_does_not_index_the_key": {
+     "resource_dependency": 20,
+     "resource_dependency (consumer_retries)": 54
+    }
+   },
+   "events": 652,
+   "events_by_status": {
+    "off": 0,
+    "on": 22,
+    "some": 1,
+    "undecided": 0,
+    "ungated": 629
+   },
+   "extractor_bound_hits": {
+    "api_args_cut.guard_depth": 0,
+    "api_args_cut.max_alts": 1,
+    "api_args_cut.max_depth": 6,
+    "api_args_cut.max_nodes": 1,
+    "guard_depth": 120,
+    "max_alts": 4,
+    "max_depth": 96,
+    "max_nodes": 15
+   },
+   "relations": 422,
+   "relations_by_level": {
+    "association": 118,
+    "resource_dependency": 226,
+    "unknown": 78
+   },
+   "relations_by_status": {
+    "on": 39,
+    "some": 2,
+    "ungated": 381
+   },
+   "rows_without_key": 0,
+   "same_actor_rows": 171,
+   "seconds": {
+    "infer": 0.43,
+    "report": 0.08,
+    "resolve": 1.04
+   },
+   "unprovided": 88,
+   "unprovided_by_consumer_actor": {
+    "consumer_with_actor": {
+     "by_kind": {
+      "no_provider": 48,
+      "providers_without_actor": 24
+     },
+     "rows": 72
+    },
+    "consumer_without_actor": {
+     "by_kind": {
+      "no_provider": 2,
+      "providers_without_actor": 14
+     },
+     "rows": 16
+    }
+   },
+   "unprovided_by_kind": {
+    "no_provider": 50,
+    "providers_without_actor": 38
+   },
+   "unresolved_by_reason": {
+    "bound hit": 0,
+    "empty key": 3,
+    "external input": 2,
+    "no execution context": 19,
+    "parameter with unknown callers": 20,
+    "run-time value": 24,
+    "unsupported pattern": 31
+   },
+   "unresolved_keys": 99,
+   "variant_kind": "control",
+   "what": "control - provider module absent: module bp left out of the module set, the startup script unchanged (its entry of BP then names a module that is not there)"
+  },
+  "c1-bpxfer-pre-1df262a-tx/V0": {
+   "bound_hits": {
+    "max_alts": 0,
+    "max_depth": 0
+   },
+   "by_model_label": {
+    "not compared": {
+     "events": 713,
+     "relations": 490,
+     "relations_with_a_check_on_an_operation_not_compared": 86
+    },
+    "read, differs": {
+     "events": 32,
+     "relations": 0,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    },
+    "same": {
+     "events": 14,
+     "relations": 14,
+     "relations_with_a_check_on_an_operation_not_compared": 4
+    }
+   },
+   "by_resource_type": {
+    "cds": {
+     "entries_not_compared": null,
+     "events": 10,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 8
+     }
+    },
+    "es_app": {
+     "entries_not_compared": [
+      "CFE_ES_DeleteApp",
+      "CFE_ES_ExitApp",
+      "CFE_ES_GetAppID",
+      "CFE_ES_GetAppIDByName",
+      "CFE_ES_GetAppInfo",
+      "CFE_ES_GetModuleInfo",
+      "CFE_ES_ReloadApp",
+      "CFE_ES_RestartApp",
+      "CFE_ES_RunLoop",
+      "CFE_ES_WaitForSystemState",
+      "es_main_start"
+     ],
+     "events": 90,
+     "events_of_compared_entries": 10,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "association": 45,
+      "resource_dependency": 19,
+      "unknown": 34
+     }
+    },
+    "es_lib": {
+     "entries_not_compared": [
+      "CFE_ES_GetLibIDByName",
+      "CFE_ES_GetModuleInfo"
+     ],
+     "events": 4,
+     "events_of_compared_entries": 1,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "es_system_state": {
+     "entries_not_compared": null,
+     "events": 9,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 10,
+      "resource_dependency": 4
+     }
+    },
+    "osal_binsem": {
+     "entries_not_compared": null,
+     "events": 12,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "osal_countsem": {
+     "entries_not_compared": [
+      "OS_CountSemDelete"
+     ],
+     "events": 15,
+     "events_of_compared_entries": 13,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "association": 6,
+      "required_candidate": 2,
+      "resource_dependency": 6,
+      "unknown": 2
+     }
+    },
+    "osal_mutex": {
+     "entries_not_compared": null,
+     "events": 56,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "unknown": 11
+     }
+    },
+    "osal_queue": {
+     "entries_not_compared": null,
+     "events": 33,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "osal_task": {
+     "entries_not_compared": null,
+     "events": 35,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 5
+     }
+    },
+    "osal_timebase": {
+     "entries_not_compared": null,
+     "events": 11,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "resource_dependency": 4,
+      "unknown": 3
+     }
+    },
+    "osal_timer": {
+     "entries_not_compared": null,
+     "events": 6,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "sb_pipe": {
+     "entries_not_compared": null,
+     "events": 75,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {}
+    },
+    "sb_route": {
+     "entries_not_compared": null,
+     "events": 242,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 75,
+      "resource_dependency": 46,
+      "unknown": 3
+     }
+    },
+    "sb_service": {
+     "entries_not_compared": null,
+     "events": 119,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 179
+     }
+    },
+    "table": {
+     "entries_not_compared": [
+      "CFE_TBL_GetInfo",
+      "CFE_TBL_GetStatus",
+      "CFE_TBL_Update",
+      "CFE_TBL_Validate"
+     ],
+     "events": 28,
+     "events_of_compared_entries": 22,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "tbl_service": {
+     "entries_not_compared": null,
+     "events": 14,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 22
+     }
+    }
+   },
+   "configuration": {
+    "apps": 5,
+    "context_problems": [],
+    "core_object_table": {
+     "core_services": [
+      "CFE_ES",
+      "CFE_EVS",
+      "CFE_SB",
+      "CFE_TBL",
+      "CFE_TIME"
+     ],
+     "core_task_types": [
+      1,
+      2
+     ],
+     "global": "CFE_ES_ObjectTable",
+     "module": "es",
+     "rows": 30,
+     "rows_by_object_type": {
+      "0": 18,
+      "1": 5,
+      "4": 7
+     }
+    },
+    "core_services": 5,
+    "libraries": 1,
+    "not_analysed": [
+     {
+      "entry": "NULL",
+      "file": "tinycbor",
+      "line": 1,
+      "module": "tinycbor",
+      "name": "TC_LIB",
+      "reason": "prebuilt: no unit in the compile database",
+      "type": "CFE_LIB"
+     }
+    ],
+    "problems": [
+     {
+      "global": "CFE_PSP_BASE_MODULE_LIST",
+      "list": "CFE_PSP_MODULE_LIST",
+      "rows": 3,
+      "what": "platform start-up: a second list is dispatched and is not empty: its modules are not taken as platform entries"
+     }
+    ]
+   },
+   "consumer_loop_readings": {
+    "a_loop_does_not_index_the_key": {
+     "resource_dependency": 23,
+     "resource_dependency (consumer_retries)": 69
+    },
+    "every_loop_indexes_the_key": {
+     "required_candidate": 2
+    }
+   },
+   "events": 759,
+   "events_by_status": {
+    "off": 0,
+    "on": 22,
+    "some": 1,
+    "undecided": 12,
+    "ungated": 724
+   },
+   "extractor_bound_hits": {
+    "api_args_cut.guard_depth": 0,
+    "api_args_cut.max_alts": 1,
+    "api_args_cut.max_depth": 6,
+    "api_args_cut.max_nodes": 1,
+    "guard_depth": 133,
+    "max_alts": 4,
+    "max_depth": 96,
+    "max_nodes": 15
+   },
+   "relations": 504,
+   "relations_by_level": {
+    "association": 144,
+    "required_candidate": 2,
+    "resource_dependency": 280,
+    "unknown": 78
+   },
+   "relations_by_status": {
+    "on": 47,
+    "some": 2,
+    "undecided": 11,
+    "ungated": 444
+   },
+   "rows_without_key": 0,
+   "same_actor_rows": 211,
+   "seconds": {
+    "infer": 0.53,
+    "report": 0.1,
+    "resolve": 1.69
+   },
+   "unprovided": 87,
+   "unprovided_by_consumer_actor": {
+    "consumer_with_actor": {
+     "by_kind": {
+      "no_provider": 49,
+      "providers_without_actor": 26
+     },
+     "rows": 75
+    },
+    "consumer_without_actor": {
+     "by_kind": {
+      "no_provider": 2,
+      "providers_without_actor": 10
+     },
+     "rows": 12
+    }
+   },
+   "unprovided_by_kind": {
+    "no_provider": 51,
+    "providers_without_actor": 36
+   },
+   "unresolved_by_reason": {
+    "bound hit": 0,
+    "empty key": 3,
+    "external input": 2,
+    "no execution context": 19,
+    "parameter with unknown callers": 20,
+    "run-time value": 24,
+    "unsupported pattern": 33
+   },
+   "unresolved_keys": 101,
+   "variant_kind": "as built",
+   "what": "the mission table, the startup script and the module set as built"
+  },
+  "c1-bpxfer-pre-1df262a-tx/V1": {
+   "bound_hits": {
+    "max_alts": 0,
+    "max_depth": 0
+   },
+   "by_model_label": {
+    "not compared": {
+     "events": 713,
+     "relations": 490,
+     "relations_with_a_check_on_an_operation_not_compared": 86
+    },
+    "read, differs": {
+     "events": 32,
+     "relations": 0,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    },
+    "same": {
+     "events": 12,
+     "relations": 7,
+     "relations_with_a_check_on_an_operation_not_compared": 2
+    }
+   },
+   "by_resource_type": {
+    "cds": {
+     "entries_not_compared": null,
+     "events": 10,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 8
+     }
+    },
+    "es_app": {
+     "entries_not_compared": [
+      "CFE_ES_DeleteApp",
+      "CFE_ES_ExitApp",
+      "CFE_ES_GetAppID",
+      "CFE_ES_GetAppIDByName",
+      "CFE_ES_GetAppInfo",
+      "CFE_ES_GetModuleInfo",
+      "CFE_ES_ReloadApp",
+      "CFE_ES_RestartApp",
+      "CFE_ES_RunLoop",
+      "CFE_ES_WaitForSystemState",
+      "es_main_start"
+     ],
+     "events": 90,
+     "events_of_compared_entries": 10,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "association": 45,
+      "resource_dependency": 19,
+      "unknown": 34
+     }
+    },
+    "es_lib": {
+     "entries_not_compared": [
+      "CFE_ES_GetLibIDByName",
+      "CFE_ES_GetModuleInfo"
+     ],
+     "events": 4,
+     "events_of_compared_entries": 1,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "es_system_state": {
+     "entries_not_compared": null,
+     "events": 9,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 10,
+      "resource_dependency": 4
+     }
+    },
+    "osal_binsem": {
+     "entries_not_compared": null,
+     "events": 12,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "osal_countsem": {
+     "entries_not_compared": [
+      "OS_CountSemDelete"
+     ],
+     "events": 13,
+     "events_of_compared_entries": 11,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "association": 3,
+      "required_candidate": 1,
+      "resource_dependency": 3,
+      "unknown": 2
+     }
+    },
+    "osal_mutex": {
+     "entries_not_compared": null,
+     "events": 56,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "unknown": 11
+     }
+    },
+    "osal_queue": {
+     "entries_not_compared": null,
+     "events": 33,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "osal_task": {
+     "entries_not_compared": null,
+     "events": 35,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 5
+     }
+    },
+    "osal_timebase": {
+     "entries_not_compared": null,
+     "events": 11,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "resource_dependency": 4,
+      "unknown": 3
+     }
+    },
+    "osal_timer": {
+     "entries_not_compared": null,
+     "events": 6,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "sb_pipe": {
+     "entries_not_compared": null,
+     "events": 75,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {}
+    },
+    "sb_route": {
+     "entries_not_compared": null,
+     "events": 242,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 75,
+      "resource_dependency": 46,
+      "unknown": 3
+     }
+    },
+    "sb_service": {
+     "entries_not_compared": null,
+     "events": 119,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 179
+     }
+    },
+    "table": {
+     "entries_not_compared": [
+      "CFE_TBL_GetInfo",
+      "CFE_TBL_GetStatus",
+      "CFE_TBL_Update",
+      "CFE_TBL_Validate"
+     ],
+     "events": 28,
+     "events_of_compared_entries": 22,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "tbl_service": {
+     "entries_not_compared": null,
+     "events": 14,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 22
+     }
+    }
+   },
+   "configuration": {
+    "apps": 5,
+    "context_problems": [],
+    "core_object_table": {
+     "core_services": [
+      "CFE_ES",
+      "CFE_EVS",
+      "CFE_SB",
+      "CFE_TBL",
+      "CFE_TIME"
+     ],
+     "core_task_types": [
+      1,
+      2
+     ],
+     "global": "CFE_ES_ObjectTable",
+     "module": "es",
+     "rows": 30,
+     "rows_by_object_type": {
+      "0": 18,
+      "1": 5,
+      "4": 7
+     }
+    },
+    "core_services": 5,
+    "libraries": 1,
+    "not_analysed": [
+     {
+      "entry": "NULL",
+      "file": "tinycbor",
+      "line": 1,
+      "module": "tinycbor",
+      "name": "TC_LIB",
+      "reason": "prebuilt: no unit in the compile database",
+      "type": "CFE_LIB"
+     }
+    ],
+    "problems": [
+     {
+      "global": "CFE_PSP_BASE_MODULE_LIST",
+      "list": "CFE_PSP_MODULE_LIST",
+      "rows": 3,
+      "what": "platform start-up: a second list is dispatched and is not empty: its modules are not taken as platform entries"
+     }
+    ]
+   },
+   "consumer_loop_readings": {
+    "a_loop_does_not_index_the_key": {
+     "resource_dependency": 23,
+     "resource_dependency (consumer_retries)": 69
+    },
+    "every_loop_indexes_the_key": {
+     "required_candidate": 1
+    }
+   },
+   "events": 757,
+   "events_by_status": {
+    "off": 0,
+    "on": 21,
+    "some": 1,
+    "undecided": 12,
+    "ungated": 723
+   },
+   "extractor_bound_hits": {
+    "api_args_cut.guard_depth": 0,
+    "api_args_cut.max_alts": 1,
+    "api_args_cut.max_depth": 6,
+    "api_args_cut.max_nodes": 1,
+    "guard_depth": 133,
+    "max_alts": 4,
+    "max_depth": 96,
+    "max_nodes": 15
+   },
+   "relations": 497,
+   "relations_by_level": {
+    "association": 141,
+    "required_candidate": 1,
+    "resource_dependency": 277,
+    "unknown": 78
+   },
+   "relations_by_status": {
+    "on": 45,
+    "some": 2,
+    "undecided": 10,
+    "ungated": 440
+   },
+   "rows_without_key": 2,
+   "same_actor_rows": 211,
+   "seconds": {
+    "infer": 0.63,
+    "report": 0.09,
+    "resolve": 1.62
+   },
+   "unprovided": 87,
+   "unprovided_by_consumer_actor": {
+    "consumer_with_actor": {
+     "by_kind": {
+      "no_provider": 49,
+      "providers_without_actor": 26
+     },
+     "rows": 75
+    },
+    "consumer_without_actor": {
+     "by_kind": {
+      "no_provider": 2,
+      "providers_without_actor": 10
+     },
+     "rows": 12
+    }
+   },
+   "unprovided_by_kind": {
+    "no_provider": 51,
+    "providers_without_actor": 36
+   },
+   "unresolved_by_reason": {
+    "bound hit": 0,
+    "empty key": 3,
+    "external input": 2,
+    "no execution context": 19,
+    "parameter with unknown callers": 20,
+    "run-time value": 24,
+    "unsupported pattern": 33
+   },
+   "unresolved_keys": 101,
+   "variant_kind": "control",
+   "what": "control - the semaphore name of ONE channel (channel 0) emptied; channel 1 keeps BP1_tsem"
+  },
+  "c1-bpxfer-pre-1df262a-tx/V2": {
+   "bound_hits": {
+    "max_alts": 0,
+    "max_depth": 0
+   },
+   "by_model_label": {
+    "not compared": {
+     "events": 713,
+     "relations": 490,
+     "relations_with_a_check_on_an_operation_not_compared": 86
+    },
+    "read, differs": {
+     "events": 32,
+     "relations": 0,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    },
+    "same": {
+     "events": 12,
+     "relations": 3,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    }
+   },
+   "by_resource_type": {
+    "cds": {
+     "entries_not_compared": null,
+     "events": 10,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 8
+     }
+    },
+    "es_app": {
+     "entries_not_compared": [
+      "CFE_ES_DeleteApp",
+      "CFE_ES_ExitApp",
+      "CFE_ES_GetAppID",
+      "CFE_ES_GetAppIDByName",
+      "CFE_ES_GetAppInfo",
+      "CFE_ES_GetModuleInfo",
+      "CFE_ES_ReloadApp",
+      "CFE_ES_RestartApp",
+      "CFE_ES_RunLoop",
+      "CFE_ES_WaitForSystemState",
+      "es_main_start"
+     ],
+     "events": 90,
+     "events_of_compared_entries": 10,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "association": 45,
+      "resource_dependency": 19,
+      "unknown": 34
+     }
+    },
+    "es_lib": {
+     "entries_not_compared": [
+      "CFE_ES_GetLibIDByName",
+      "CFE_ES_GetModuleInfo"
+     ],
+     "events": 4,
+     "events_of_compared_entries": 1,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "es_system_state": {
+     "entries_not_compared": null,
+     "events": 9,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 10,
+      "resource_dependency": 4
+     }
+    },
+    "osal_binsem": {
+     "entries_not_compared": null,
+     "events": 12,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "osal_countsem": {
+     "entries_not_compared": [
+      "OS_CountSemDelete"
+     ],
+     "events": 13,
+     "events_of_compared_entries": 11,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 5
+     }
+    },
+    "osal_mutex": {
+     "entries_not_compared": null,
+     "events": 56,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "unknown": 11
+     }
+    },
+    "osal_queue": {
+     "entries_not_compared": null,
+     "events": 33,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "osal_task": {
+     "entries_not_compared": null,
+     "events": 35,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 5
+     }
+    },
+    "osal_timebase": {
+     "entries_not_compared": null,
+     "events": 11,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "resource_dependency": 4,
+      "unknown": 3
+     }
+    },
+    "osal_timer": {
+     "entries_not_compared": null,
+     "events": 6,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "sb_pipe": {
+     "entries_not_compared": null,
+     "events": 75,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {}
+    },
+    "sb_route": {
+     "entries_not_compared": null,
+     "events": 242,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 75,
+      "resource_dependency": 46,
+      "unknown": 3
+     }
+    },
+    "sb_service": {
+     "entries_not_compared": null,
+     "events": 119,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 179
+     }
+    },
+    "table": {
+     "entries_not_compared": [
+      "CFE_TBL_GetInfo",
+      "CFE_TBL_GetStatus",
+      "CFE_TBL_Update",
+      "CFE_TBL_Validate"
+     ],
+     "events": 28,
+     "events_of_compared_entries": 22,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "tbl_service": {
+     "entries_not_compared": null,
+     "events": 14,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 22
+     }
+    }
+   },
+   "configuration": {
+    "apps": 5,
+    "context_problems": [],
+    "core_object_table": {
+     "core_services": [
+      "CFE_ES",
+      "CFE_EVS",
+      "CFE_SB",
+      "CFE_TBL",
+      "CFE_TIME"
+     ],
+     "core_task_types": [
+      1,
+      2
+     ],
+     "global": "CFE_ES_ObjectTable",
+     "module": "es",
+     "rows": 30,
+     "rows_by_object_type": {
+      "0": 18,
+      "1": 5,
+      "4": 7
+     }
+    },
+    "core_services": 5,
+    "libraries": 1,
+    "not_analysed": [
+     {
+      "entry": "NULL",
+      "file": "tinycbor",
+      "line": 1,
+      "module": "tinycbor",
+      "name": "TC_LIB",
+      "reason": "prebuilt: no unit in the compile database",
+      "type": "CFE_LIB"
+     }
+    ],
+    "problems": [
+     {
+      "global": "CFE_PSP_BASE_MODULE_LIST",
+      "list": "CFE_PSP_MODULE_LIST",
+      "rows": 3,
+      "what": "platform start-up: a second list is dispatched and is not empty: its modules are not taken as platform entries"
+     }
+    ]
+   },
+   "consumer_loop_readings": {
+    "a_loop_does_not_index_the_key": {
+     "resource_dependency": 23,
+     "resource_dependency (consumer_retries)": 69
+    }
+   },
+   "events": 757,
+   "events_by_status": {
+    "off": 2,
+    "on": 20,
+    "some": 1,
+    "undecided": 12,
+    "ungated": 722
+   },
+   "extractor_bound_hits": {
+    "api_args_cut.guard_depth": 0,
+    "api_args_cut.max_alts": 1,
+    "api_args_cut.max_depth": 6,
+    "api_args_cut.max_nodes": 1,
+    "guard_depth": 133,
+    "max_alts": 4,
+    "max_depth": 96,
+    "max_nodes": 15
+   },
+   "relations": 493,
+   "relations_by_level": {
+    "association": 138,
+    "resource_dependency": 274,
+    "unknown": 81
+   },
+   "relations_by_status": {
+    "off": 3,
+    "on": 43,
+    "some": 2,
+    "undecided": 9,
+    "ungated": 436
+   },
+   "rows_without_key": 4,
+   "same_actor_rows": 211,
+   "seconds": {
+    "infer": 0.46,
+    "report": 0.11,
+    "resolve": 1.15
+   },
+   "unprovided": 87,
+   "unprovided_by_consumer_actor": {
+    "consumer_with_actor": {
+     "by_kind": {
+      "no_provider": 49,
+      "providers_without_actor": 26
+     },
+     "rows": 75
+    },
+    "consumer_without_actor": {
+     "by_kind": {
+      "no_provider": 2,
+      "providers_without_actor": 10
+     },
+     "rows": 12
+    }
+   },
+   "unprovided_by_kind": {
+    "no_provider": 51,
+    "providers_without_actor": 36
+   },
+   "unresolved_by_reason": {
+    "bound hit": 0,
+    "empty key": 5,
+    "external input": 2,
+    "no execution context": 19,
+    "parameter with unknown callers": 20,
+    "run-time value": 24,
+    "unsupported pattern": 33
+   },
+   "unresolved_keys": 103,
+   "variant_kind": "control",
+   "what": "control - the semaphore names of both channels emptied"
+  },
+  "c1-bpxfer-pre-1df262a-tx/V3": {
+   "bound_hits": {
+    "max_alts": 0,
+    "max_depth": 0
+   },
+   "by_model_label": {
+    "not compared": {
+     "events": 713,
+     "relations": 490,
+     "relations_with_a_check_on_an_operation_not_compared": 86
+    },
+    "read, differs": {
+     "events": 32,
+     "relations": 0,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    },
+    "same": {
+     "events": 14,
+     "relations": 7,
+     "relations_with_a_check_on_an_operation_not_compared": 2
+    }
+   },
+   "by_resource_type": {
+    "cds": {
+     "entries_not_compared": null,
+     "events": 10,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 8
+     }
+    },
+    "es_app": {
+     "entries_not_compared": [
+      "CFE_ES_DeleteApp",
+      "CFE_ES_ExitApp",
+      "CFE_ES_GetAppID",
+      "CFE_ES_GetAppIDByName",
+      "CFE_ES_GetAppInfo",
+      "CFE_ES_GetModuleInfo",
+      "CFE_ES_ReloadApp",
+      "CFE_ES_RestartApp",
+      "CFE_ES_RunLoop",
+      "CFE_ES_WaitForSystemState",
+      "es_main_start"
+     ],
+     "events": 90,
+     "events_of_compared_entries": 10,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "association": 45,
+      "resource_dependency": 19,
+      "unknown": 34
+     }
+    },
+    "es_lib": {
+     "entries_not_compared": [
+      "CFE_ES_GetLibIDByName",
+      "CFE_ES_GetModuleInfo"
+     ],
+     "events": 4,
+     "events_of_compared_entries": 1,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "es_system_state": {
+     "entries_not_compared": null,
+     "events": 9,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 10,
+      "resource_dependency": 4
+     }
+    },
+    "osal_binsem": {
+     "entries_not_compared": null,
+     "events": 12,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "osal_countsem": {
+     "entries_not_compared": [
+      "OS_CountSemDelete"
+     ],
+     "events": 15,
+     "events_of_compared_entries": 13,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "association": 3,
+      "required_candidate": 1,
+      "resource_dependency": 3,
+      "unknown": 2
+     }
+    },
+    "osal_mutex": {
+     "entries_not_compared": null,
+     "events": 56,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "unknown": 11
+     }
+    },
+    "osal_queue": {
+     "entries_not_compared": null,
+     "events": 33,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "osal_task": {
+     "entries_not_compared": null,
+     "events": 35,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 5
+     }
+    },
+    "osal_timebase": {
+     "entries_not_compared": null,
+     "events": 11,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "resource_dependency": 4,
+      "unknown": 3
+     }
+    },
+    "osal_timer": {
+     "entries_not_compared": null,
+     "events": 6,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "sb_pipe": {
+     "entries_not_compared": null,
+     "events": 75,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {}
+    },
+    "sb_route": {
+     "entries_not_compared": null,
+     "events": 242,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 75,
+      "resource_dependency": 46,
+      "unknown": 3
+     }
+    },
+    "sb_service": {
+     "entries_not_compared": null,
+     "events": 119,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 179
+     }
+    },
+    "table": {
+     "entries_not_compared": [
+      "CFE_TBL_GetInfo",
+      "CFE_TBL_GetStatus",
+      "CFE_TBL_Update",
+      "CFE_TBL_Validate"
+     ],
+     "events": 28,
+     "events_of_compared_entries": 22,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "tbl_service": {
+     "entries_not_compared": null,
+     "events": 14,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 22
+     }
+    }
+   },
+   "configuration": {
+    "apps": 5,
+    "context_problems": [],
+    "core_object_table": {
+     "core_services": [
+      "CFE_ES",
+      "CFE_EVS",
+      "CFE_SB",
+      "CFE_TBL",
+      "CFE_TIME"
+     ],
+     "core_task_types": [
+      1,
+      2
+     ],
+     "global": "CFE_ES_ObjectTable",
+     "module": "es",
+     "rows": 30,
+     "rows_by_object_type": {
+      "0": 18,
+      "1": 5,
+      "4": 7
+     }
+    },
+    "core_services": 5,
+    "libraries": 1,
+    "not_analysed": [
+     {
+      "entry": "NULL",
+      "file": "tinycbor",
+      "line": 1,
+      "module": "tinycbor",
+      "name": "TC_LIB",
+      "reason": "prebuilt: no unit in the compile database",
+      "type": "CFE_LIB"
+     }
+    ],
+    "problems": [
+     {
+      "global": "CFE_PSP_BASE_MODULE_LIST",
+      "list": "CFE_PSP_MODULE_LIST",
+      "rows": 3,
+      "what": "platform start-up: a second list is dispatched and is not empty: its modules are not taken as platform entries"
+     }
+    ]
+   },
+   "consumer_loop_readings": {
+    "a_loop_does_not_index_the_key": {
+     "resource_dependency": 23,
+     "resource_dependency (consumer_retries)": 69
+    },
+    "every_loop_indexes_the_key": {
+     "required_candidate": 1
+    }
+   },
+   "events": 759,
+   "events_by_status": {
+    "off": 0,
+    "on": 22,
+    "some": 1,
+    "undecided": 12,
+    "ungated": 724
+   },
+   "extractor_bound_hits": {
+    "api_args_cut.guard_depth": 0,
+    "api_args_cut.max_alts": 1,
+    "api_args_cut.max_depth": 6,
+    "api_args_cut.max_nodes": 1,
+    "guard_depth": 133,
+    "max_alts": 4,
+    "max_depth": 96,
+    "max_nodes": 15
+   },
+   "relations": 497,
+   "relations_by_level": {
+    "association": 141,
+    "required_candidate": 1,
+    "resource_dependency": 277,
+    "unknown": 78
+   },
+   "relations_by_status": {
+    "on": 45,
+    "some": 2,
+    "undecided": 10,
+    "ungated": 440
+   },
+   "rows_without_key": 0,
+   "same_actor_rows": 211,
+   "seconds": {
+    "infer": 0.47,
+    "report": 0.11,
+    "resolve": 1.27
+   },
+   "unprovided": 90,
+   "unprovided_by_consumer_actor": {
+    "consumer_with_actor": {
+     "by_kind": {
+      "no_provider": 52,
+      "providers_without_actor": 26
+     },
+     "rows": 78
+    },
+    "consumer_without_actor": {
+     "by_kind": {
+      "no_provider": 2,
+      "providers_without_actor": 10
+     },
+     "rows": 12
+    }
+   },
+   "unprovided_by_kind": {
+    "no_provider": 54,
+    "providers_without_actor": 36
+   },
+   "unresolved_by_reason": {
+    "bound hit": 0,
+    "empty key": 3,
+    "external input": 2,
+    "no execution context": 19,
+    "parameter with unknown callers": 20,
+    "run-time value": 24,
+    "unsupported pattern": 33
+   },
+   "unresolved_keys": 101,
+   "variant_kind": "control",
+   "what": "control - the semaphore name of channel 0 changed to the control string no_provider_name; channel 1 keeps BP1_tsem"
+  },
+  "c1-bpxfer-pre-1df262a-tx/V4a": {
+   "bound_hits": {
+    "max_alts": 0,
+    "max_depth": 0
+   },
+   "by_model_label": {
+    "not compared": {
+     "events": 700,
+     "relations": 427,
+     "relations_with_a_check_on_an_operation_not_compared": 74
+    },
+    "read, differs": {
+     "events": 31,
+     "relations": 4,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    },
+    "same": {
+     "events": 14,
+     "relations": 0,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    }
+   },
+   "by_resource_type": {
+    "cds": {
+     "entries_not_compared": null,
+     "events": 10,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 8
+     }
+    },
+    "es_app": {
+     "entries_not_compared": [
+      "CFE_ES_DeleteApp",
+      "CFE_ES_ExitApp",
+      "CFE_ES_GetAppID",
+      "CFE_ES_GetAppIDByName",
+      "CFE_ES_GetAppInfo",
+      "CFE_ES_GetModuleInfo",
+      "CFE_ES_ReloadApp",
+      "CFE_ES_RestartApp",
+      "CFE_ES_RunLoop",
+      "CFE_ES_WaitForSystemState",
+      "es_main_start"
+     ],
+     "events": 88,
+     "events_of_compared_entries": 9,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "association": 41,
+      "resource_dependency": 17,
+      "unknown": 35
+     }
+    },
+    "es_lib": {
+     "entries_not_compared": [
+      "CFE_ES_GetLibIDByName",
+      "CFE_ES_GetModuleInfo"
+     ],
+     "events": 4,
+     "events_of_compared_entries": 1,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "es_system_state": {
+     "entries_not_compared": null,
+     "events": 9,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 10,
+      "resource_dependency": 4
+     }
+    },
+    "osal_binsem": {
+     "entries_not_compared": null,
+     "events": 12,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "osal_countsem": {
+     "entries_not_compared": [
+      "OS_CountSemDelete"
+     ],
+     "events": 15,
+     "events_of_compared_entries": 13,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "osal_mutex": {
+     "entries_not_compared": null,
+     "events": 56,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "unknown": 11
+     }
+    },
+    "osal_queue": {
+     "entries_not_compared": null,
+     "events": 29,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "osal_task": {
+     "entries_not_compared": null,
+     "events": 34,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 5
+     }
+    },
+    "osal_timebase": {
+     "entries_not_compared": null,
+     "events": 11,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "resource_dependency": 4,
+      "unknown": 3
+     }
+    },
+    "osal_timer": {
+     "entries_not_compared": null,
+     "events": 6,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "sb_pipe": {
+     "entries_not_compared": null,
+     "events": 68,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {}
+    },
+    "sb_route": {
+     "entries_not_compared": null,
+     "events": 242,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 59,
+      "resource_dependency": 40,
+      "unknown": 7
+     }
+    },
+    "sb_service": {
+     "entries_not_compared": null,
+     "events": 119,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 145
+     }
+    },
+    "table": {
+     "entries_not_compared": [
+      "CFE_TBL_GetInfo",
+      "CFE_TBL_GetStatus",
+      "CFE_TBL_Update",
+      "CFE_TBL_Validate"
+     ],
+     "events": 28,
+     "events_of_compared_entries": 22,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "unknown": 6
+     }
+    },
+    "tbl_service": {
+     "entries_not_compared": null,
+     "events": 14,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 16
+     }
+    }
+   },
+   "configuration": {
+    "apps": 4,
+    "context_problems": [],
+    "core_object_table": {
+     "core_services": [
+      "CFE_ES",
+      "CFE_EVS",
+      "CFE_SB",
+      "CFE_TBL",
+      "CFE_TIME"
+     ],
+     "core_task_types": [
+      1,
+      2
+     ],
+     "global": "CFE_ES_ObjectTable",
+     "module": "es",
+     "rows": 30,
+     "rows_by_object_type": {
+      "0": 18,
+      "1": 5,
+      "4": 7
+     }
+    },
+    "core_services": 5,
+    "libraries": 1,
+    "not_analysed": [
+     {
+      "entry": "NULL",
+      "file": "tinycbor",
+      "line": 1,
+      "module": "tinycbor",
+      "name": "TC_LIB",
+      "reason": "prebuilt: no unit in the compile database",
+      "type": "CFE_LIB"
+     }
+    ],
+    "problems": [
+     {
+      "global": "CFE_PSP_BASE_MODULE_LIST",
+      "list": "CFE_PSP_MODULE_LIST",
+      "rows": 3,
+      "what": "platform start-up: a second list is dispatched and is not empty: its modules are not taken as platform entries"
+     }
+    ]
+   },
+   "consumer_loop_readings": {
+    "a_loop_does_not_index_the_key": {
+     "resource_dependency": 20,
+     "resource_dependency (consumer_retries)": 54
+    }
+   },
+   "events": 745,
+   "events_by_status": {
+    "off": 0,
+    "on": 22,
+    "some": 1,
+    "undecided": 10,
+    "ungated": 712
+   },
+   "extractor_bound_hits": {
+    "api_args_cut.guard_depth": 0,
+    "api_args_cut.max_alts": 1,
+    "api_args_cut.max_depth": 6,
+    "api_args_cut.max_nodes": 1,
+    "guard_depth": 133,
+    "max_alts": 4,
+    "max_depth": 96,
+    "max_nodes": 15
+   },
+   "relations": 431,
+   "relations_by_level": {
+    "association": 118,
+    "resource_dependency": 226,
+    "unknown": 87
+   },
+   "relations_by_status": {
+    "on": 39,
+    "some": 2,
+    "undecided": 1,
+    "ungated": 389
+   },
+   "rows_without_key": 0,
+   "same_actor_rows": 171,
+   "seconds": {
+    "infer": 0.51,
+    "report": 0.1,
+    "resolve": 1.2
+   },
+   "unprovided": 121,
+   "unprovided_by_consumer_actor": {
+    "consumer_with_actor": {
+     "by_kind": {
+      "no_provider": 41,
+      "providers_without_actor": 31
+     },
+     "rows": 72
+    },
+    "consumer_without_actor": {
+     "by_kind": {
+      "no_provider": 12,
+      "providers_without_actor": 37
+     },
+     "rows": 49
+    }
+   },
+   "unprovided_by_kind": {
+    "no_provider": 53,
+    "providers_without_actor": 68
+   },
+   "unresolved_by_reason": {
+    "bound hit": 0,
+    "empty key": 3,
+    "external input": 2,
+    "no execution context": 24,
+    "parameter with unknown callers": 20,
+    "run-time value": 24,
+    "unsupported pattern": 45
+   },
+   "unresolved_keys": 118,
+   "variant_kind": "control",
+   "what": "control - provider application absent from the startup script: the entry of application BP removed, module bp still in the module set (its code is analysed but nothing starts it)"
+  },
+  "c1-bpxfer-pre-1df262a-tx/V4b": {
+   "bound_hits": {
+    "max_alts": 0,
+    "max_depth": 0
+   },
+   "by_model_label": {
+    "not compared": {
+     "events": 618,
+     "relations": 422,
+     "relations_with_a_check_on_an_operation_not_compared": 74
+    },
+    "read, differs": {
+     "events": 26,
+     "relations": 0,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    },
+    "same": {
+     "events": 8,
+     "relations": 0,
+     "relations_with_a_check_on_an_operation_not_compared": 0
+    }
+   },
+   "by_resource_type": {
+    "cds": {
+     "entries_not_compared": null,
+     "events": 9,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 8
+     }
+    },
+    "es_app": {
+     "entries_not_compared": [
+      "CFE_ES_DeleteApp",
+      "CFE_ES_ExitApp",
+      "CFE_ES_GetAppID",
+      "CFE_ES_GetAppIDByName",
+      "CFE_ES_GetAppInfo",
+      "CFE_ES_GetModuleInfo",
+      "CFE_ES_ReloadApp",
+      "CFE_ES_RestartApp",
+      "CFE_ES_RunLoop",
+      "CFE_ES_WaitForSystemState",
+      "es_main_start"
+     ],
+     "events": 85,
+     "events_of_compared_entries": 9,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "association": 41,
+      "resource_dependency": 17,
+      "unknown": 34
+     }
+    },
+    "es_lib": {
+     "entries_not_compared": [
+      "CFE_ES_GetLibIDByName",
+      "CFE_ES_GetModuleInfo"
+     ],
+     "events": 4,
+     "events_of_compared_entries": 1,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "es_system_state": {
+     "entries_not_compared": null,
+     "events": 9,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 10,
+      "resource_dependency": 4
+     }
+    },
+    "osal_binsem": {
+     "entries_not_compared": null,
+     "events": 12,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "osal_countsem": {
+     "entries_not_compared": [
+      "OS_CountSemDelete"
+     ],
+     "events": 9,
+     "events_of_compared_entries": 7,
+     "model_type_vs_this_build": "same",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "osal_mutex": {
+     "entries_not_compared": null,
+     "events": 56,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "unknown": 11
+     }
+    },
+    "osal_queue": {
+     "entries_not_compared": null,
+     "events": 20,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 3
+     }
+    },
+    "osal_task": {
+     "entries_not_compared": null,
+     "events": 32,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 5
+     }
+    },
+    "osal_timebase": {
+     "entries_not_compared": null,
+     "events": 11,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 4,
+      "resource_dependency": 4,
+      "unknown": 3
+     }
+    },
+    "osal_timer": {
+     "entries_not_compared": null,
+     "events": 6,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "sb_pipe": {
+     "entries_not_compared": null,
+     "events": 49,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {}
+    },
+    "sb_route": {
+     "entries_not_compared": null,
+     "events": 218,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "association": 59,
+      "resource_dependency": 40,
+      "unknown": 3
+     }
+    },
+    "sb_service": {
+     "entries_not_compared": null,
+     "events": 100,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 145
+     }
+    },
+    "table": {
+     "entries_not_compared": [
+      "CFE_TBL_GetStatus",
+      "CFE_TBL_Update",
+      "CFE_TBL_Validate"
+     ],
+     "events": 21,
+     "events_of_compared_entries": 17,
+     "model_type_vs_this_build": "read, differs",
+     "relations_by_level": {
+      "unknown": 2
+     }
+    },
+    "tbl_service": {
+     "entries_not_compared": null,
+     "events": 11,
+     "events_of_compared_entries": 0,
+     "model_type_vs_this_build": "not compared",
+     "relations_by_level": {
+      "resource_dependency": 16
+     }
+    }
+   },
+   "configuration": {
+    "apps": 4,
+    "context_problems": [],
+    "core_object_table": {
+     "core_services": [
+      "CFE_ES",
+      "CFE_EVS",
+      "CFE_SB",
+      "CFE_TBL",
+      "CFE_TIME"
+     ],
+     "core_task_types": [
+      1,
+      2
+     ],
+     "global": "CFE_ES_ObjectTable",
+     "module": "es",
+     "rows": 30,
+     "rows_by_object_type": {
+      "0": 18,
+      "1": 5,
+      "4": 7
+     }
+    },
+    "core_services": 5,
+    "libraries": 1,
+    "not_analysed": [
+     {
+      "entry": "NULL",
+      "file": "tinycbor",
+      "line": 1,
+      "module": "tinycbor",
+      "name": "TC_LIB",
+      "reason": "prebuilt: no unit in the compile database",
+      "type": "CFE_LIB"
+     }
+    ],
+    "problems": [
+     {
+      "detail": "no module named 'bp' in modules.json",
+      "line": 7,
+      "name": "BP",
+      "what": "startup entry without module"
+     },
+     {
+      "global": "CFE_PSP_BASE_MODULE_LIST",
+      "list": "CFE_PSP_MODULE_LIST",
+      "rows": 3,
+      "what": "platform start-up: a second list is dispatched and is not empty: its modules are not taken as platform entries"
+     }
+    ]
+   },
+   "consumer_loop_readings": {
+    "a_loop_does_not_index_the_key": {
+     "resource_dependency": 20,
+     "resource_dependency (consumer_retries)": 54
+    }
+   },
+   "events": 652,
+   "events_by_status": {
+    "off": 0,
+    "on": 22,
+    "some": 1,
+    "undecided": 0,
+    "ungated": 629
+   },
+   "extractor_bound_hits": {
+    "api_args_cut.guard_depth": 0,
+    "api_args_cut.max_alts": 1,
+    "api_args_cut.max_depth": 6,
+    "api_args_cut.max_nodes": 1,
+    "guard_depth": 120,
+    "max_alts": 4,
+    "max_depth": 96,
+    "max_nodes": 15
+   },
+   "relations": 422,
+   "relations_by_level": {
+    "association": 118,
+    "resource_dependency": 226,
+    "unknown": 78
+   },
+   "relations_by_status": {
+    "on": 39,
+    "some": 2,
+    "ungated": 381
+   },
+   "rows_without_key": 0,
+   "same_actor_rows": 171,
+   "seconds": {
+    "infer": 0.44,
+    "report": 0.09,
+    "resolve": 1.21
+   },
+   "unprovided": 88,
+   "unprovided_by_consumer_actor": {
+    "consumer_with_actor": {
+     "by_kind": {
+      "no_provider": 48,
+      "providers_without_actor": 24
+     },
+     "rows": 72
+    },
+    "consumer_without_actor": {
+     "by_kind": {
+      "no_provider": 2,
+      "providers_without_actor": 14
+     },
+     "rows": 16
+    }
+   },
+   "unprovided_by_kind": {
+    "no_provider": 50,
+    "providers_without_actor": 38
+   },
+   "unresolved_by_reason": {
+    "bound hit": 0,
+    "empty key": 3,
+    "external input": 2,
+    "no execution context": 19,
+    "parameter with unknown callers": 20,
+    "run-time value": 24,
+    "unsupported pattern": 31
+   },
+   "unresolved_keys": 99,
+   "variant_kind": "control",
+   "what": "control - provider module absent: module bp left out of the module set, the startup script unchanged (its entry of BP then names a module that is not there)"
+  }
+ }
+}

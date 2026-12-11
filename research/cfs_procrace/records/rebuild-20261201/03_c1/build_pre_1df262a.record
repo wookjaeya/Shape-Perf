@@ -1,0 +1,46 @@
+# build_one.sh pre 1df262a 2026-12-01T05:01:34Z user=root gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+env CFS_APP_PATH=/home/user/work/procrace/c1_build/pre/src CMAKE_EXPORT_COMPILE_COMMANDS=ON CFLAGS=-Wno-error=restrict
+cmake rc=0
+make rc=0
+warnings: 1 (of which -Wrestrict: 1)
+mission cache CMAKE_BUILD_TYPE:STRING=Release
+mission cache CMAKE_C_FLAGS:STRING=-Wno-error=restrict
+arch cache CMAKE_BUILD_TYPE:STRING=Release
+arch cache CMAKE_C_FLAGS:STRING=-Wno-error=restrict
+build/native/default/compile_commands.json 57d406fd5d05fd2b03570db58644ac93b8490f9eb1cfcc0ab789f69946890b78
+build/compile_commands.json 1a32cb5322ba1851a224b847d2df54b1721b28c6f60adc023a3679e554fd4da1
+build/src/cfe_module_version_table.c c9f3362c6d22221a0c008a351c3970e24518c3eeb22153ac97298090cf07e4ab
+exe/tx/core-tx 894c69c02955c00942928572a015b953da688e19aeff5c4550ac704116954c75
+exe/rx/core-rx 79106347eaabe089fc7fb2654eeca3fbbdad370129c87d534fce0ee953639067
+exe/tx/cf/bp.so 334b073b63dee85e1e16ed7d51594aaef7638ba909045a0926c1ae61ef94c75b
+exe/tx/cf/bplib.so 1766ee36c5c16afd26bf7071fc17bf74f48fbcb4ca096c714ebbf16de85d9214
+exe/tx/cf/cf.so 1d27f27f2554dfed7c823e102dc4f807ffcf22e455d013e6bce6d092f67b0dee
+exe/tx/cf/cfe_assert.so 5dde55b0514c94f51c88e9886805f14b5f6b2dd1adee89b1388a71fe2224938e
+exe/tx/cf/ci_lab.so f878c43e080e845eb8fc69be07db2e59993cddbc0ea05adf1d153176598834c7
+exe/tx/cf/sch_lab.so 7097d3d8fcce06a6f52785d15b17ad14fb73bdd226b98cbadd72b82439ca6992
+exe/tx/cf/tinycbor.so d5a45125af3bf53d906dda59974b77f952f7d1e54051d0bbcf96b618cbe58954
+exe/tx/cf/to_lab.so 395e1ca4f9b96f819b53da170b4b195afcbe93e203bf502b7c4ff9743eed8362
+exe/rx/cf/bp.so 334b073b63dee85e1e16ed7d51594aaef7638ba909045a0926c1ae61ef94c75b
+exe/rx/cf/bplib.so 1766ee36c5c16afd26bf7071fc17bf74f48fbcb4ca096c714ebbf16de85d9214
+exe/rx/cf/cf.so 1d27f27f2554dfed7c823e102dc4f807ffcf22e455d013e6bce6d092f67b0dee
+exe/rx/cf/cfe_assert.so 5dde55b0514c94f51c88e9886805f14b5f6b2dd1adee89b1388a71fe2224938e
+exe/rx/cf/ci_lab.so f878c43e080e845eb8fc69be07db2e59993cddbc0ea05adf1d153176598834c7
+exe/rx/cf/sch_lab.so 7097d3d8fcce06a6f52785d15b17ad14fb73bdd226b98cbadd72b82439ca6992
+exe/rx/cf/tinycbor.so d5a45125af3bf53d906dda59974b77f952f7d1e54051d0bbcf96b618cbe58954
+exe/rx/cf/to_lab.so 395e1ca4f9b96f819b53da170b4b195afcbe93e203bf502b7c4ff9743eed8362
+exe/tx/cf/bp_flowtable.tbl 480a5eba1be068e395e02101ca29516003ec39ded970b44dc4f84b966fd2c062
+exe/tx/cf/cf_def_config.tbl 455d265e875c1cc332471214c466f4fdfa7717972ee99b6d7308c9eacebcaf0c
+exe/tx/cf/sch_lab_table.tbl 7bd23e94a103583c894e9c1d7427907b0717ffd69774d007e6e7048fa11216f5
+exe/tx/cf/to_lab_sub.tbl 507843c2c918ccdd0177ed6a27e474e2f5cd1a5cc4e9a811129e24c3c92babb1
+exe/rx/cf/bp_flowtable.tbl e2dc66cf75712851022d0577bd16660000ea03e5302d339a985d40dec665ac95
+exe/rx/cf/cf_def_config.tbl b16ae225de620da35fe9b30261f00cdfa8623ef564846b9431c5a588b6544aed
+exe/rx/cf/sch_lab_table.tbl 7bd23e94a103583c894e9c1d7427907b0717ffd69774d007e6e7048fa11216f5
+exe/rx/cf/to_lab_sub.tbl 507843c2c918ccdd0177ed6a27e474e2f5cd1a5cc4e9a811129e24c3c92babb1
+exe/tx/cf/cfe_es_startup.scr 8ddb9359fd2e897b57b1c9c9f0b92f4d8efe36a8b5b290aafef62805657ba0ef
+exe/rx/cf/cfe_es_startup.scr 8ddb9359fd2e897b57b1c9c9f0b92f4d8efe36a8b5b290aafef62805657ba0ef
+exe/host/cfe_ts_crc 6aa3cf7ac50cd466443aedbf3df012237637591c84e90e5e0c1021375f3d7bcf
+exe/host/cmdUtil c7760cd0215fb081f26a06d2d74a8bc8573e3aba4cd01814f1123508dbf1257d
+exe/host/elf2cfetbl 83a99621614338bdb41c901bc4d82888411bdd245eb12300b50f57cc9613ff9b
+{ "BUILDDATE", "202612010501" },
+{ "BUILDHOST", "vm" },
+{ "BUILDUSER", "root" },

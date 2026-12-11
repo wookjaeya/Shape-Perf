@@ -1,0 +1,3 @@
+name_check.sh sha256 2ed1b2f4b9e88b7c7616d57bda0cc8036cef173698a3b0b4ff17099cdd8b8519 (outside the repository: /home/user/work/lead-tools/name_check.sh)
+self-test: 23 ok, 0 failed (case names not copied: they spell the names)
+name_check rev . 3c7391a fb2c6c5 rc=0

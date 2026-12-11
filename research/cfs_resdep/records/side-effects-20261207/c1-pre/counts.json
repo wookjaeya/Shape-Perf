@@ -1,0 +1,809 @@
+{
+ "activity": {
+  "events_by_status": {
+   "on": 22,
+   "some": 1,
+   "undecided": 12,
+   "ungated": 724
+  },
+  "events_with_rows_without_key": 0,
+  "gated_events_by_counted_rule": {
+   "(no counted rule)": {
+    "on": 12
+   },
+   "(one or more counted rules)": {
+    "on": 10,
+    "some": 1,
+    "undecided": 12
+   },
+   "copies_of_configuration_values_read": {
+    "on": 10,
+    "some": 1,
+    "undecided": 12
+   },
+   "copy_guards_on_call_results_assumed": {
+    "on": 10,
+    "some": 1
+   },
+   "initial_zero_sources_dropped": {
+    "on": 10
+   },
+   "initial_zero_sources_kept": {
+    "some": 1,
+    "undecided": 12
+   }
+  },
+  "guards": {
+   "bound_hits": {
+    "max_alts": 0,
+    "max_rows": 0
+   },
+   "callers": {
+    "bound_hits": {
+     "caller_guard_depth": 50
+    },
+    "configuration_guards_by_verdict": {
+     "fails": 0,
+     "holds": 0,
+     "some": 6,
+     "undecided": 2
+    },
+    "effects_below_caller_guard_depth": 64,
+    "effects_in_entry_functions": 25,
+    "effects_with_caller_guards": 10,
+    "effects_with_caller_paths_not_followed": 279,
+    "effects_with_unevaluated_guard_on_some_caller_path": 38,
+    "effects_without_known_callers_by_reason": {
+     "no call site of the function in its module": 20,
+     "the function is called from another module": 32,
+     "the function is called through a pointer": 85
+    },
+    "events_below_caller_guard_depth": 105,
+    "events_changed": {},
+    "events_in_entry_functions": 39,
+    "events_with_caller_guards": 14,
+    "events_with_caller_paths_not_followed": 326,
+    "events_with_unevaluated_guard_on_some_caller_path": 63,
+    "events_without_known_callers_by_reason": {
+     "no call site of the function in its module": 20,
+     "the function is called from another module": 32,
+     "the function is called through a pointer": 95
+    },
+    "functions_that_are_entry_functions": 5,
+    "functions_without_known_callers_by_reason": {
+     "no call site of the function in its module": 15,
+     "the function is called from another module": 18,
+     "the function is called through a pointer": 25
+    },
+    "guards_by_kind": {
+     "configuration": 8,
+     "not evaluated": 52,
+     "run-time": 976
+    },
+    "recursive_call_chains": 0
+   },
+   "calls_with_guard_cut_by_guard_depth": 41,
+   "calls_with_guards": 246,
+   "configuration_guards_by_verdict": {
+    "fails": 0,
+    "holds": 1,
+    "some": 2,
+    "undecided": 2
+   },
+   "correlation": {
+    "alternatives_decided_by_rows": 20,
+    "alternatives_not_reproduced": 0,
+    "calls_with_common_variable": 4,
+    "effects_not_correlated_by_reason": {
+     "no index variable is common to the key and a configuration guard": 2,
+     "the guarded value is not tied to the row of the key": 2,
+     "the key is not read through a variable index": 5
+    },
+    "effects_pinned": 4,
+    "effects_with_common_variable": 4,
+    "effects_with_rows_without_key": 0,
+    "events_not_correlated_by_reason": {
+     "no index variable is common to the key and a configuration guard": 6,
+     "the guarded value is not tied to the row of the key": 2,
+     "the key is not read through a variable index": 5
+    },
+    "rows_evaluated": 72
+   },
+   "events_by_counted_rule": {
+    "copies_of_configuration_values_read": 23,
+    "copy_guards_on_call_results_assumed": 11,
+    "initial_zero_sources_dropped": 10,
+    "initial_zero_sources_kept": 13
+   },
+   "events_by_status": {
+    "off": 0,
+    "on": 22,
+    "some": 1,
+    "undecided": 12,
+    "ungated": 724
+   },
+   "guards": 666,
+   "guards_by_kind": {
+    "configuration": 5,
+    "not evaluated": 6,
+    "run-time": 655
+   },
+   "guards_cut_by_guard_depth": 49,
+   "not_evaluated_guards_by_reason": {
+    "bound hit: extractor guard_depth": 2,
+    "unsupported pattern: pointer without a recorded writer": 2,
+    "value not evaluated: an address is compared": 2
+   },
+   "undecided_by_reason": {
+    "configuration value not read: unsupported pattern: table of : constant used as a handle": 2
+   },
+   "unpinned_guard_reads": {
+    "guard_weak_sources_dropped": 3,
+    "initial_zero_sources_dropped": 0,
+    "initial_zero_sources_kept": 10
+   }
+  },
+  "on_relations": {
+   "both_sides_on": 0,
+   "one_side_on_no_provider_event": 0,
+   "one_side_on_other_without_configuration_guards": 47,
+   "total": 47
+  },
+  "relations_by_deciding_module": {
+   "on": {
+    "cf": 4,
+    "sch_lab": 43
+   },
+   "some": {
+    "sch_lab": 2
+   },
+   "undecided": {
+    "bp": 11
+   }
+  },
+  "relations_by_side_status": [
+   {
+    "consumer": "ungated",
+    "provider": "ungated",
+    "relations": 366,
+    "status": "ungated"
+   },
+   {
+    "consumer": "ungated",
+    "provider": "(no event)",
+    "relations": 78,
+    "status": "ungated"
+   },
+   {
+    "consumer": "on",
+    "provider": "ungated",
+    "relations": 28,
+    "status": "on"
+   },
+   {
+    "consumer": "ungated",
+    "provider": "on",
+    "relations": 19,
+    "status": "on"
+   },
+   {
+    "consumer": "undecided",
+    "provider": "ungated",
+    "relations": 5,
+    "status": "undecided"
+   },
+   {
+    "consumer": "ungated",
+    "provider": "undecided",
+    "relations": 4,
+    "status": "undecided"
+   },
+   {
+    "consumer": "on",
+    "provider": "ungated",
+    "relations": 2,
+    "status": "undecided"
+   },
+   {
+    "consumer": "some",
+    "provider": "ungated",
+    "relations": 2,
+    "status": "some"
+   }
+  ],
+  "relations_by_status": {
+   "on": 47,
+   "some": 2,
+   "undecided": 11,
+   "ungated": 444
+  },
+  "relations_status_level_layer": {
+   "on": {
+    "association": {
+     "app-app": 12,
+     "core-app": 13
+    },
+    "required_candidate": {
+     "app-app": 2
+    },
+    "resource_dependency": {
+     "app-app": 10,
+     "core-app": 10
+    }
+   },
+   "some": {
+    "resource_dependency": {
+     "core-app": 2
+    }
+   },
+   "undecided": {
+    "association": {
+     "app-app": 5
+    },
+    "resource_dependency": {
+     "app-app": 1,
+     "core-app": 5
+    }
+   },
+   "ungated": {
+    "association": {
+     "app-app": 17,
+     "core-app": 54,
+     "core-core": 43
+    },
+    "resource_dependency": {
+     "app-app": 11,
+     "core-app": 147,
+     "core-core": 90,
+     "other": 4
+    },
+    "unknown": {
+     "None": 78
+    }
+   }
+  },
+  "relations_undecided_by_unevaluated_guards_of_an_ungated_side": {
+   "provider": 2
+  },
+  "relations_whose_providers_are_all_off": 0,
+  "ungated_events": {
+   "no_guard_not_evaluated_and_every_path_followed_to_an_entry_function": 219,
+   "no_guard_not_evaluated_on_the_part_seen_and_callers_not_all_seen": 385,
+   "operations_of_the_model_without_a_call": 46,
+   "total": 724,
+   "with_a_guard_not_evaluated": 74,
+   "with_guard_not_evaluated_on_every_caller_path": 14,
+   "with_guard_not_evaluated_on_some_caller_path": 56,
+   "with_own_guard_not_evaluated": 8
+  }
+ },
+ "app_app_dependencies": {
+  "connections": 10,
+  "connections_by_type": {
+   "osal_countsem": 2,
+   "sb_route": 8
+  },
+  "ordered_actor_pairs": 12,
+  "rows": 24,
+  "rows_by_status": {
+   "on": 12,
+   "undecided": 1,
+   "ungated": 11
+  },
+  "unordered_actor_pairs": 6
+ },
+ "baselines_compared_tool_relations": {
+  "by_level": {
+   "association": 144,
+   "required_candidate": 2,
+   "resource_dependency": 280
+  },
+  "by_type": {
+   "es_app": 64,
+   "es_system_state": 14,
+   "osal_countsem": 14,
+   "osal_mutex": 4,
+   "osal_timebase": 8,
+   "sb_route": 121,
+   "sb_service": 179,
+   "tbl_service": 22
+  },
+  "left_out": {
+   "no_provider_or_consumer": 78
+  },
+  "relations": 426
+ },
+ "events": {
+  "by_layer": {
+   "core-service": 395,
+   "library": 30,
+   "platform": 1,
+   "user-app": 333
+  },
+  "by_resolution": {
+   "may": 203,
+   "must": 455,
+   "unknown": 101
+  },
+  "by_source": {
+   "bound": 43,
+   "calling": 38,
+   "constant": 241,
+   "core": 10,
+   "created": 10,
+   "default": 47,
+   "handle": 142,
+   "initializer": 4,
+   "key": 24,
+   "link": 48,
+   "received": 8,
+   "snprintf": 11,
+   "startup": 11,
+   "step": 3,
+   "strcpy": 4,
+   "strncpy": 14
+  },
+  "total": 759,
+  "without_actor": 116,
+  "without_tasks_by_reason": {
+   "core service code not reached from the service's entries (callers in other modules are not followed)": 74,
+   "not called from any execution context": 5,
+   "not reached from any entry by direct calls": 8,
+   "reached only through indirect calls": 39
+  }
+ },
+ "extractor": {
+  "api_args": 715,
+  "api_args_cut": {
+   "guard_depth": 0,
+   "max_alts": 1,
+   "max_depth": 6,
+   "max_nodes": 1
+  },
+  "bound_hits": {
+   "guard_depth": 133,
+   "max_alts": 4,
+   "max_depth": 96,
+   "max_nodes": 15
+  },
+  "cuts_outside_api_calls": {
+   "call_guard_cuts": {
+    "guard_depth": 11857,
+    "max_alts": 58,
+    "max_depth": 0,
+    "max_nodes": 5
+   },
+   "recorded_call_cuts": {
+    "guard_depth": 0,
+    "max_alts": 0,
+    "max_depth": 0,
+    "max_nodes": 0
+   },
+   "store_guard_cuts": {
+    "guard_depth": 7277,
+    "max_alts": 44,
+    "max_depth": 0,
+    "max_nodes": 14
+   }
+  },
+  "failed": [],
+  "modules": 35,
+  "wall_seconds": 216.21
+ },
+ "relations": {
+  "actor_pairs_with_dependency": 53,
+  "by_level": {
+   "association": 144,
+   "required_candidate": 2,
+   "resource_dependency": 280,
+   "unknown": 78
+  },
+  "not_required_because": {
+   "consumer_called_again": 91,
+   "consumer_callers_not_seen": 84,
+   "consumer_retries": 69,
+   "consumer_tests_unmet_code": 4,
+   "initial_state_satisfies": 14,
+   "ordered_by_start_up": 179,
+   "other_providers": 1,
+   "provider_runs_before_consumer": 4,
+   "provider_starts_consumer": 10,
+   "unmet_pre_tolerated": 233
+  },
+  "total": 504,
+  "with_removals": 69
+ },
+ "same_actor": {
+  "association": 1067,
+  "required_candidate": 40,
+  "resource_dependency": 171
+ },
+ "stage2": {
+  "command_codes": {
+   "by_resolution": {
+    "may": 36,
+    "must": 27,
+    "unknown": 2
+   },
+   "by_rule": {
+    "every_write_of_the_message": 36,
+    "last_write_before_the_send": 27
+   },
+   "excluded_pairs": 6,
+   "relations_with_code_check": 0,
+   "row_joins": 1,
+   "row_joins_not_made": 0,
+   "send_events": 65,
+   "trigger_events": 8,
+   "triggers": {
+    "es_cmd_start_app": {
+     "codes": [
+      4
+     ],
+     "events": 2,
+     "message_ids": [
+      "6150",
+      "6152"
+     ],
+     "read": true
+    },
+    "sb_cmd_disable_sub_reporting": {
+     "codes": [
+      10
+     ],
+     "events": 3,
+     "message_ids": [
+      "6147",
+      "6155",
+      "6158"
+     ],
+     "read": true
+    },
+    "sb_cmd_enable_sub_reporting": {
+     "codes": [
+      9
+     ],
+     "events": 3,
+     "message_ids": [
+      "6147",
+      "6155",
+      "6158"
+     ],
+     "read": true
+    },
+    "tbl_cmd_abort_load": {
+     "read": false,
+     "why": "no direct call of the performed_in function is in the facts"
+    },
+    "tbl_cmd_activate": {
+     "read": false,
+     "why": "no direct call of the performed_in function is in the facts"
+    },
+    "tbl_cmd_dump": {
+     "read": false,
+     "why": "no direct call of the performed_in function is in the facts"
+    },
+    "tbl_cmd_load": {
+     "read": false,
+     "why": "no direct call of the performed_in function is in the facts"
+    },
+    "tbl_cmd_validate": {
+     "read": false,
+     "why": "no direct call of the performed_in function is in the facts"
+    }
+   },
+   "why_unknown": {
+    "no write of the command code at the message location": 2
+   },
+   "writes_after_the_send_left_out": 0
+  },
+  "side_effect_transmit": {
+   "associations_dropped": 153,
+   "coverage": {
+    "address_taken_functions_reaching_transmits": [
+     "CFE_ES_ModSrcVerCallback",
+     "CFE_SB_CollectRouteInfo",
+     "CFE_SB_SendRouteSub",
+     "CFE_TIME_Local1HzTask",
+     "CFE_TIME_Tone1HzTask"
+    ],
+    "calls_from_outside_reaching_not_modelled": {
+     "EVS_GenerateEventTelemetry": 269
+    },
+    "functions_called_from_outside": 52,
+    "model_side_effects_reached": [
+     "CFE_SB_Subscribe -> CFE_SB_SendSubscriptionReport",
+     "CFE_SB_SubscribeEx -> CFE_SB_SendSubscriptionReport"
+    ],
+    "not_accounted": [],
+    "pairs": {
+     "modelled": 2,
+     "not_accounted": 0,
+     "not_made": 1,
+     "not_modelled": 11
+    },
+    "reached_only_through_resolved_indirect_calls": [],
+    "service_modules": [
+     "es",
+     "evs",
+     "sb",
+     "tbl",
+     "time"
+    ],
+    "transmitting_functions_not_reached_from_outside": [
+     "CFE_ES_HousekeepingCmd",
+     "CFE_ES_QueryOneCmd",
+     "CFE_ES_SendMemPoolStatsCmd",
+     "CFE_EVS_ReportHousekeepingCmd",
+     "CFE_SB_SendHKTlmCmd",
+     "CFE_SB_SendPrevSubsCmd",
+     "CFE_SB_SendRouteSub",
+     "CFE_SB_SendStatsCmd",
+     "CFE_TBL_HousekeepingCmd",
+     "CFE_TBL_SendNotificationMsg",
+     "CFE_TIME_HousekeepingCmd",
+     "CFE_TIME_Local1HzTask",
+     "CFE_TIME_SendDiagnosticTlm",
+     "CFE_TIME_Tone1HzTask",
+     "CFE_TIME_ToneSend"
+    ],
+    "unit": "(function called from outside the service modules, transmitting function it reaches)",
+    "unresolved_indirect_calls_in_reach": [
+     {
+      "functions": 5,
+      "kinds": "other",
+      "site": "CFE_ES_GenPoolCreatePoolBlock at cfe/modules/es/fsw/src/cfe_es_generic_pool.c:203"
+     },
+     {
+      "functions": 5,
+      "kinds": "other",
+      "site": "CFE_ES_GenPoolCreatePoolBlock at cfe/modules/es/fsw/src/cfe_es_generic_pool.c:211"
+     },
+     {
+      "functions": 3,
+      "kinds": "other",
+      "site": "CFE_ES_GenPoolGetBlockSize at cfe/modules/es/fsw/src/cfe_es_generic_pool.c:405"
+     },
+     {
+      "functions": 5,
+      "kinds": "other",
+      "site": "CFE_ES_GenPoolPutBlock at cfe/modules/es/fsw/src/cfe_es_generic_pool.c:448"
+     },
+     {
+      "functions": 5,
+      "kinds": "other",
+      "site": "CFE_ES_GenPoolPutBlock at cfe/modules/es/fsw/src/cfe_es_generic_pool.c:467"
+     },
+     {
+      "functions": 5,
+      "kinds": "other",
+      "site": "CFE_ES_GenPoolRecyclePoolBlock at cfe/modules/es/fsw/src/cfe_es_generic_pool.c:120"
+     },
+     {
+      "functions": 5,
+      "kinds": "other",
+      "site": "CFE_ES_GenPoolRecyclePoolBlock at cfe/modules/es/fsw/src/cfe_es_generic_pool.c:140"
+     },
+     {
+      "functions": 1,
+      "kinds": "other",
+      "site": "CFE_TBL_Load at cfe/modules/tbl/fsw/src/cfe_tbl_api.c:803"
+     },
+     {
+      "functions": 1,
+      "kinds": "other",
+      "site": "CFE_TBL_Validate at cfe/modules/tbl/fsw/src/cfe_tbl_api.c:1159"
+     },
+     {
+      "functions": 1,
+      "kinds": "other",
+      "site": "CFE_TBL_Validate at cfe/modules/tbl/fsw/src/cfe_tbl_api.c:1170"
+     },
+     {
+      "functions": 1,
+      "kinds": "other",
+      "site": "CFE_TBL_Validate at cfe/modules/tbl/fsw/src/cfe_tbl_api.c:1218"
+     },
+     {
+      "functions": 1,
+      "kinds": "other",
+      "site": "CFE_TBL_Validate at cfe/modules/tbl/fsw/src/cfe_tbl_api.c:1223"
+     }
+    ]
+   },
+   "events": 24,
+   "never_enabled": 5,
+   "never_enabled_by_task_order": 3,
+   "pass4": {
+    "calls_with_side_effect_transmits": 24,
+    "events": 24,
+    "message_ids": {
+     "2062": 24
+    },
+    "problems": [],
+    "side_effects_not_reached": 0,
+    "side_effects_without_transmit_call": 0
+   },
+   "relations": 0,
+   "relations_by_level": {},
+   "requires_without_provider": 0
+  },
+  "step_pre": {
+   "events": 10,
+   "pass4": {
+    "actions_without_key": 0,
+    "entries_left_out": 0,
+    "events": 10
+   },
+   "relations": 32,
+   "relations_by_level": {
+    "association": 23,
+    "resource_dependency": 9
+   }
+  },
+  "trigger": {
+   "events": 8,
+   "relations": 3,
+   "relations_by_level": {
+    "association": 3
+   }
+  }
+ },
+ "start_order": {
+  "pass4": {
+   "actions": 16,
+   "counts": {
+    "address_taken_entries_excluded": {
+     "callback": 3,
+     "child": 6,
+     "main": 5,
+     "startup": 5
+    },
+    "address_taken_entries_excluded_named_but_not_called": 5,
+    "address_taken_entries_excluded_with_target_reads": 6,
+    "address_taken_reach": 988,
+    "core_rows_read": 5,
+    "core_rows_with_early_init": 0,
+    "core_rows_with_task_main": 5,
+    "created_also_across_modules": 0,
+    "created_also_by_unfollowed_indirect_calls": 2,
+    "created_also_from_code_without_actor": 2,
+    "earliest_unfollowed_indirect_call": 1,
+    "entries_named_by_other_indirect_calls": 0,
+    "events": {
+     "with_position": 643,
+     "without_position": {
+      "no execution context": 116
+     }
+    },
+    "events_also_called_across_modules": 18,
+    "events_also_reached_from_code_without_actor": 77,
+    "events_by_part": {
+     "application code that no task reaches": 10,
+     "child task also created by code without an actor": 2,
+     "child task also created through an unfollowed indirect call": 2,
+     "child task or callback": 19,
+     "code also called from another task by a call the graph does not follow": 18,
+     "code also reached from code without an actor": 77,
+     "code an unfollowed indirect call may reach": 50,
+     "platform start-up": 1,
+     "start-up action": 34,
+     "task, before the call that ends its start": 134,
+     "task, from the call that ends its start on": 143,
+     "task, not divided": 327
+    },
+    "events_opened_by_unfollowed_indirect_calls": 50,
+    "platform_start_functions": 3,
+    "read_dispatch_sites": 3,
+    "script_entries": 7,
+    "split_call_events_on_both_sides": 5,
+    "split_found": 5,
+    "split_missed": {},
+    "start_sites_in_task_entry_functions": 2,
+    "steps": 3,
+    "waits_counted": 0
+   },
+   "problems": [],
+   "step_pre": {
+    "actions_without_key": 0,
+    "entries_left_out": 0,
+    "events": 10
+   },
+   "wait_mode": "none"
+  },
+  "pass5": {
+   "initial_state_from": {
+    "after (instances hold: False)": 6,
+    "after (instances hold: True)": 4,
+    "before (instances hold: True)": 3,
+    "partly (instances hold: True)": 10
+   },
+   "ordered_by_start_up": 179,
+   "ordered_by_start_up_only_reason": 0,
+   "relations": {
+    "always_after": {
+     "resource_dependency core-app": 121,
+     "resource_dependency core-core": 54,
+     "resource_dependency other": 4
+    },
+    "always_before": {
+     "resource_dependency core-core": 8
+    },
+    "may_run_before": {
+     "required_candidate app-app": 2,
+     "resource_dependency app-app": 22,
+     "resource_dependency core-app": 43,
+     "resource_dependency core-core": 28
+    }
+   },
+   "same_actor": {
+    "always_after": {
+     "resource_dependency same-app": 1
+    },
+    "may_run_before": {
+     "required_candidate same-app": 40,
+     "resource_dependency same-app": 170
+    }
+   }
+  }
+ },
+ "tests": {
+  "baselines": {
+   "detail": null,
+   "executed": 23,
+   "result": "ok",
+   "skipped": 0
+  },
+  "extract": {
+   "detail": null,
+   "executed": 90,
+   "result": "ok",
+   "skipped": 1
+  },
+  "facts_format": {
+   "detail": "facts files checked: 35",
+   "executed": 1,
+   "result": "ok",
+   "skipped": 0
+  },
+  "resdep": {
+   "detail": null,
+   "executed": 317,
+   "result": "ok",
+   "skipped": 0
+  },
+  "total": {
+   "executed": 431,
+   "skipped": 1
+  }
+ },
+ "unprovided": {
+  "by_kind": {
+   "no_provider": 51,
+   "providers_without_actor": 36
+  },
+  "by_type_state": {
+   "es_app.registered": 1,
+   "osal_mutex.created": 32,
+   "osal_queue.queued": 2,
+   "sb_route.published": 22,
+   "sb_route.subscribed": 28,
+   "table.registered": 2
+  },
+  "tolerated": 36,
+  "total": 87,
+  "with_unresolved_providers": 82
+ },
+ "unresolved_keys": 101,
+ "variant_follow_resolved_indirect_calls": {
+  "by_level": {
+   "association": 157,
+   "required_candidate": 2,
+   "resource_dependency": 297,
+   "unknown": 78
+  },
+  "events": 764,
+  "relations": 534,
+  "without_actor": 100
+ }
+}

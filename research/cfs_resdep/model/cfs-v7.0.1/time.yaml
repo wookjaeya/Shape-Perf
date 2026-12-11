@@ -1,0 +1,56 @@
+# API semantic model: cFE Time Services (CFE_TIME), only the transmits that the model leaves out on purpose.
+# Target: cFS bundle v7.0.1. Every statement is taken from the implementation; `evidence` paths are relative to the
+# bundle root.
+#
+# Format: docs/design.md section 3.6. Fields added to that format (same meaning in every file of this directory):
+#   meta.bundle                 commit of the bundle that the evidence paths refer to
+#   transmits_not_modelled.<f>  a function of the service that makes a transmit call (CFE_SB_TransmitMsg) inside the
+#                               API calls that reach it, and that the model leaves out on purpose (docs/design.md
+#                               3.14): what it sends, msgid ({macro: M}, documentation only), reached_from, why,
+#                               evidence. The tool counts every API that applications call whose code reaches such a
+#                               function as "not modelled" instead of "not accounted for".
+meta: {cfe: c5fb2b4d, osal: d2d877a6, bundle: 088b2fa8}
+
+transmits_not_modelled:
+  CFE_TIME_ToneSendMET:
+    what: the time-at-the-tone command message of Time Services, from an external MET source
+    msgid: {macro: CFE_TIME_DATA_CMD_MID}
+    reached_from: CFE_TIME_ExternalMET
+    why: >-
+      Time Services is left for stage 3. The API and this function are compiled only when the platform
+      configuration selects an external MET source; none of the three builds defines them.
+    evidence:
+      - "cfe/modules/time/fsw/src/cfe_time_api.c:692-700"
+      - "cfe/modules/time/fsw/src/cfe_time_tone.c:168-290"
+      - "cfe/modules/time/fsw/src/cfe_time_utils.c:342-344"
+  CFE_TIME_ToneSendGPS:
+    what: the time-at-the-tone command message of Time Services, from an external GPS source
+    msgid: {macro: CFE_TIME_DATA_CMD_MID}
+    reached_from: CFE_TIME_ExternalGPS
+    why: >-
+      Time Services is left for stage 3. The API and this function are compiled only when the platform
+      configuration selects an external GPS source; none of the three builds defines them.
+    evidence:
+      - "cfe/modules/time/fsw/src/cfe_time_api.c:708-716"
+      - "cfe/modules/time/fsw/src/cfe_time_tone.c:299-430"
+      - "cfe/modules/time/fsw/src/cfe_time_utils.c:342-344"
+  CFE_TIME_ToneSendTime:
+    what: the time-at-the-tone command message of Time Services, from an external time source
+    msgid: {macro: CFE_TIME_DATA_CMD_MID}
+    reached_from: CFE_TIME_ExternalTime
+    why: >-
+      Time Services is left for stage 3. The API and this function are compiled only when the platform
+      configuration selects an external time source; none of the three builds defines them.
+    evidence:
+      - "cfe/modules/time/fsw/src/cfe_time_api.c:724-732"
+      - "cfe/modules/time/fsw/src/cfe_time_tone.c:437-570"
+      - "cfe/modules/time/fsw/src/cfe_time_utils.c:342-344"
+
+# Not modelled, for stage 3 (docs/design.md 3.14). Two API functions make a Time Services task send a message,
+# but not inside the call: they give a binary semaphore and the woken task transmits. They are not side-effect
+# transmits of the caller, so the coverage record does not count them. No application of the three builds calls them.
+#   CFE_TIME_ExternalTone (cfe_time_api.c:600-606) calls CFE_TIME_Tone1HzISR, which gives the tone semaphore
+#     (cfe_time_tone.c:1033); the tone task then sends the tone signal command (cfe_time_tone.c:1091, and 1099 with
+#     a fake tone).
+#   CFE_TIME_Local1HzISR (cfe_time_tone.c:1238-1246) gives the local 1 Hz semaphore (cfe_time_tone.c:1245); the
+#     local 1 Hz task then sends the 1 Hz command (cfe_time_tone.c:1290).

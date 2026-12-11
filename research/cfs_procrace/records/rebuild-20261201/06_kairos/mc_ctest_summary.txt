@@ -1,0 +1,8 @@
+142/276 Test #142: test_probe_anchor_reached .....................***Skipped   0.03 sec
+265/276 Test #265: static_golden_core_cpu1 .......................***Failed    9.77 sec
+99% tests passed, 1 tests failed out of 276
+Total Test time (real) =  50.60 sec
+The following tests did not run:
+	142 - test_probe_anchor_reached (Skipped)
+The following tests FAILED:
+	265 - static_golden_core_cpu1 (Failed)

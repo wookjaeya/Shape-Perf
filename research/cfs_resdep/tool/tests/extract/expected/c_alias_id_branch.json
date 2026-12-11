@@ -1,0 +1,28 @@
+{
+ "fixture": "c_alias_id_branch.c",
+ "module": "c",
+ "checks": [
+  {"section": "api_calls", "where": {"api": "GetResourceID"},
+   "match": {"id": "c#1",
+             "args": [{"index": 0, "role": "out", "value": {"k": "addr", "loc": {"base": "local:Run:id", "path": []}}},
+                      {"index": 1, "role": "key", "value": {"k": "str", "v": "CONFIG"}}],
+             "result": {"used": false}}},
+  {"note": "the alias reads the id that GetResourceID wrote",
+   "section": "api_calls", "where": {"api": "ProcessResource"},
+   "match": {"args": [{"index": 0, "value": {"k": "load", "loc": {"base": "local:Run:id", "path": []},
+                                             "from": [{"api_out": "c#1", "arg": 0}]}}],
+             "guards": []}},
+  {"note": "the status is tested against CFE_SUCCESS",
+   "section": "api_calls", "where": {"api": "CFE_TBL_Share"},
+   "match": {"id": "c#3", "args": {"$contains": [{"index": 1, "value": {"k": "str", "v": "APP_A.Config"}}]},
+             "result": {"used": true, "tests": [{"op": "eq", "rhs": {"k": "int", "v": 0}}]}}},
+  {"note": "ProcessTable runs on the success path of Share and uses the handle Share wrote",
+   "section": "api_calls", "where": {"api": "ProcessTable"},
+   "match": {"args": [{"index": 0, "value": {"k": "load", "loc": {"base": "local:Run:handle", "path": []},
+                                             "from": [{"api_out": "c#3", "arg": 0}]}}],
+             "guards": [{"lhs": {"k": "ret", "callee": "CFE_TBL_Share", "api_call": "c#3"},
+                         "op": "eq", "rhs": {"k": "int", "v": 0}, "taken": true,
+                         "site": {"file": "fixtures/c_alias_id_branch.c", "line": 16}}],
+             "in_loop": false}}
+ ]
+}

@@ -1,0 +1,33 @@
+{
+ "fixture": "r_indirect_bind.c",
+ "module": "r",
+ "checks": [
+  {"note": "targets read from a constant table (two functions and null): ShareA is bound; ShareB is not, because the call in CallWrong reaches it with another number of arguments",
+   "section": "calls", "where": {"caller": "RunAll", "indirect": true},
+   "match": {"bound": ["ShareA"]}},
+  {"note": "the parameter of a bound function of internal linkage takes the arguments of the call only (no parameter alternative is left; the rows are not pinned)",
+   "section": "api_calls", "where": {"caller": "ShareA"},
+   "match": {"args": {"$contains": [{"index": 1, "value": {"k": "phi", "alts": [{"k": "str", "v": "OWNER.A"}, {"k": "str", "v": "OWNER.B"}, {"k": "str", "v": "OWNER.N"}]}}]}}},
+  {"note": "a function that a call with another number of arguments reaches keeps its parameter",
+   "section": "api_calls", "where": {"caller": "ShareB"},
+   "match": {"args": {"$contains": [{"index": 1, "value": {"k": "param", "func": "ShareB", "index": 0}}]}}},
+  {"note": "a pointer that other modules write: not resolved, nothing bound",
+   "section": "calls", "where": {"caller": "CallExternalHook", "indirect": true}, "match": {"bound": {"$absent": true}}},
+  {"section": "api_calls", "where": {"caller": "ShareC"},
+   "match": {"args": {"$contains": [{"index": 1, "value": {"k": "param", "func": "ShareC", "index": 0}}]}}},
+  {"note": "the address escapes (passed to an API as a callback): not bound",
+   "section": "calls", "where": {"caller": "RegisterIt", "indirect": true}, "match": {"bound": {"$absent": true}}},
+  {"section": "api_calls", "where": {"caller": "Validate"},
+   "match": {"args": {"$contains": [{"index": 1, "value": {"k": "param", "func": "Validate", "index": 0}}]}}},
+  {"note": "a call with unknown targets and as many arguments could reach CheckOne: not bound",
+   "section": "api_calls", "where": {"caller": "CheckOne"},
+   "match": {"args": {"$contains": [{"index": 1, "value": {"k": "param", "func": "CheckOne", "index": 0}}]}}},
+  {"note": "another number of arguments than the target has: not bound",
+   "section": "calls", "where": {"caller": "CallWrong", "indirect": true}, "match": {"bound": {"$absent": true}}},
+  {"top": {"params": {"indirect_target_rule": "exact",
+           "indirect_calls": {"sites": 6, "indirect_sites_bound": 1, "indirect_targets_unresolved": 5,
+                              "unresolved_by_reason": {"value_not_a_function": 2, "no_target_can_be_bound": 3},
+                              "arity_mismatch": 1, "address_escapes": 1, "reached_by_a_call_not_bound": 2,
+                              "not_settled": 0}}}}
+ ]
+}

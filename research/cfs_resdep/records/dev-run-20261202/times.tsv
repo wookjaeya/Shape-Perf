@@ -1,0 +1,16 @@
+step	seconds
+build	0.15
+test_extract	0.85
+test_resdep	0.83
+test_baselines	0.29
+model_check	0.50
+model_check_source	0.52
+apis	0.43
+extract	0.59
+resolve	0.67
+infer	0.90
+report	0.16
+variant_resolve	0.72
+variant_infer	0.68
+baselines	6.55
+compare	0.15

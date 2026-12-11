@@ -1,0 +1,216 @@
+# Case target: mission build of case C1 (docs/case_applicability.md), image of cpu tx.
+# Application BP creates the counting semaphores that application CF looks up by the names in its
+# configuration table. CF is at the commit before the change that added a retry to the lookup.
+name: c1-bpxfer-pre-1df262a-tx
+role: case   # the case and both applications have been read (docs/case_applicability.md); development data
+case: C1
+
+# Why this build is the main one of the four that scripts can make (pre|post x 1df262a|1b0b338):
+#   pre      CF 281a941 is the parent of 833fdbb ("Fix #184, work around throttle sem creation race").
+#            In 281a941 one failed lookup leaves the channel loop with the error and CF's engine initialisation
+#            returns it (cf_cfdp.c:991-1001): the defect is present.
+#   1df262a  the older of the two bundle commits of the time window. The BP workflow followed the bundle's
+#            main branch and no record says which commit a given run used. Bitcode of the two bundles differs
+#            in config, core-<cpu>, es, evs, osal, sb, tbl, time; bp, bplib, cf and the four tables are the same.
+#   tx       tx and rx load the same applications and the same startup script. Their images differ in the
+#            core executable, bp_flowtable and one field of cf_def_config (line 27, the local entity id); both
+#            name BP0_tsem and BP1_tsem. tx is the sending side of the file transfer of the workflow.
+other_builds:
+  - target: c1-bpxfer-post-1df262a-tx   # targets/c1-bpxfer-post-1df262a-tx/
+    differs: CF 833fdbb (the fix)
+    purpose: the same relation with the retry in the consumer; the pair shows what the fix changes in the output
+  - how: fetch_target_c1.sh <work> pre 1b0b338, then build_bitcode.py with this target.yaml
+    differs: bundle 1b0b338fd14030038fe1aa0e873c485bf5c851e2 (cFE fef4a0da, OSAL b44f4ce7)
+    purpose: the other bundle commit of the time window; shows whether the result depends on that choice
+  - how: build_bitcode.py with this target.yaml and --cpu rx
+    differs: image of cpu rx
+    purpose: the receiving side; the same names in CF's table
+
+components:   # read from the checkouts with git rev-parse HEAD
+  bundle:
+    url: https://github.com/nasa/cFS.git
+    commit: 1df262a64a09f128357482d8f2e06b0fdfe84d37
+    submodules:   # git submodule status of the bundle at that commit
+      apps/ci_lab: a5e8b4b013c59f073ca065f325e40bfebba1e8a0
+      apps/sample_app: a410436f97e4ffdfffcc6a7eba806800f5d29671
+      apps/sch_lab: 91d3b7d55098a232f330dcc4e280d0fdd9ea22fc
+      apps/to_lab: 9e2ad8cccafaad6d09902213971344d9e277e9f9
+      cfe: 6cccb3f5d10664b5b10aeb9cfcda871ba2d99b32
+      libs/sample_lib: 2da1173382038863d585a8de49a09fd4e6b5e4f9
+      osal: f34759d6d6f7087e81afda94eccf7554e013cbe6
+      psp: a260e9cc0a8fa5c96e55b1df4d39a6799a812ea4   # replaced, see psp below
+      tools/cFS-GroundSystem: 73935aca4b417c717ef6b6be03bbf5e1ad5b48f5
+      tools/elf2cfetbl: 46b29f82c76429be97687203f75f4b1b25227c60
+      tools/tblCRCTool: 9abe3a7a50e8c0ecd1afeefe325403838d3579cc
+    submodule_urls: {cfe: https://github.com/nasa/cFE.git, osal: https://github.com/nasa/osal.git, psp: https://github.com/nasa/PSP.git}
+  psp:
+    # The BP workflow merges the branch techdev-iodriver of this fork into the bundle's PSP
+    # (bp/.github/actions/setup-cfs/action.yml:26-31). The bundle's PSP commit is an ancestor of the commit
+    # below, so that merge gives exactly this commit.
+    url: https://github.com/jphickey/PSP.git
+    branch: techdev-iodriver
+    commit: bd4a2ea239cff013b24bf93a5e8c451dbcb7cf97
+  bp:
+    url: https://github.com/nasa/bp.git
+    commit: b051eb0d12bfe76c0230215c2ff851cfaa553ce4
+  bplib:
+    url: https://github.com/nasa/bplib.git
+    commit: d4c6db9f0d197f78967455fbc83bf1c5e5c31c9c
+  cf:
+    url: https://github.com/nasa/CF.git
+    commit: 281a94188cd7d885a5aed01ee041f3ece2b0486f
+  tinycbor:   # prebuilt on the host, linked by bplib, loaded by the startup script; not analysed
+    url: https://github.com/intel/tinycbor.git
+    commit: d393c16f3eb30d0c47e6f9d92db62272f0ec4dc7
+    tag: v0.6.0
+
+build:
+  script: tool/scripts/fetch_target_c1.sh   # <work> pre 1df262a
+  # The steps are those of the BP repository's own workflow at the pinned BP commit
+  # (bp/.github/workflows/build-run-bp-common.yml:115-131), with the differences listed in the script.
+  layout:   # under <work>/c1-pre-1df262a
+    bundle: bundle
+    app_path: app_path          # CFS_APP_PATH: bp, bplib, cf
+    mission_defs: ws/bpxfer_defs
+    build: ws/build
+  mission: {name: BpTestWorkflow, missionconfig: bpxfer, cpus: [tx, rx]}   # mission_defs/targets.cmake:8-14
+  steps:
+    - cmake -DCMAKE_BUILD_TYPE=Release -DSIMULATION=native -DCMAKE_INSTALL_PREFIX=/exe -DMISSIONCONFIG=bpxfer -DMISSION_DEFS=<ws>/bpxfer_defs -B build -S <bundle>/cfe
+    - make DESTDIR=<ws> -j2 mission-install
+  environment: {CFS_APP_PATH: <app_path>, CMAKE_EXPORT_COMPILE_COMMANDS: "ON", CFLAGS: "-Wno-error=restrict"}
+  compiler: "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0"
+  compile_db: ws/build/native/default/compile_commands.json   # one arch directory for both cpus
+
+mission_configuration:
+  # The mission configuration directory does not exist in any repository. The workflow step "Prepare cFS
+  # configuration" (build-run-bp-common.yml:115-124) makes it from two places; fetch_target_c1.sh runs the
+  # same seven commands. sha256 of every file as made:
+  directory: ws/bpxfer_defs   # MISSION_DEFS; named mission_defs/ inside the bitcode
+  from_bp: bp/.github/buildconfig            # targets.cmake, extra_install.cmake, cfe_es_startup.scr, tx/, rx/, tables/
+  from_bundle: bundle/cfe/cmake/sample_defs  # the three headers under new names, *osconfig.cmake, *custom.cmake, *options.cmake
+  files:
+    arch_build_custom.cmake: {sha256: 65cad0be6116f084a6099ae37353478a4fa0cd3276c6472cc7f38706429f4889, from: bundle}
+    bpxfer_mission_cfg.h: {sha256: 2dee92d07ff594a2b0f22c7573bd858798dfb84cc031be42ded86145a4de5eae, from: "bundle sample_mission_cfg.h followed by bp bp_msgids_extra.h"}
+    cfe_es_startup.scr: {sha256: 8ddb9359fd2e897b57b1c9c9f0b92f4d8efe36a8b5b290aafef62805657ba0ef, from: bp}
+    cfe_msgids.h: {sha256: 1fb5a67ea982b1ae5e7a2a6cec937b3c320e9f7589c5bc4151ea7ec1a5039c97, from: bundle cpu1_msgids.h}
+    cfe_perfids.h: {sha256: d9bde02a3d2c3ca6d6d18c95050b78c58829843250b978e5523bec4387df9af1, from: bundle sample_perfids.h}
+    default_osconfig.cmake: {sha256: be92a0a08a7cd1dbce595e86a5073fc702d6a50b1140524303df76bde172e132, from: bundle}
+    default_platform_cfg.h: {sha256: 65cfd7e5d8a98b4dea51970d65b7946bcc1145140c33fadc078df2f7cd81c25b, from: bundle cpu1_platform_cfg.h}
+    extra_install.cmake: {sha256: aecba4b1a5ec395e7a34cedbe1eb0b72e184092388539326cc479f31d2b77689, from: bp}
+    global_build_options.cmake: {sha256: d30dccb6c82e264af884126d30b670334f928d78785d37628a9fcd68eac70c8c, from: bundle}
+    mission_build_custom.cmake: {sha256: 940fa9776b773713b00e67be9377d35bf01111f22f204a69f1eb8e41661e4ea9, from: bundle}
+    native_osconfig.cmake: {sha256: 54c3d399be9d5d8e44a40539eeeaa564f24f8bdd7f56b322050766842bbec257, from: bundle}
+    rx/install_custom.cmake: {sha256: 40a195c328d327ef973b194ecbcf7f490bdef6ec1ec1c422080df9d9a2fe4b7b, from: bp}
+    rx/tables/bp_flowtable.c: {sha256: 9f6f5a3ae44b9dc46b648b8d0876802877ebc7ce084d103ca24fcc153bbe2c92, from: bp}
+    rx/tables/cf_def_config.c: {sha256: 98733991c121e2575d81566c6d9f937b75ad4b4599d4843980ece48844654704, from: bp}
+    tables/sch_lab_table.c: {sha256: 77e0e777779a424564e397da2a3bb64aa5125f9e6fdd764bf966656cb5df6c5b, from: bp}
+    tables/to_lab_sub.c: {sha256: 0a1bbe3606da874370ac487f284c87ee4081c6cea2b09b9acb3b309b2d648f41, from: bp}
+    targets.cmake: {sha256: 4f3287c032b64f6b6b432306bbab215a1b4a5e101b776bc433b9300ca0cf727c, from: bp}
+    tx/install_custom.cmake: {sha256: 40a195c328d327ef973b194ecbcf7f490bdef6ec1ec1c422080df9d9a2fe4b7b, from: bp}
+    tx/tables/bp_flowtable.c: {sha256: f611bc45ab0c94a783236595b32bf0820fbd946c17b2e1ae6986245b6564921e, from: bp}
+    tx/tables/cf_def_config.c: {sha256: 9872f4345715b07efd86f5adc87133dae67321aa0f2a2e2bf60765a8a37959fa, from: bp}
+  tables:   # table image sources of cpu tx, as named inside the bitcode
+    tables/bp_flowtable: mission_defs/tx/tables/bp_flowtable.c
+    tables/cf_def_config: mission_defs/tx/tables/cf_def_config.c   # the semaphore names: lines 40 and 54
+    tables/sch_lab_table: mission_defs/tables/sch_lab_table.c
+    tables/to_lab_sub: mission_defs/tables/to_lab_sub.c
+  not_used: >-
+    The table sources inside the application repositories (cf/fsw/tables/cf_def_config.c with empty semaphore
+    names, the tables of ci_lab, to_lab, sch_lab) are not compiled in this build: the mission directory
+    overrides them.
+
+startup_script:
+  built_at: ws/exe/tx/cf/cfe_es_startup.scr   # the same bytes as ws/exe/rx/cf/ and bp/.github/buildconfig/
+  copy: cfe_es_startup.scr
+  sha256: 8ddb9359fd2e897b57b1c9c9f0b92f4d8efe36a8b5b290aafef62805657ba0ef
+
+bitcode:
+  script: tool/scripts/build_bitcode.py
+  clang: "Ubuntu clang version 18.1.3 (1ubuntu1)"
+  # --- read by build_bitcode.py (see its module text)
+  cpus: [tx, rx]
+  cpu: tx
+  table_target: '^(?P<cpu>{cpus})_(?P<owner>.+)_{stem}$'   # cfe/cmake/arch_build.cmake:179 (add_cfe_tables, :149-245)
+  table_output: '{target}/{stem}.tbl'   # the .tbl that add_cfe_tables writes for each image: cfe/cmake/arch_build.cmake:180-181
+  source_roots:
+    app_path: CFS_APP_PATH of the build (bp, bplib, cf)
+    mission_defs: MISSION_DEFS of the build (ws/bpxfer_defs)
+    build: the build tree (generated sources of the mission and of the cpu)
+  module_members:   # bplib.so links the objects of seven build targets (apps/bplib/CMakeFiles/bplib.dir/link.txt)
+    bplib: [bplib, bplib_os, bplib_common, bplib_cache, bplib_v7, bplib_mpool, bplib_base]
+  prebuilt_modules:
+    - name: tinycbor
+      what: TinyCBOR v0.6.0, copied from /usr/local/lib of the host by mission_defs/extra_install.cmake:11-18
+      loaded_as: CFE_LIB, startup script line 1
+  # --- results
+  compile_db_entries: 285
+  units_compiled: 185
+  units_skipped_as_non_flight: 89
+  units_skipped_as_other_cpu: 11
+  modules_by_kind: {app: 6, core: 9, generated: 3, osal: 4, psp: 9, table: 4}
+  not_analysed: [tinycbor]
+  not_reproducible: [core-tx]   # holds build date, user and host (build/native/default/tx/cfe_build_env_table.c:6-8)
+  note: >-
+    kind "app" is every module the cFE build places under apps/ of the arch directory; bplib is loaded as a
+    library (startup script line 2). The analysis takes the role of a module from the startup script.
+
+analysis_params:
+  # Parameters of passes 4-5 that this target sets (tool/resdep/params.py; passed with --param by
+  # tool/scripts/run_c1.py and recorded in run.json). File and line are of the cFE of this build (6cccb3f5).
+  core_object_table:
+    # This cFE declares its core applications as rows of one table, not as one global per service.
+    global: CFE_ES_ObjectTable            # cfe/modules/es/fsw/src/cfe_es_objtab.c:53-136
+    fields: {ObjectType: 0, ObjectName: 1, FuncPtrUnion: 2}   # CFE_ES_ObjectTable_t, cfe_es_start.h:68-76
+    core_task_types: [1, 2]               # CFE_ES_CORE_TASK, CFE_ES_DRIVER_TASK (cfe_es_start.h:49-50); both
+                                          # are started as core applications (cfe_es_start.c:720-768)
+    function_call_types: [4]              # CFE_ES_FUNCTION_CALL (cfe_es_start.h:52): the only rows whose function
+                                          # field ES calls (switch on ObjectType, cfe_es_start.c:718,831-839)
+    evidence: "cfe/modules/es/fsw/src/cfe_es_start.h:49-52,68-76; cfe/modules/es/fsw/src/cfe_es_start.c:716-768,831-839"
+  # "NULL" as entry point of a library: no initialisation function (same rule as v7.0.1, other lines)
+  startup_no_entry_evidence: "cfe/modules/es/fsw/src/cfe_es_apps.c:456-457,921-925"
+
+focus:
+  # The rows of the output that the case record shows (tool/scripts/run_c1.py). A selection for the record,
+  # not an input of the analysis.
+  resource_type: osal_countsem
+  provider_actor: BP
+  consumer_actor: CF
+
+variants: variants.yaml          # experimental controls over the CF table, the startup script and the module set
+
+model_applicability:
+  # The model was written for cFS v7.0.1. tool/scripts/model_applicability.py compares the source the model
+  # cites with the source of this build for the entries below: what the C1 relation needs.
+  model: model/cfs-v7.0.1
+  report: model_applicability.md
+  entries:
+    osal.yaml:
+      resource_types: [osal_countsem]
+      # bp_flow.c:126,132,184; cf_cfdp.c:993; cf_cfdp_sbintf.c:93. OS_CountSemTake is not called by BP or CF.
+      apis: [OS_CountSemCreate, OS_CountSemGetIdByName, OS_CountSemTimedWait, OS_CountSemTake, OS_CountSemGive]
+    tbl.yaml:
+      resource_types: [table]
+      # cf_app.c:80,88,96,155,164,174,184
+      apis: [CFE_TBL_Register, CFE_TBL_Load, CFE_TBL_Manage, CFE_TBL_GetAddress, CFE_TBL_ReleaseAddress]
+    es.yaml:
+      resource_types: [es_app, es_lib]
+      non_api_ops: [es_app.es_core_start, es_app.es_startup_entry, es_lib.es_startup_lib_entry]
+  by_resource_type:
+    # Summary of model_applicability.md per resource type of the model. "compared" means the entries above were
+    # compared with the source of this build; a type that is not listed was not compared. The records
+    # (records/c1-run-*/) label an event with the label of its type only when the entry of its API or model
+    # operation is one of `entries`; an event of another API of the same type is "not compared".
+    osal_countsem: {compared: true, label: "same", note: "prototype and definition of the five APIs identical; of the evidence ranges, 2 of the type and 1 of OS_CountSemCreate differ in text and were read by one reader as the same meaning; OS_CountSemDelete was not compared"}
+    table: {compared: true, label: "read, differs", note: "definitions differ; read by one reader; the out argument of CFE_TBL_GetAddress for a table never loaded differs"}
+    es_app: {compared: true, label: "read, differs", note: "core services are declared in another form (analysis_params.core_object_table)"}
+    es_lib: {compared: true, label: "same", note: "evidence lines of the type identical or moved (8: 1/7/0/0/0); es_startup_lib_entry has one range that differs in text (3: 0/2/0/1/0), read by one reader as the same meaning; the APIs of the type (CFE_ES_GetLibIDByName, CFE_ES_GetModuleInfo) were not compared"}
+  tool_evidence:   # source lines that passes 4-5 rely on outside the model files
+    - used_by: tool/resdep/params.py core_entry_evidence
+      what: Target_ObjectTable_t-like entry of a core service (fields Name, TaskMain by position)
+      evidence: ["cfe/cmake/target/inc/target_objtab.h:47-55"]
+    - used_by: tool/resdep/params.py table_filedef_evidence
+      what: CFE_TBL_FileDef_t and the CFE_TBL_FILEDEF macro (fields by position)
+      evidence: ["cfe/modules/core_api/fsw/inc/cfe_tbl_filedef.h:58-113", "cfe/modules/core_api/fsw/inc/cfe_tbl_filedef.h:149-150"]
+    - used_by: tool/resdep/startup.py
+      what: reader of the startup script and the fields of one entry
+      evidence: ["cfe/modules/es/fsw/src/cfe_es_apps.c:222-326", "cfe/modules/es/fsw/src/cfe_es_apps.c:340-445"]

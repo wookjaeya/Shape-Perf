@@ -1,0 +1,1029 @@
+# API semantic model: cFE Table Services (CFE_TBL). Target: cFS bundle v7.0.1.
+# Every statement is taken from the implementation; `evidence` paths are relative to the bundle root.
+#
+# Format: docs/design.md section 3.6. Fields added to that format (same meaning in every file of this directory):
+#   meta.bundle                 commit of the bundle that the evidence paths refer to
+#   codes                       numeric value (signed 32-bit) of every status code named in the file
+#   value_wrappers              functions that only convert the representation of a key or handle value
+#   messages                    messages that the service itself sends on behalf of a resource (named in side_effects)
+#   resource_types.<t>:
+#     key_notes, key_evidence   how the key is formed and compared
+#     owner_service             service whose data structure holds the resource
+#     handle                    the handle or ID type that stands for the resource in later calls
+#     state_ops                 per state: meaning, created_by, removed_by (API names or ids of non_api_ops)
+#     initial_state             what exists before any application acts: {instances, note, evidence}
+#     non_api_ops               operations on the resource that are not calls of a modelled API by an application
+#                               (clean-up at application removal, ground commands, core start-up)
+#     event_unmet               for a service-state type: the outcome when a state is not set, written once and
+#                               referred to from the API entries with a YAML alias
+#   apis.<f>:
+#     removes                   states the call removes
+#     success                   return codes after which `post` holds
+#     pre_absent, on_present    states that must NOT hold for the key, and what the call does when they hold
+#     on_unmet_pre              keyed by the state of `pre` that does not hold: {returns, out, events, syslog, counters, tolerated}
+#     unmet_pre_tolerated       true only if the call treats every unmet `pre` state as a normal outcome
+#     post_if                   states created only under a condition: [{state, when, returns}]
+#     caller                    which application may make the call, and the return code otherwise
+#     on_bad_handle             outcome when the handle argument does not come from a successful call
+#     on_error                  what the call does on any error return (out values, events)
+#     also                      further effects of the same call on another resource type or key
+#     side_effects              messages sent, callbacks invoked, events, files read: [{kind, ...}]
+#     header_diff               where the header text and the implementation differ (the implementation is modelled)
+#     notes                     free text
+#   args[]:
+#     what                      short name of the argument
+#     via                       handle | location; absent when the argument is the name or ID itself
+#     resource                  resource type keyed by this argument when it is not the `resource` of the entry
+#     runs_in                   for role fn: caller task | service task | new task | timer context
+#     runs_in_detail, invoked_by, optional, array, count_arg
+# Sub-fields (same meaning wherever they occur):
+#   key forms                   {arg: i, normalize} or {arg: i, via}: argument i; {const: K}: a fixed key;
+#                               {caller: true}: the application of the calling task; {script_field: i}: field i of a
+#                               startup-script entry; {through_link: l, of_arg: i}: every key that link l connects
+#                               to the resource of argument i
+#   outcome mappings            on_unmet_pre.<state>, on_present.<state>, caller, on_error, on_bad_handle and
+#                               event_unmet.<state> use: returns, out {argument index: value written}, events,
+#                               counters, syslog, effect (what happens instead), blocks (the call waits instead of
+#                               returning), tolerated; caller also has must_be (who may call) and else_returns
+#   side_effects[]              kind: transmit | event | callback | queue_put | delivery_loss | sequence_count |
+#                               notify_accessors | release_previous | wake_waiter | wake_waiters | file_read |
+#                               file_stat | cds_write. Further: id, type, sent_as (event ID, event type, the service
+#                               the event is sent as); message (a name in `messages`), msgid ({macro: M} or
+#                               {from_api: F, arg: i}); fn {from_api: F, arg: i} (the function given to an earlier
+#                               call); path {arg: i} (file name argument); on_missing (outcome when the file does not
+#                               exist); deferred (true when a non_api_op carries the effect out later); when; runs_in
+#   messages.<m>                what, msgid, sent_by, runs_in, api (the call that sends it), requires (resource
+#                               state needed for it to be sent), when, on_transmit_error
+#   links.<l>                   to (the other resource type); made_by and removed_by: {API or non_api_op: {pipe_arg,
+#                               key_arg, all_keys, all_pipes_of_application}}; also[].makes_link and
+#                               also[].removes_link name the link that the call creates or removes
+#   non_api_ops.<op>            what, actor (the service that performs it), runs_in, runs_in_detail, trigger,
+#                               trigger_message {msgid, command_code}, script_fields, key, op, pre, pre_absent,
+#                               on_present, post, post_if, removes, also, fn, side_effects, order (processing
+#                               order), steps (what it does, in order), calls (non_api_ops it runs), notes
+#   handle.scope                how many handles stand for one resource, and who holds them
+#   initial_state.instances     [{key, states, evidence}]: resources that exist before any application acts
+#   removal_condition           when a removal named in removed_by takes effect
+#   *_notes                     free text that qualifies the field of the same stem (args_notes, success_notes, ...)
+#   codes.<c>                   value, hex, alias_of (another code name with the same value)
+# A key argument has `normalize` when the argument is the name or ID itself. It has `via` and no `normalize` when
+# the key is reached through a handle or a memory location: the key is then the key of the resource addressed by
+# the call that produced the handle (api_out) or bound the location (op bind).
+# In `normalize`, {value} is the resolved argument and {app} is the name of the application that owns the calling task.
+meta: {cfe: c5fb2b4d, osal: d2d877a6, bundle: 088b2fa8}
+
+value_wrappers:
+  CFE_TBL_HandleToID:
+    what: >-
+      returns the handle ID that stands for the same access descriptor as the handle argument; an invalid handle
+      gives CFE_TBL_HANDLEID_UNDEFINED. The mapping is one to one: the identity when CFE_OMIT_DEPRECATED_6_8 is
+      defined, otherwise an offset by the constant CFE_TBL_HANDLE_BASE.
+    arg: 0
+    evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:1070-1084", "cfe/modules/tbl/fsw/src/cfe_tbl_internal.h:65-73"]
+  CFE_TBL_HandleFromID:
+    what: >-
+      returns the handle for a handle ID, the inverse of CFE_TBL_HandleToID; an undefined ID gives
+      CFE_TBL_BAD_TABLE_HANDLE
+    arg: 0
+    evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:1092-1106", "cfe/modules/tbl/fsw/src/cfe_tbl_internal.h:65-73"]
+
+resource_types:
+  table:
+    key: "{app}.{name}"
+    key_notes: >-
+      Registry name of the table. CFE_TBL_Register forms it with snprintf("%s.%s") from the name of the calling
+      application and its Name argument; a Name that is empty or has no NUL within CFE_MISSION_TBL_MAX_NAME_LENGTH
+      bytes, or a formed name that does not fit, is rejected with CFE_TBL_ERR_INVALID_NAME. Calls addressed by name
+      pass the full name; the registry search compares it with strcmp against every record in use.
+    key_evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:190-216"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:87"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_regrec.c:133-157"
+    owner_service: CFE_TBL
+    handle:
+      type: CFE_TBL_Handle_t
+      scope: one access descriptor per successful CFE_TBL_Register or CFE_TBL_Share; it records the application that obtained it
+      from: [CFE_TBL_Register, CFE_TBL_Share]
+      evidence:
+        - "cfe/modules/tbl/fsw/src/cfe_tbl_accdesc.c:124-161"
+        - "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:373-398"
+    states: [registered, owned, loaded, locked, load_in_progress]
+    state_ops:
+      registered:
+        meaning: a registry record with this name is in use (its RegId is valid); name lookups find it
+        created_by: [CFE_TBL_Register]
+        removed_by: [CFE_TBL_Unregister, tbl_cleanup_app]
+        removal_condition: >-
+          the record is freed only when it has no owner and its list of access descriptors is empty;
+          until then the name stays visible to lookups even after the owner has unregistered
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_regrec.h:259-262"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:256-294"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:136-166"
+      owned:
+        meaning: the record has an owner application (OwnerAppId is defined)
+        created_by: [CFE_TBL_Register]
+        removed_by: [CFE_TBL_Unregister, tbl_cleanup_app]
+        removal_condition: removed when the application that releases its access descriptor is the owner
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:145-149"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_regrec.c:360-361"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_accdesc.c:175-186"
+      loaded:
+        meaning: the table has an active buffer (it has been loaded at least once)
+        created_by: [CFE_TBL_Load, CFE_TBL_Update, CFE_TBL_Manage, CFE_TBL_Register]
+        created_by_notes: >-
+          CFE_TBL_Register creates it only for a dump-only table that uses an internal buffer and for a critical
+          table whose contents are recovered from the critical data store. CFE_TBL_Update and CFE_TBL_Manage create
+          it only when a load is pending activation (tbl_cmd_load followed by tbl_cmd_activate).
+        removed_by: []
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_regrec.h:465-469"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:542"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_regrec.c:372-387"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:1005-1026"
+      locked:
+        meaning: an accessor holds the table address (LockFlag of its access descriptor is set)
+        created_by: [CFE_TBL_GetAddress, CFE_TBL_GetAddresses]
+        removed_by: [CFE_TBL_ReleaseAddress, CFE_TBL_ReleaseAddresses, CFE_TBL_Unregister, tbl_cleanup_app]
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:206-208"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:488-489"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_accdesc.c:188-192"
+      load_in_progress:
+        meaning: a working buffer is reserved for a load of the table that has not been activated or dropped yet
+        created_by: [tbl_cmd_load, CFE_TBL_Load]
+        created_by_notes: CFE_TBL_Load reserves the buffer and releases it again before it returns
+        removed_by: [CFE_TBL_Update, CFE_TBL_Manage, CFE_TBL_Load, tbl_cmd_abort_load]
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:420-463"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:224-247"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:554"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_load.c:908-912"
+    initial_state:
+      instances: []
+      note: >-
+        CFE_TBL_EarlyInit clears the whole service global and marks every registry record and access descriptor
+        free, so no table is registered before an application calls CFE_TBL_Register. The contents of a critical
+        table can survive in the critical data store (see resource type cds in es.yaml); they are attached to the
+        table only by a later CFE_TBL_Register.
+      evidence:
+        - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:56-73"
+    non_api_ops:
+      tbl_cleanup_app:
+        what: release of every access descriptor of an application that is being removed
+        actor: CFE_ES
+        runs_in: task that removes the application record (see non_api_ops es_app_cleanup in es.yaml)
+        trigger: the Cleanup entry of the CFE_TBL module, called for the application ID being removed
+        key: every table for which the removed application holds an access descriptor
+        op: remove
+        removes: [owned, registered, locked]
+        notes: same release path as CFE_TBL_Unregister; owned is removed only when the removed application is the owner
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_objtab.c:33-38"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:588-645"
+      tbl_cmd_load:
+        what: ground command that reads a table file into the load buffer of the table named in the file header
+        actor: CFE_TBL
+        runs_in: service task
+        trigger: load command message received by the CFE_TBL task
+        trigger_message:
+          msgid: {macro: CFE_TBL_CMD_MID}
+          command_code: {macro: CFE_TBL_LOAD_CC}
+          notes: the dispatch takes the handler from a table of message IDs, command codes and handlers
+          evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_dispatch.c:90"]
+        key: TableName field of the table file header (data that is not in the code)
+        op: update
+        pre: [registered]
+        on_unmet_pre:
+          registered: {returns: CFE_TBL_ERR_INVALID_NAME, events: [CFE_TBL_NO_SUCH_TABLE_ERR_EID], counters: [command error counter], tolerated: false}
+        post: [load_in_progress]
+        notes: the table contents change only after tbl_cmd_activate and a CFE_TBL_Update or CFE_TBL_Manage by the owner
+        performed_in: {function: CFE_TBL_LoadCmd, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:392-477"]}
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:392-477"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:228-248"
+      tbl_cmd_activate:
+        what: ground command that marks the validated load in progress as pending activation
+        actor: CFE_TBL
+        runs_in: service task
+        trigger: activate command message received by the CFE_TBL task
+        trigger_message:
+          msgid: {macro: CFE_TBL_CMD_MID}
+          command_code: {macro: CFE_TBL_ACTIVATE_CC}
+          notes: the dispatch takes the handler from a table of message IDs, command codes and handlers
+          evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_dispatch.c:97-101"]
+        key: TableName field of the command (data that is not in the code)
+        op: control
+        pre: [registered]
+        post: []
+        side_effects:
+          - {kind: transmit, message: tbl_manage_notification, when: the owner enabled it with CFE_TBL_NotifyByMessage}
+        performed_in: {function: CFE_TBL_ActivateCmd, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:618-662"]}
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:618-662"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_loadbuff.c:524-558"
+      tbl_cmd_validate:
+        what: ground command that requests validation of a table buffer
+        actor: CFE_TBL
+        runs_in: service task
+        trigger: validate command message received by the CFE_TBL task
+        trigger_message:
+          msgid: {macro: CFE_TBL_CMD_MID}
+          command_code: {macro: CFE_TBL_VALIDATE_CC}
+          notes: the dispatch takes the handler from a table of message IDs, command codes and handlers
+          evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_dispatch.c:92-96"]
+        key: TableName field of the command (data that is not in the code)
+        op: control
+        pre: [registered]
+        post: []
+        notes: >-
+          when the table has a validation function the request is left pending for the owner
+          (CFE_TBL_Validate or CFE_TBL_Manage); without one the buffer is marked valid at once
+        side_effects:
+          - {kind: transmit, message: tbl_manage_notification, when: a pending request was created and the owner enabled notification}
+        performed_in: {function: CFE_TBL_ValidateCmd, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:553-610"]}
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:553-610"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_valresult.c:142-211"
+      tbl_cmd_abort_load:
+        what: ground command that drops the load in progress of a table
+        actor: CFE_TBL
+        runs_in: service task
+        trigger: abort-load command message received by the CFE_TBL task
+        trigger_message:
+          msgid: {macro: CFE_TBL_CMD_MID}
+          command_code: {macro: CFE_TBL_ABORT_LOAD_CC}
+          notes: the dispatch takes the handler from a table of message IDs, command codes and handlers
+          evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_dispatch.c:117-121"]
+        key: TableName field of the command (data that is not in the code)
+        op: control
+        pre: [registered]
+        post: []
+        removes: [load_in_progress]
+        performed_in: {function: CFE_TBL_AbortLoadCmd, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:1079-1127"]}
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:1079-1127"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_load.c:747-756"
+      tbl_cmd_dump:
+        what: ground command that prepares a dump snapshot of a table
+        actor: CFE_TBL
+        runs_in: service task
+        trigger: dump command message received by the CFE_TBL task
+        trigger_message:
+          msgid: {macro: CFE_TBL_CMD_MID}
+          command_code: {macro: CFE_TBL_DUMP_CC}
+          notes: the dispatch takes the handler from a table of message IDs, command codes and handlers
+          evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_dispatch.c:91"]
+        key: TableName field of the command (data that is not in the code)
+        op: use
+        pre: [registered]
+        post: []
+        side_effects:
+          - {kind: transmit, message: tbl_manage_notification, when: the owner enabled it with CFE_TBL_NotifyByMessage}
+        performed_in: {function: CFE_TBL_DumpCmd, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:485-545"]}
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:485-545"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_dump.c:264-324"
+
+  tbl_service:
+    key: "CFE_TBL"
+    key_notes: >-
+      Single instance: state of the Table Services service itself that its API functions read while they run in
+      the task of the caller.
+    key_evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:162-168"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_load.c:426-428"
+    owner_service: CFE_TBL
+    states: [app_id_set, evs_registered]
+    state_ops:
+      app_id_set:
+        meaning: >-
+          the service global holds the application ID of the CFE_TBL task. The events of the Table Services API
+          functions are sent under this ID, whichever task makes the call.
+        created_by: [tbl_task_init]
+        removed_by: []
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_task.c:193-196"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:162-168"
+      evs_registered:
+        meaning: the CFE_TBL task has registered with Event Services, so events sent under its application ID are accepted
+        created_by: [tbl_task_init]
+        removed_by: []
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_task.c:121-124"
+          - "cfe/modules/evs/fsw/src/cfe_evs.c:185-194"
+    initial_state:
+      instances: []
+      note: >-
+        CFE_TBL_EarlyInit clears the service global, so the stored application ID is undefined until the CFE_TBL
+        task has run its initialisation.
+      evidence:
+        - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:56-57"
+    event_unmet: &tbl_event_unmet
+      app_id_set:
+        effect: >-
+          the event is not sent. Event Services finds no application data for an undefined application ID and
+          returns CFE_EVS_APP_ILLEGAL_APP_ID; the calling function does not look at that return value, so the
+          return value of the API call is not affected.
+        tolerated: true
+        evidence:
+          - "cfe/modules/evs/fsw/src/cfe_evs.c:185-189"
+          - "cfe/modules/evs/fsw/src/cfe_evs_utils.c:48-63"
+          - "cfe/modules/es/fsw/src/cfe_es_api.c:1998-2004"
+          - "cfe/modules/resourceid/fsw/src/cfe_resourceid_api.c:123-141"
+      evs_registered:
+        effect: >-
+          the event is not sent. Event Services returns CFE_EVS_APP_NOT_REGISTERED and, once per application ID,
+          sends the event CFE_EVS_ERR_UNREGISTERED_EVS_APP and writes to the system log. The return value of the
+          API call is not affected.
+        tolerated: true
+        evidence:
+          - "cfe/modules/evs/fsw/src/cfe_evs.c:190-194"
+          - "cfe/modules/evs/fsw/src/cfe_evs_utils.c:153-182"
+    non_api_ops:
+      tbl_task_init:
+        what: initialisation of the CFE_TBL task; it stores its application ID in the service global and registers with Event Services
+        actor: CFE_TBL
+        runs_in: service task
+        trigger: start of the CFE_TBL main task (es_core_start in es.yaml)
+        key: CFE_TBL
+        op: update
+        post: [app_id_set, evs_registered]
+        performed_in:
+          function: CFE_TBL_TaskInit
+          notes: the application ID is stored by CFE_TBL_InitData, which CFE_TBL_TaskInit calls
+          evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_task.c:111-185"]
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_task.c:51-66"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_task.c:111-124"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_task.c:193-196"
+
+# Messages that the service sends on behalf of a table (referred to from side_effects).
+messages:
+  tbl_manage_notification:
+    what: command message that tells the table owner to manage the table
+    msgid: {from_api: CFE_TBL_NotifyByMessage, arg: 1}
+    sent_by: CFE_TBL
+    runs_in: service task
+    api: CFE_SB_TransmitMsg
+    when: the registry record has notification enabled; otherwise nothing is sent and CFE_STATUS_INCORRECT_STATE is returned internally
+    on_transmit_error: {events: [CFE_TBL_FAIL_NOTIFY_SEND_ERR_EID]}
+    evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:748-782"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:595"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:643"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_dump.c:313"
+
+apis:
+  CFE_TBL_Register:
+    resource: table
+    op: register
+    args:
+      - {index: 0, role: out, what: handle}
+      - {index: 1, role: key, what: name, normalize: "{app}.{value}"}
+      - {index: 2, role: val, what: size}
+      - {index: 3, role: val, what: options}
+      - index: 4
+        role: fn
+        what: validation_fn
+        optional: true
+        runs_in: caller task
+        runs_in_detail: >-
+          not called by CFE_TBL_Register. Called in the task of the owner application that calls
+          CFE_TBL_Validate, CFE_TBL_Manage (through CFE_TBL_Validate) or CFE_TBL_Load for this table.
+          The CFE_TBL task never calls it.
+        invoked_by: [CFE_TBL_Validate, CFE_TBL_Manage, CFE_TBL_Load]
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_regrec.c:363-364"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:642-663"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_load.c:838-855"
+    pre: []
+    pre_absent: [registered]
+    on_present:
+      registered:
+        - {when: "the record is owned by the calling application and has the same size", returns: CFE_TBL_WARN_DUPLICATE, effect: the existing handle of the caller is returned and the record is left unchanged}
+        - {when: "the record is owned by the calling application and has another size", returns: CFE_TBL_ERR_DUPLICATE_DIFF_SIZE}
+        - {when: "the record is not owned by the calling application (another owner, or no owner while accessors remain)", returns: CFE_TBL_ERR_DUPLICATE_NOT_OWNED}
+      evidence:
+        - "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:302-365"
+    post: [registered, owned]
+    post_if:
+      - state: loaded
+        when: "options select a dump-only table without a user-defined address"
+        returns: CFE_SUCCESS
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_regrec.c:372-387"]
+      - state: loaded
+        when: "options include CFE_TBL_OPT_CRITICAL (0x0008) and the contents are recovered from the critical data store"
+        returns: CFE_TBL_INFO_RECOVERED_TBL
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:117-125"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:837"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:983-1026"
+    removes: []
+    success: [CFE_SUCCESS, CFE_TBL_INFO_RECOVERED_TBL, CFE_TBL_WARN_NOT_CRITICAL, CFE_TBL_WARN_DUPLICATE]
+    success_notes: every return value that is not negative leaves a valid handle in argument 0
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    caller: {must_be: a task of an ES application, else_returns: CFE_ES_ERR_RESOURCEID_NOT_VALID, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:44-63", "cfe/modules/es/fsw/src/cfe_es_api.c:750-760"]}
+    on_error:
+      when: "return value < 0"
+      out: {0: CFE_TBL_BAD_TABLE_HANDLE}
+      events: [CFE_TBL_REGISTER_ERR_EID]
+      evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:156-169"]
+    also:
+      - resource: cds
+        op: register
+        when: "options include CFE_TBL_OPT_CRITICAL (0x0008)"
+        key: {arg: 1, normalize: "{app}.{value}"}
+        notes: >-
+          registers a critical data store block under the full table name through CFE_ES_RegisterCDSEx with the
+          table flag set; when the block already exists the table contents are restored from it. A failure here is
+          reported as CFE_TBL_WARN_NOT_CRITICAL and the table stays registered.
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:115-143"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:837"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:962-1044"
+      - resource: tbl_service
+        op: use
+        key: {const: CFE_TBL}
+        when: only when the call returns an error (event CFE_TBL_REGISTER_ERR_EID)
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *tbl_event_unmet
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:156-169"]
+    side_effects:
+      - {kind: event, id: CFE_TBL_REGISTER_ERR_EID, type: ERROR, when: "return value < 0", sent_as: CFE_TBL}
+    evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:48-176"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:74-128"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:190-216"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:302-365"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_regrec.c:354-388"
+
+  CFE_TBL_Share:
+    resource: table
+    op: acquire
+    args:
+      - {index: 0, role: out, what: handle}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+    pre: [registered]
+    post: []
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      registered:
+        returns: CFE_TBL_ERR_INVALID_NAME
+        out: {0: CFE_TBL_BAD_TABLE_HANDLE}
+        events: [CFE_TBL_SHARE_ERR_EID]
+        syslog: true
+        counters: []
+        tolerated: false
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:228-248"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:211-229"
+    unmet_pre_tolerated: false
+    caller: {must_be: a task of an ES application, else_returns: CFE_ES_ERR_RESOURCEID_NOT_VALID, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:104-124", "cfe/modules/es/fsw/src/cfe_es_api.c:750-760"]}
+    on_error:
+      when: "return value < 0"
+      out: {0: CFE_TBL_BAD_TABLE_HANDLE}
+      events: [CFE_TBL_SHARE_ERR_EID]
+      evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:211-229"]
+    also:
+      - resource: tbl_service
+        op: use
+        key: {const: CFE_TBL}
+        when: only when the call returns an error (event CFE_TBL_SHARE_ERR_EID)
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *tbl_event_unmet
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:211-229"]
+    side_effects:
+      - {kind: event, id: CFE_TBL_SHARE_ERR_EID, type: ERROR, when: "return value < 0", sent_as: CFE_TBL}
+    notes: >-
+      The lookup needs only a record in use (state registered), not an owner: a table whose owner has unregistered
+      while another accessor still holds a handle is still found, and the new handle then fails in
+      CFE_TBL_GetAddress with CFE_TBL_ERR_UNREGISTERED. The new access descriptor starts with its update flag set
+      when the table is loaded and not dump-only, so the first CFE_TBL_GetAddress returns CFE_TBL_INFO_UPDATED.
+    header_diff: >-
+      A comment in CFE_TBL_Register says that records without an owner are not matched by name; the lookup used
+      here (CFE_TBL_LocateRegRecByName) tests only that the record is in use.
+    evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:184-236"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:104-124"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_regrec.c:133-157"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:373-398"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:180-185"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:305-312"
+
+  CFE_TBL_Unregister:
+    resource: table
+    op: remove
+    args:
+      - {index: 0, role: key, what: handle, via: handle}
+    pre: []
+    post: []
+    removes: [owned, registered, locked]
+    removes_notes: >-
+      owned is removed when the caller is the owner. registered is removed only when, after this release, the
+      record has no owner and no access descriptor left; a release by a sharer while the owner is present removes
+      only the lock of that sharer.
+    success: [CFE_SUCCESS]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    caller: {must_be: the application that obtained the handle, else_returns: CFE_TBL_ERR_NO_ACCESS, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:177-214"]}
+    on_bad_handle: {returns: CFE_TBL_ERR_INVALID_HANDLE, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:141-174"]}
+    on_error:
+      when: "return value < 0"
+      events: [CFE_TBL_UNREGISTER_ERR_EID]
+      syslog: true
+      evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:259-276"]
+    also:
+      - resource: tbl_service
+        op: use
+        key: {const: CFE_TBL}
+        when: only when the call returns an error (event CFE_TBL_UNREGISTER_ERR_EID)
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *tbl_event_unmet
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:267-276"]
+    side_effects:
+      - {kind: event, id: CFE_TBL_UNREGISTER_ERR_EID, type: ERROR, when: "return value < 0", sent_as: CFE_TBL}
+    evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:244-279"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_accdesc.c:169-193"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:136-166"
+
+  CFE_TBL_Load:
+    resource: table
+    op: update
+    args:
+      - {index: 0, role: key, what: handle, via: handle}
+      - {index: 1, role: val, what: source_type, values: {file: 0, address: 1}, evidence: ["cfe/modules/core_api/fsw/inc/cfe_tbl_api_typedefs.h:84-98"]}
+      - {index: 2, role: val, what: source}
+    args_notes: "argument 1 is CFE_TBL_SRC_FILE (0) or CFE_TBL_SRC_ADDRESS (1); argument 2 is a file path for the first and a memory address for the second"
+    pre: [owned]
+    post: [loaded]
+    removes: []
+    success: [CFE_SUCCESS, CFE_TBL_WARN_SHORT_FILE, CFE_TBL_WARN_PARTIAL_LOAD]
+    success_notes: >-
+      the load is completed for every status that is not negative after reading and validating the source; the two
+      warning codes come from the file reader (cfe/modules/tbl/fsw/src/cfe_tbl_passthru_codec.c:183-204). When the
+      activation step then cannot take the buffer the function returns CFE_TBL_INFO_TABLE_LOCKED and the table is
+      not updated.
+    on_unmet_pre:
+      owned:
+        returns: CFE_TBL_ERR_NO_ACCESS
+        events: [CFE_TBL_HANDLE_ACCESS_ERR_EID]
+        tolerated: false
+        notes: the caller must be the owner; a sharer gets the same code
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:195-214"
+    unmet_pre_tolerated: false
+    caller: {must_be: the owner application, else_returns: CFE_TBL_ERR_NO_ACCESS, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:300-301", "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:205-214"]}
+    on_bad_handle: {returns: CFE_TBL_ERR_INVALID_HANDLE, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:141-174"]}
+    pre_absent: [load_in_progress]
+    on_present:
+      load_in_progress:
+        - {when: "a load is already in progress for the table (for example after tbl_cmd_load)", returns: CFE_TBL_ERR_LOAD_IN_PROGRESS, effect: the earlier load is kept}
+      evidence:
+        - "cfe/modules/tbl/fsw/src/cfe_tbl_load.c:778-783"
+        - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:338-345"
+    also:
+      - resource: tbl_service
+        op: use
+        key: {const: CFE_TBL}
+        when: every completed load sends CFE_TBL_LOAD_SUCCESS_INF_EID; the error outcomes send events too
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *tbl_event_unmet
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_load.c:921-947", "cfe/modules/tbl/fsw/src/cfe_tbl_load.c:426-428"]
+    side_effects:
+      - kind: callback
+        fn: {from_api: CFE_TBL_Register, arg: 4}
+        runs_in: caller task
+        when: the table has a validation function
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_load.c:829-886"]
+      - kind: file_read
+        path: {arg: 2}
+        when: "argument 1 == CFE_TBL_SRC_FILE"
+        on_missing: {returns: CFE_TBL_ERR_ACCESS, events: [CFE_TBL_FILE_ACCESS_ERR_EID]}
+        notes: the TableName in the file header must equal the registry name, otherwise CFE_TBL_ERR_FILE_FOR_WRONG_TABLE
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_load.c:48-91"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_load.c:178-218"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_load.c:648-694"
+      - kind: notify_accessors
+        what: sets the update flag of every access descriptor of the table, so the next CFE_TBL_GetAddress or CFE_TBL_ReleaseAddress of each accessor returns CFE_TBL_INFO_UPDATED
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:542-546", "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:566-580", "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:305-312"]
+      - {kind: event, id: CFE_TBL_LOAD_SUCCESS_INF_EID, type: "DEBUG on the first load, INFORMATION afterwards", when: the load is activated, sent_as: CFE_TBL}
+      - {kind: cds_write, when: the table is critical, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:548-552"]}
+    notes: >-
+      Other error returns without a state change: CFE_TBL_ERR_DUMP_ONLY, CFE_TBL_ERR_ILLEGAL_SRC_TYPE,
+      CFE_TBL_ERR_NO_BUFFER_AVAIL, file format errors, and the negative result of the validation function.
+    evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:287-348"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_load.c:764-821"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_load.c:702-739"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_load.c:894-952"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:471-558"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_passthru_codec.c:186-197"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:420-463"
+
+  CFE_TBL_Update:
+    resource: table
+    op: update
+    args:
+      - {index: 0, role: key, what: handle, via: handle}
+    pre: [owned]
+    post: []
+    post_if:
+      - state: loaded
+        when: a load is in progress for the table and its buffer can be taken
+        returns: CFE_SUCCESS
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:480-555"]
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      owned:
+        returns: CFE_TBL_ERR_NO_ACCESS
+        syslog: true
+        events: [CFE_TBL_UPDATE_ERR_EID]
+        tolerated: false
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:195-214", "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:390-412"]
+    unmet_pre_tolerated: false
+    caller: {must_be: the owner application, else_returns: CFE_TBL_ERR_NO_ACCESS, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:368-369", "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:205-214"]}
+    on_bad_handle: {returns: CFE_TBL_ERR_INVALID_HANDLE, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:141-174"]}
+    pre_absent: [locked]
+    on_present:
+      locked:
+        - when: "the load buffer is a shared one and an accessor holds the address of the buffer to be overwritten"
+          returns: CFE_TBL_INFO_TABLE_LOCKED
+          effect: nothing is updated; the load stays pending
+      evidence:
+        - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:497-516"
+        - "cfe/modules/tbl/fsw/src/cfe_tbl_regrec.c:278-317"
+    also:
+      - resource: tbl_service
+        op: use
+        key: {const: CFE_TBL}
+        when: every performed update sends CFE_TBL_UPDATE_SUCCESS_INF_EID; an error return sends CFE_TBL_UPDATE_ERR_EID
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *tbl_event_unmet
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:398-428"]
+    side_effects:
+      - kind: notify_accessors
+        what: sets the update flag of every access descriptor of the table
+        when: the update is performed
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:542-546"]
+      - {kind: event, id: CFE_TBL_UPDATE_SUCCESS_INF_EID, type: INFORMATION, when: "return value == CFE_SUCCESS", sent_as: CFE_TBL}
+      - {kind: cds_write, when: the table is critical and the update is performed, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:548-552"]}
+    notes: "returns CFE_TBL_INFO_NO_UPDATE_PENDING when no load is in progress; the implementation does not treat this as an error"
+    evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:356-431"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:471-558"
+
+  CFE_TBL_GetAddress:
+    resource: table
+    op: use
+    args:
+      - {index: 0, role: out, what: table_address}
+      - {index: 1, role: key, what: handle, via: handle}
+    pre: [owned, loaded]
+    post: [locked]
+    removes: []
+    success: [CFE_SUCCESS, CFE_TBL_INFO_UPDATED]
+    success_notes: CFE_TBL_INFO_UPDATED is returned once after the table contents changed; the address is valid in both cases
+    on_unmet_pre:
+      owned:
+        returns: CFE_TBL_ERR_UNREGISTERED
+        out: {0: "NULL"}
+        syslog: true
+        events: []
+        counters: []
+        tolerated: false
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:181-191"]
+      loaded:
+        returns: CFE_TBL_ERR_NEVER_LOADED
+        out: {0: "NULL"}
+        syslog: false
+        events: []
+        counters: []
+        tolerated: false
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:192-196"]
+    unmet_pre_tolerated: false
+    caller: {must_be: the application that obtained the handle, else_returns: CFE_TBL_ERR_NO_ACCESS, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:452", "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:177-214"]}
+    on_bad_handle: {returns: CFE_TBL_ERR_INVALID_HANDLE, out: {0: "NULL"}, syslog: true, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:141-174", "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:449-467"]}
+    side_effects: []
+    header_diff: >-
+      The header says that with CFE_TBL_ERR_NEVER_LOADED the function still returns a valid pointer to a table of
+      zeros (cfe/modules/core_api/fsw/inc/cfe_tbl.h:540-544). The implementation stores NULL in that case.
+    notes: >-
+      The address refers to the buffer that is active at the time of the call. The contents read through it are
+      the contents written by the last load or update of the table.
+    evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:439-470"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:174-220"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:297-315"
+
+  CFE_TBL_GetAddresses:
+    resource: table
+    op: use
+    args:
+      - {index: 0, role: out, what: table_address, array: true, count_arg: 1}
+      - {index: 1, role: val, what: count}
+      - {index: 2, role: key, what: handle, via: handle, array: true, count_arg: 1}
+    pre: [owned, loaded]
+    post: [locked]
+    removes: []
+    success: [CFE_SUCCESS, CFE_TBL_INFO_UPDATED]
+    success_notes: >-
+      the return value is the first status that is not CFE_SUCCESS among the tables; the remaining tables are
+      still processed, so an error return does not mean that no address was obtained
+    on_unmet_pre:
+      owned:
+        returns: CFE_TBL_ERR_UNREGISTERED
+        out: {0: "NULL for that table"}
+        syslog: true
+        tolerated: false
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:181-191"]
+      loaded:
+        returns: CFE_TBL_ERR_NEVER_LOADED
+        out: {0: "NULL for that table"}
+        tolerated: false
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:192-196"]
+    unmet_pre_tolerated: false
+    caller: {must_be: the application that obtained the handles, else_returns: CFE_TBL_ERR_NO_ACCESS, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:539-540", "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:205-214"]}
+    on_bad_handle: {returns: CFE_TBL_ERR_INVALID_HANDLE, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:141-174"]}
+    side_effects: []
+    evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:517-561"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:174-220"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:305-312"
+
+  CFE_TBL_ReleaseAddress:
+    resource: table
+    op: use
+    args:
+      - {index: 0, role: key, what: handle, via: handle}
+    pre: []
+    post: []
+    removes: [locked]
+    success: [CFE_SUCCESS, CFE_TBL_INFO_UPDATED]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    caller: {must_be: the application that obtained the handle, else_returns: CFE_TBL_ERR_NO_ACCESS, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:483-484", "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:205-214"]}
+    on_bad_handle: {returns: CFE_TBL_ERR_INVALID_HANDLE, syslog: true, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:141-174", "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:500-506"]}
+    side_effects: []
+    notes: >-
+      The lock is cleared before the status is computed. The return value is CFE_TBL_ERR_NEVER_LOADED when the
+      table has not been loaded and CFE_TBL_INFO_UPDATED when the update flag of the accessor is set.
+    evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:478-509"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:297-315"
+
+  CFE_TBL_ReleaseAddresses:
+    resource: table
+    op: use
+    args:
+      - {index: 0, role: val, what: count}
+      - {index: 1, role: key, what: handle, via: handle, array: true, count_arg: 0}
+    pre: []
+    post: []
+    removes: [locked]
+    success: [CFE_SUCCESS, CFE_TBL_INFO_UPDATED]
+    success_notes: calls CFE_TBL_ReleaseAddress for every handle and returns the first status that is not CFE_SUCCESS
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    side_effects: []
+    evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:569-595"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:478-501"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:305-312"
+
+  CFE_TBL_Validate:
+    resource: table
+    op: control
+    args:
+      - {index: 0, role: key, what: handle, via: handle}
+    pre: [owned]
+    post: []
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      owned:
+        returns: CFE_TBL_ERR_NO_ACCESS
+        syslog: true
+        tolerated: false
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:195-214", "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:714-720"]
+    unmet_pre_tolerated: false
+    caller: {must_be: the owner application, else_returns: CFE_TBL_ERR_NO_ACCESS, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:617-618", "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:205-214"]}
+    on_bad_handle: {returns: CFE_TBL_ERR_INVALID_HANDLE, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:141-174"]}
+    also:
+      - resource: tbl_service
+        op: use
+        key: {const: CFE_TBL}
+        when: when a pending validation is performed (events CFE_TBL_VALIDATION_INF_EID, CFE_TBL_VALIDATION_ERR_EID)
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *tbl_event_unmet
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:670-700"]
+    side_effects:
+      - kind: callback
+        fn: {from_api: CFE_TBL_Register, arg: 4}
+        runs_in: caller task
+        when: a validation request is pending for the table (created by tbl_cmd_validate) and the table has a validation function
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:624-668"]
+      - {kind: event, id: CFE_TBL_VALIDATION_INF_EID, type: INFORMATION, when: the validation result is 0, sent_as: CFE_TBL}
+      - {kind: event, id: CFE_TBL_VALIDATION_ERR_EID, type: ERROR, when: the validation result is not 0, sent_as: CFE_TBL}
+    notes: "returns CFE_TBL_INFO_NO_VALIDATION_PENDING when no validation request is pending"
+    evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:603-723"
+
+  CFE_TBL_Manage:
+    resource: table
+    op: update
+    args:
+      - {index: 0, role: key, what: handle, via: handle}
+    pre: [owned]
+    post: []
+    post_if:
+      - state: loaded
+        when: a load is pending activation (CFE_TBL_GetStatus returns CFE_TBL_INFO_UPDATE_PENDING) and CFE_TBL_Update succeeds
+        returns: CFE_TBL_INFO_UPDATED
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:760-773"]
+    removes: []
+    success: [CFE_SUCCESS, CFE_TBL_INFO_UPDATED]
+    on_unmet_pre:
+      owned:
+        returns: CFE_TBL_ERR_NO_ACCESS
+        tolerated: false
+        notes: >-
+          the status query needs only the accessor of the handle, so a sharer gets CFE_TBL_ERR_NO_ACCESS only when a
+          validation or an update is pending; with nothing pending a sharer gets CFE_SUCCESS
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:736-777", "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:794-795", "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:205-214"]
+    unmet_pre_tolerated: false
+    on_bad_handle: {returns: CFE_TBL_ERR_INVALID_HANDLE, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:141-174"]}
+    also:
+      - resource: tbl_service
+        op: use
+        key: {const: CFE_TBL}
+        when: when it performs a validation or an update (through CFE_TBL_Validate and CFE_TBL_Update)
+        pre: [app_id_set, evs_registered]
+        on_unmet_pre: *tbl_event_unmet
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:741-773"]
+    side_effects:
+      - kind: callback
+        fn: {from_api: CFE_TBL_Register, arg: 4}
+        runs_in: caller task
+        when: a validation request is pending (through CFE_TBL_Validate)
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:741-751"]
+      - kind: notify_accessors
+        what: sets the update flag of every access descriptor of the table
+        when: an update is performed (through CFE_TBL_Update)
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:760-773"]
+    notes: >-
+      Loop over CFE_TBL_GetStatus: a pending validation calls CFE_TBL_Validate and continues, a pending dump calls
+      CFE_TBL_DumpToBuffer and stops, a pending update calls CFE_TBL_Update and stops.
+    evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:731-781"
+
+  CFE_TBL_GetStatus:
+    resource: table
+    op: query
+    args:
+      - {index: 0, role: key, what: handle, via: handle}
+    pre: []
+    post: []
+    removes: []
+    success: [CFE_SUCCESS, CFE_TBL_INFO_VALIDATION_PENDING, CFE_TBL_INFO_UPDATE_PENDING, CFE_TBL_INFO_DUMP_PENDING]
+    on_unmet_pre: {}
+    unmet_pre_tolerated: false
+    caller: {must_be: the application that obtained the handle, else_returns: CFE_TBL_ERR_NO_ACCESS, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:794-795", "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:205-214"]}
+    on_bad_handle: {returns: CFE_TBL_ERR_INVALID_HANDLE, syslog: true, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:141-174", "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:803-809"]}
+    side_effects: []
+    notes: the three information codes report requests created by tbl_cmd_validate, tbl_cmd_activate and tbl_cmd_dump
+    evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:789-812"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:406-430"
+
+  CFE_TBL_GetInfo:
+    resource: table
+    op: query
+    args:
+      - {index: 0, role: out, what: table_info}
+      - {index: 1, role: key, what: name, normalize: "{value}"}
+    pre: [registered]
+    post: []
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      registered:
+        returns: CFE_TBL_ERR_INVALID_NAME
+        events: []
+        syslog: false
+        counters: []
+        tolerated: false
+        notes: the output structure is not written
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:833-836", "cfe/modules/tbl/fsw/src/cfe_tbl_registry.c:228-248"]
+    unmet_pre_tolerated: false
+    caller: {must_be: any caller, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:833"]}
+    side_effects: []
+    notes: the output reports whether the table has been loaded (TableLoadedOnce) and the number of access descriptors
+    evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:820-883"
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:104-124"
+
+  CFE_TBL_Modified:
+    resource: table
+    op: update
+    args:
+      - {index: 0, role: key, what: handle, via: handle}
+    pre: [loaded]
+    post: []
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      loaded:
+        returns: CFE_SUCCESS
+        tolerated: true
+        notes: when the table has no active buffer the call does nothing and still returns CFE_SUCCESS
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:975-992"]
+    unmet_pre_tolerated: true
+    caller: {must_be: the application that obtained the handle, else_returns: CFE_TBL_ERR_NO_ACCESS, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:972-973", "cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:205-214"]}
+    on_bad_handle: {returns: CFE_TBL_ERR_INVALID_HANDLE, syslog: true, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:141-174", "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:1002-1008"]}
+    side_effects:
+      - kind: notify_accessors
+        what: sets the update flag of the access descriptors of the other applications (not of the caller)
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:948-957", "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:990-991"]
+      - {kind: cds_write, when: the table is critical, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:996-1000"]}
+    evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:965-1011"
+
+  CFE_TBL_NotifyByMessage:
+    resource: table
+    op: control
+    args:
+      - {index: 0, role: key, what: handle, via: handle}
+      - {index: 1, role: val, what: msgid}
+      - {index: 2, role: val, what: command_code}
+      - {index: 3, role: val, what: parameter}
+    pre: [owned]
+    post: []
+    removes: []
+    success: [CFE_SUCCESS]
+    on_unmet_pre:
+      owned:
+        returns: CFE_TBL_ERR_NO_ACCESS
+        syslog: true
+        tolerated: false
+        notes: the caller must be the owner; the check is made after the accessor check of the handle
+        evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:1036-1047", "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:1052-1059"]
+    unmet_pre_tolerated: false
+    caller: {must_be: the owner application, else_returns: CFE_TBL_ERR_NO_ACCESS, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_api.c:1028-1047"]}
+    on_bad_handle: {returns: CFE_TBL_ERR_INVALID_HANDLE, syslog: true, evidence: ["cfe/modules/tbl/fsw/src/cfe_tbl_transaction.c:141-174"]}
+    side_effects:
+      - kind: transmit
+        message: tbl_manage_notification
+        msgid: {arg: 1}
+        deferred: true
+        runs_in: service task
+        when: >-
+          not at the call. Afterwards the CFE_TBL task sends a command message with this message ID, command code
+          and parameter each time tbl_cmd_validate creates a pending request, tbl_cmd_activate marks a load pending,
+          or tbl_cmd_dump prepares a dump for this table.
+        evidence:
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_internal.c:748-782"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:595"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_task_cmds.c:643"
+          - "cfe/modules/tbl/fsw/src/cfe_tbl_dump.c:313"
+    notes: the call only stores the three values in the registry record and enables notification
+    evidence:
+      - "cfe/modules/tbl/fsw/src/cfe_tbl_api.c:1019-1062"
+
+codes:
+  CFE_TBL_ERR_INVALID_NAME: {value: -872415230, hex: "0xcc000002", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:894"]}
+  CFE_EVS_APP_ILLEGAL_APP_ID: {value: -1040187389, hex: "0xc2000003", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:267"]}
+  CFE_EVS_APP_NOT_REGISTERED: {value: -1040187390, hex: "0xc2000002", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:258"]}
+  CFE_STATUS_INCORRECT_STATE: {value: -939524087, hex: "0xc8000009", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:227"]}
+  CFE_TBL_WARN_DUPLICATE: {value: 1275068423, hex: "0x4c000007", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:940"]}
+  CFE_TBL_ERR_DUPLICATE_DIFF_SIZE: {value: -872415220, hex: "0xcc00000C", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:977"]}
+  CFE_TBL_ERR_DUPLICATE_NOT_OWNED: {value: -872415219, hex: "0xcc00000D", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:987"]}
+  CFE_SUCCESS: {value: 0, evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:147"]}
+  CFE_TBL_INFO_RECOVERED_TBL: {value: 1275068455, hex: "0x4c000027", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:1230"]}
+  CFE_TBL_WARN_NOT_CRITICAL: {value: 1275068454, hex: "0x4c000026", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:1217"]}
+  CFE_ES_ERR_RESOURCEID_NOT_VALID: {value: -1006632959, hex: "0xc4000001", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:342"]}
+  CFE_TBL_ERR_UNREGISTERED: {value: -872415223, hex: "0xcc000009", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:958"]}
+  CFE_TBL_INFO_UPDATED: {value: 1275068430, hex: "0x4c00000E", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:998"]}
+  CFE_TBL_ERR_NO_ACCESS: {value: -872415224, hex: "0xcc000008", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:949"]}
+  CFE_TBL_ERR_INVALID_HANDLE: {value: -872415231, hex: "0xcc000001", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:884"]}
+  CFE_TBL_WARN_SHORT_FILE: {value: 1275068437, hex: "0x4c000015", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:1055"]}
+  CFE_TBL_WARN_PARTIAL_LOAD: {value: 1275068450, hex: "0x4c000022", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:1168"]}
+  CFE_TBL_INFO_TABLE_LOCKED: {value: 1275068440, hex: "0x4c000018", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:1080"]}
+  CFE_TBL_ERR_LOAD_IN_PROGRESS: {value: -872415214, hex: "0xcc000012", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:1034"]}
+  CFE_TBL_ERR_ACCESS: {value: -872415188, hex: "0xcc00002c", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:1272"]}
+  CFE_TBL_ERR_FILE_FOR_WRONG_TABLE: {value: -872415200, hex: "0xcc000020", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:1149"]}
+  CFE_TBL_ERR_DUMP_ONLY: {value: -872415216, hex: "0xcc000010", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:1016"]}
+  CFE_TBL_ERR_ILLEGAL_SRC_TYPE: {value: -872415215, hex: "0xcc000011", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:1025"]}
+  CFE_TBL_ERR_NO_BUFFER_AVAIL: {value: -872415217, hex: "0xcc00000F", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:1007"]}
+  CFE_TBL_INFO_NO_UPDATE_PENDING: {value: 1275068439, hex: "0x4c000017", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:1072"]}
+  CFE_TBL_ERR_NEVER_LOADED: {value: -872415227, hex: "0xcc000005", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:921"]}
+  CFE_TBL_INFO_NO_VALIDATION_PENDING: {value: 1275068442, hex: "0x4c00001A", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:1096"]}
+  CFE_TBL_INFO_UPDATE_PENDING: {value: 1275068420, hex: "0x4c000004", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:913"]}
+  CFE_TBL_INFO_VALIDATION_PENDING: {value: 1275068441, hex: "0x4c000019", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:1088"]}
+  CFE_TBL_INFO_DUMP_PENDING: {value: 1275068452, hex: "0x4c000024", evidence: ["cfe/modules/core_api/fsw/inc/cfe_error.h:1190"]}

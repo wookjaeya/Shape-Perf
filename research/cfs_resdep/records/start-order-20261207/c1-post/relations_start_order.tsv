@@ -1,0 +1,6 @@
+start order	association/app-app	association/core-app	association/core-core	resource_dependency/app-app	resource_dependency/core-app	resource_dependency/core-core	resource_dependency/other	unknown/None	total
+(no check)	34	58	26	0	0	0	0	78	196
+always_after	0	0	0	0	121	50	4	0	175
+always_before	0	0	0	0	0	8	0	0	8
+may_run_before	0	0	0	24	38	28	0	0	90
+total	34	58	26	24	159	86	4	78	469

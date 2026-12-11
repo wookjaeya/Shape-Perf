@@ -1,0 +1,12 @@
+own_guards_not_evaluated	callers	events
+no	callers not seen: no call site of the function in its module	17
+no	callers not seen: the function is called from another module	32
+no	callers not seen: the function is called through a pointer	112
+no	every caller path has a guard that was not evaluated	11
+no	no calling function (operation of the model)	76
+no	none on any caller path (every path was followed to an entry function)	785
+no	none on the part of the caller paths that was followed (a path does not end at an entry function)	553
+no	some caller path has a guard that was not evaluated	29
+yes	callers not seen: the function is called from another module	4
+yes	none on the part of the caller paths that was followed (a path does not end at an entry function)	2
+yes	some caller path has a guard that was not evaluated	12

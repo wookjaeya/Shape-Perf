@@ -1,0 +1,6 @@
+event	actor	api	where	type	key	resolution	tasks	context_reason
+time#29	None	OS_BinSemGive	cfe/fsw/cfe-core/src/time/cfe_time_tone.c:1271	osal_binsem	TIME_1HZ_SEM	must		core service code not reached from the service's entries (callers in other modules are not followed)
+time#5	CFE_TIME	OS_BinSemCreate	cfe/fsw/cfe-core/src/time/cfe_time_task.c:269	osal_binsem	TIME_1HZ_SEM	must	CFE_TIME:main	
+time#30	CFE_TIME	OS_BinSemTake	cfe/fsw/cfe-core/src/time/cfe_time_tone.c:1304	osal_binsem	TIME_1HZ_SEM	must	CFE_TIME:child:CFE_TIME_Local1HzTask	
+sb#18	None	CFE_ES_GetAppID	cfe/fsw/cfe-core/src/sb/cfe_sb_api.c:224	es_app	None	unknown		core service code not reached from the service's entries (callers in other modules are not followed)
+time#8+also1	CFE_TIME	CFE_SB_CreatePipe	cfe/fsw/cfe-core/src/time/cfe_time_task.c:308	sb_service	CFE_SB	must	CFE_TIME:main	

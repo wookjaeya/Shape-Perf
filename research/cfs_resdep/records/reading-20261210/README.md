@@ -4,7 +4,7 @@
 
 ## 결과 요약
 
-- 표본 정밀도: 99 단위 중 89 단위가 의존, 10 단위가 의존 아님, 미결 0. 층의 모집단으로 가중한 정밀도는 0.946(777 단위)이다. 미결이 없어 범위도 0.946 이다.
+- 표본 정밀도: 99 단위 중 89 단위가 의존, 10 단위가 의존 아님, 미결 0. 층의 모집단으로 가중한 정밀도는 0.946(777 단위)이다. 미결이 없어 범위도 0.946 이다. 이 값에는 구간이 없다. 층 가중 추정의 근사 95% 구간(층별 분산, 유한 모집단 보정, 정규 근사)은 0.91–0.98(표준오차 0.020)이다. 층마다 표본이 6 이라 근사일 뿐이다(`records/audit-20261211/README.md`).
 - 기준선 대비(공통 단위, SB 그래프 전체와 모듈 쌍 비교): 도구 49, 기준선 53, 공통 45, 도구 단독 4, 기준선 단독 8. 도구 단독 4 쌍은 모두 확인됐다. 기준선 단독 8 쌍은 도구의 실제 누락 5, 기준선 오류 3 이다.
 - 호출자 추적으로 드러난 MID 2062 관계(앱의 구독 호출 → SB 안의 보고 송신 → DS·SBN 수신)는 27 쌍이다(호출하는 쪽이 앱 25, 코어 서비스 2: TBL, TIME). 표본의 해당 층(`app-app/side_transmit`, `core-app/side_transmit`) 12 단위는 모두 의존으로 확인됐다.
 - 판독자: lead 가 맡긴 판독자 넷이 한 번씩 읽었다(층 묶음 셋, 비교 쌍 하나). 판독자는 도구의 주석을 볼 수 있었다(내부 판독). lead 는 "의존 아님" 판정의 근거 넷을 소스에서 다시 확인했다(아래 표의 원인).
@@ -55,7 +55,7 @@ GitHub 이슈는 이 세션에서 열 수 없었다. 고정한 번들 소스로 
 | 사례 | v7.0.1 |
 |---|---|
 | C1 | 수정 전·뒤 빌드를 따로 고정했다(`records/side-effects-20261207/c1-pre`, `c1-post`) |
-| R2 | 남아 있다. `CFE_SB_CreatePipe` 는 SB 초기화가 정하는 `CFE_SB_Global.AppId` 로 이벤트를 보낸다(`cfe_sb_api.c:226-279`, 성공 시 `:275`). SB 는 자기 초기화에서 그 값을 정한다(`cfe_sb_task.c:138`). 코어 기동표는 ES, EVS 를 SB 보다 먼저 둔다(`cfe_static_module_list.c:36-48`) |
+| R2 | 남아 있다. `CFE_SB_CreatePipe` 는 SB 초기화가 정하는 `CFE_SB_Global.AppId` 로 이벤트를 보낸다(`cfe_sb_api.c:226-281`, 성공 시 `:275`). SB 는 자기 초기화에서 그 값을 정한다(`cfe_sb_task.c:138`). 코어 기동표는 ES, EVS 를 SB 보다 먼저 둔다(빌드가 만드는 `cfe_static_module_list.c:36-48`, 소스 트리의 파일이 아니다) |
 | E02 | 의존 사슬은 남아 있다(SBN 의 켜기 명령 `sbn_subs.c:44-46` → 구독 안의 보고 `cfe_sb_task.c:659-670` → SBN 수신 `sbn_subs.c:346`). SBN 은 켜기 직후 이전 구독 목록도 요청한다(`sbn_subs.c:53-61`). 보고를 켜기 전에 한 구독을 놓치는 일은 이 요청이 메운다 |
 | E05 | 앱 사이의 대기는 남아 있다. 앱은 OPERATIONAL 을 기다리고(`cfe_es_api.c:616-619`), ES 는 모든 앱이 RUNNING 이거나 시간 제한이 지나야 올린다(`cfe_es_start.c:218-234`). 앱이 자신을 기다리는 꼴은 대기 호출이 자기 상태를 먼저 올려 막는다(`cfe_es_api.c:566-573`) |
 
@@ -126,7 +126,7 @@ GitHub 이슈는 이 세션에서 열 수 없었다. 고정한 번들 소스로 
 | 유형 | 단위 | 기준선 | 대표 사례(표본에서 의존으로 확인) |
 |---|---|---|---|
 | SB 서비스 상태 `sb_service` | 231 | 없음 | SB 의 보고 켜기 명령(`cfe_sb_task.c:294-298`, `:1226`) → SC 의 구독(`sc_app.c:204`)이 보고를 보낼지 정함(`cfe_sb_task.c:659`) |
-| TBL 서비스 상태 `tbl_service` | 91 | 없음 | TBL 초기화가 정하는 앱 ID(`cfe_tbl_task.c:124`, `:196`) → DS 의 `CFE_TBL_Register`(`ds_table.c:70`)가 그 ID 로 오류 이벤트를 보냄 |
+| TBL 서비스 상태 `tbl_service` | 91 | 없음 | TBL 초기화가 정하는 앱 ID(`cfe_tbl_task.c:196`, 호출은 `:119`)와 EVS 등록(`:124`) → DS 의 `CFE_TBL_Register`(`ds_table.c:70`)가 그 ID 로 오류 이벤트를 보냄 |
 | ES 기동 상태 `es_system_state` | 9 | 없음 | 단계 5 의 OPERATIONAL(`cfe_es_start.c:234`) → TO_LAB 의 `CFE_ES_WaitForStartupSync`(`to_lab_app.c:67`) |
 | ES 앱 기록 `es_app` | 94 | API 문자열(같은 단위 0) | 시작 스크립트 16 행이 만드는 CS 기록 → CS 의 `CFE_ES_GetAppID`(`cs_table_processing.c:626`) |
 | OSAL task `osal_task` | 5 | API 문자열(같은 단위 0) | 코어 기동이 만드는 task `CFE_ES`(`cfe_es_apps.c:664-670`) → HS 의 `CFE_ES_GetTaskIDByName`(`hs_cmds.c:148`) |

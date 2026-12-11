@@ -71,7 +71,7 @@
   2. 순서 비보장이다(unordered). 기동 구간, task 생성 규칙, 초기화 단계 선행 어느 것으로도 선행이 서지 않는다(`may_run_before`).
   3. 그 임무 구성에서 두 연산이 실행 가능하다(feasible under *c*).
   4. 필요하고 순서에 민감하다(necessary and order-sensitive). 대체가 없고, 상태가 없을 때 부르면 소비자의 실패로 이어진다. 소비자가 재시도하거나, 연산이 허용 연산이거나, 결과를 처리하거나, 다른 제공자가 있으면 아니다(`required_candidate`).
-- 수(현재 도구. 개발 빌드는 `records/reading-20261210`, C1 은 `records/c1-variants-20261210` 의 실행):
+- 수(현재 도구. 개발 빌드는 `records/reading-20261210`, C1 은 `records/c1-variants-20261210` 의 실행. 집계는 `records/filter-20261211`):
 
 | 대상 | 자원 의존 | 네 조건을 모두 만족 |
 |---|---|---|

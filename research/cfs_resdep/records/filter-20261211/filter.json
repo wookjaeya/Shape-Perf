@@ -1,0 +1,90 @@
+{
+  "c1_post_V0": {
+    "always_after_infeasible": 0,
+    "by_necessity": {
+      "necessary_order_sensitive_ordered": 8,
+      "not_necessary": 243,
+      "order_tolerant": 31
+    },
+    "by_order": {
+      "always_after": 179,
+      "always_before": 8,
+      "may_run_before": 95
+    },
+    "candidate_count": 0,
+    "candidates": [],
+    "dependencies": 282,
+    "input_sha256": "c9c17bdf04cc97d8658dcefafaf95e9997654ac56e8cc1478e319bb8d6ffe5f4",
+    "unordered_breakdown": {
+      "not_necessary": 60,
+      "order_tolerant": 31,
+      "precedence_by_other_rule": 4
+    }
+  },
+  "c1_pre_V0": {
+    "always_after_infeasible": 0,
+    "by_necessity": {
+      "necessary_order_sensitive": 2,
+      "necessary_order_sensitive_ordered": 8,
+      "not_necessary": 243,
+      "order_tolerant": 29
+    },
+    "by_order": {
+      "always_after": 179,
+      "always_before": 8,
+      "may_run_before": 95
+    },
+    "candidate_count": 2,
+    "candidates": [
+      {
+        "activity": "on",
+        "consumer": "cf#5/k0",
+        "provider": "bp#16/k0",
+        "resource": {
+          "key": "BP0_tsem",
+          "type": "osal_countsem"
+        }
+      },
+      {
+        "activity": "on",
+        "consumer": "cf#5/k1",
+        "provider": "bp#16/k1",
+        "resource": {
+          "key": "BP1_tsem",
+          "type": "osal_countsem"
+        }
+      }
+    ],
+    "dependencies": 282,
+    "input_sha256": "b33caaedbdae6663694c8d36d7006b9e48100168f3f56f55e1c71583353c40b7",
+    "unordered_breakdown": {
+      "necessary_order_sensitive": 2,
+      "not_necessary": 60,
+      "order_tolerant": 29,
+      "precedence_by_other_rule": 4
+    }
+  },
+  "dev": {
+    "always_after_infeasible": 61,
+    "by_necessity": {
+      "necessary_order_sensitive_ordered": 14,
+      "not_necessary": 951,
+      "order_tolerant": 81
+    },
+    "by_order": {
+      "always_after": 597,
+      "always_before": 26,
+      "may_run_before": 423
+    },
+    "candidate_count": 0,
+    "candidates": [],
+    "dependencies": 1046,
+    "input_sha256": "2d22afa7966ed07700481e57b96b6127949c6ffefccc5ea8c9c9f6daec07915a",
+    "unordered_breakdown": {
+      "infeasible": 5,
+      "not_necessary": 334,
+      "order_tolerant": 76,
+      "precedence_by_other_rule": 8
+    }
+  }
+}

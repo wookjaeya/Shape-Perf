@@ -108,3 +108,7 @@ python3 -m unittest discover -s eval -p 'test_*.py'
 - `dependency_rows_by_layer` 는 층별로 의존성 행의 지점이 있는 수(`located`)와 없는 수(`without_site`)를 적고, `located` 가 0 이면 `annotatable` 이 `false` 다. 지점이 없는 행은 모델이 만든 동작(`sb_task_init`, `tbl_task_init`, `es_core_start` 등)에서 와서 파일·줄이 없고, 판독 목록은 줄 없는 지점을 받지 않으므로 판정할 수 없다. 그런 행을 판정하는 방법은 정하지 않았다. 개발 대조 실행에서 의존성 행 826 가운데 646 이 지점이 없다. 층별 지점이 있는 행 / 전체 행은 core-app 90/653, core-core 0/83, app-app 84/84, other 6/6 이며, core-core 층은 이 채점기로 잴 수 없다.
 - 지점은 (행위자, 파일, 줄)이므로 한 줄에 호출이 둘 이상이면 구분하지 못한다. 한쪽 호출의 판정에 다른 호출의 예측이 맞은 것으로 처리될 수 있다. 개발 대조 실행에서 이런 지점은 없다.
 - 같은 행위자 안의 의존성 행이 입력에 있으면 채점을 중단하고(종료 코드 2) 메시지에 행 번호와 두 사건의 id 를 적는다. `relations.jsonl` 에는 그런 행이 없어야 하므로 입력 계약 위반으로 본다. 사건 id 를 찾지 못한 행도 같은 방식으로 중단한다.
+
+## 순서 위반 후보 집계 (2026-12-11)
+
+`dependency_filter.py` 는 `relations.jsonl` 을 읽어 의존을 기동 순서, 필요성, 순서 민감도로 나누고 네 조건을 만족하는 의존을 센다. 시험은 `test_dependency_filter.py`. 기록은 `records/filter-20261211`.

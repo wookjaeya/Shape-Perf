@@ -19,7 +19,8 @@
       "not_necessary": 60,
       "order_tolerant": 31,
       "precedence_by_other_rule": 4
-    }
+    },
+    "unordered_but_ordered_by_other_rule": 10
   },
   "c1_pre_V0": {
     "always_after_infeasible": 0,
@@ -62,7 +63,8 @@
       "not_necessary": 60,
       "order_tolerant": 29,
       "precedence_by_other_rule": 4
-    }
+    },
+    "unordered_but_ordered_by_other_rule": 10
   },
   "dev": {
     "always_after_infeasible": 61,
@@ -85,6 +87,7 @@
       "not_necessary": 334,
       "order_tolerant": 76,
       "precedence_by_other_rule": 8
-    }
+    },
+    "unordered_but_ordered_by_other_rule": 15
   }
 }

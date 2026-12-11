@@ -85,7 +85,7 @@
 |---|---|---|---|
 | start-up precedence *p* ≺ *q* by intervals (기동 구간에 의한 선행) | 위 정의. | `always_after`(597) | Netzer & Miller 1990; Lamport 1986; Herlihy & Wing 1990; Hu & Neamtiu 2018 |
 | reverse precedence *q* ≺ *p* (역선행) | The consumer's operation always completes before the provider's begins; the requirement is never met at that operation. | `always_before`(26) | 같음 |
-| unordered by start-up intervals (기동 구간으로는 순서 비보장) | 위 정의. 이 가운데 8 은 task 생성 규칙으로 선행이 선다. | `may_run_before`(423) | Netzer & Miller 1992 Def. 4.1(실행 순서가 보장되지 않음); Hu & Neamtiu 2018("not ordered by happens-before") |
+| unordered by start-up intervals (기동 구간으로는 순서 비보장) | 위 정의. 이 가운데 15 는 task 생성 규칙으로 선행이 선다(그 규칙을 더하면 순서 비보장은 408 이다). | `may_run_before`(423) | Netzer & Miller 1992 Def. 4.1(실행 순서가 보장되지 않음); Hu & Neamtiu 2018("not ordered by happens-before") |
 | undetermined order (순서 미정) | The start-up interval of one operation is unknown. | 순서 `unknown`(0) | Sagiv, Reps, Wilhelm 2002(3 값 논리의 unknown) |
 | start-up interval (기동 구간) | The interval of positions in the start-up sequence within which the executions of an operation can occur. | `start_position`(`from`, `to`) | 이 연구의 정의 |
 | thread-start rule (task 생성 규칙) | If *p* creates the main task of *C*, then *p* ≺ *q* for every operation *q* of *C*. | `provider_starts_consumer`(15) | JLS §17.4.4–17.4.5; Flanagan & Freund 2009(fork 규칙); Laadan et al. 2011(inherently happens-before) |

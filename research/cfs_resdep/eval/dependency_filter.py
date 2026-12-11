@@ -20,7 +20,8 @@ from resdep.util import read_jsonl
 # not_required_because values, grouped as in docs/terminology.md 2.7
 NOT_NECESSARY = {"initial_state_satisfies", "other_providers", "unmet_pre_tolerated"}
 ORDER_TOLERANT = {"consumer_retries", "consumer_called_again", "consumer_tests_unmet_code"}
-PRECEDENCE = {"ordered_by_start_up", "provider_starts_consumer", "provider_runs_before_consumer"}
+OTHER_PRECEDENCE = {"provider_starts_consumer", "provider_runs_before_consumer"}
+PRECEDENCE = {"ordered_by_start_up"} | OTHER_PRECEDENCE
 
 
 def reasons(rel):
@@ -58,7 +59,7 @@ def unordered_breakdown(rel):
     group = necessity(rel)
     if group in ("not_necessary", "order_tolerant"):
         return group
-    if reasons(rel) & {"provider_starts_consumer", "provider_runs_before_consumer"}:
+    if reasons(rel) & OTHER_PRECEDENCE:
         return "precedence_by_other_rule"
     return group
 
@@ -76,6 +77,10 @@ def summarise(rels):
         "by_order": dict(Counter(order(r) for r in deps)),
         "always_after_infeasible": sum(1 for r in deps if order(r) == "always_after" and status(r) == "off"),
         "unordered_breakdown": dict(Counter(unordered_breakdown(r) for r in deps if order(r) == "may_run_before")),
+        # not exclusive: pairs unordered by start-up intervals for which the thread-start rule or
+        # initialization-phase precedence holds, whatever else demoted them
+        "unordered_but_ordered_by_other_rule": sum(
+            1 for r in deps if order(r) == "may_run_before" and reasons(r) & OTHER_PRECEDENCE),
         "by_necessity": dict(Counter(necessity(r) for r in deps)),
         "candidates": [],
     }

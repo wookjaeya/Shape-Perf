@@ -200,13 +200,13 @@ PI 요청에 따라 도구의 내부 이름을 학술 용어로 옮겼다. 도�
 - 네 갈래(순서와 동시성, 의존의 종류, 명세와 프로그램 분석, 구성과 평가)로 선행 문헌을 찾았다. 원자료는 [`records/terminology-20261210`](records/terminology-20261210/README.md) 이다.
 - 주요 대응:
   - `always_after` / `always_before` / `may_run_before` → 기동 선행 *p* ≺ *q* / 역선행 / 순서 비보장(unordered).
-  - `association` → 공통 결합(common coupling).
-  - `required_candidate` → 강한 의존이면서 기동 선행이 없는 것.
-  - 행위자 → 컴포넌트(호출 문맥 귀속).
+  - `association` → 의존 없는 공동 접근(co-access without dependency).
+  - `required_candidate` → 필요하고 순서에 민감하며(necessary, order-sensitive) 기동 선행이 없는 것.
+  - 행위자 → 앱 또는 코어 서비스(호출 문맥 귀속). 상태 → 자원 상태(전제, 결과).
   - 사건 → 자원 연산.
 - 구성 판정의 다섯 값(PI 결정)은 그대로 두고 늘 "under configuration *c*" 를 붙인다.
 - 논문용 문서(`docs/paper_notes.md`, `docs/limitations.md`, 6.4.1 기록의 "논문에서의 쓰임")를 이 용어로 고쳤다.
-- 고치면서 찾은 것: 개발 빌드의 기동 구간 순서 비보장 가운데 infeasible 이 아닌 418 은 모두 약한 의존이 아니다. 약한 의존이 410 이다. 나머지 8 은 제공 연산이 소비자의 주 task 를 만들어 선행이 선다(task 생성 규칙). 네 조건을 만족하는 수(0)는 그대로다.
+- 고치면서 찾은 것: 개발 빌드의 기동 구간 순서 비보장 가운데 infeasible 이 아닌 418 이 모두 필요하지 않거나 순서에 둔감한 것은 아니다. 그런 것이 410 이다. 나머지 8 은 제공 연산이 소비자의 주 task 를 만들어 선행이 선다(task 생성 규칙). 네 조건을 만족하는 수(0)는 그대로다.
 
 ## 다음
 
